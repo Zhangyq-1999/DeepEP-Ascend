@@ -66,3 +66,18 @@ The same-host RDMA byte count must be zero in both cases. The cross-host byte
 count and output digest must match between A and B. If B changes the byte count,
 route ownership or precision, stop the comparison and return the first failing
 rank and stage timestamps.
+
+## L2 regression gate
+
+The flushed-cache run is the acceptance run, while an unflushed run is retained
+as a diagnostic control. Report cache preparation time separately from the
+Combine kernel time. If the flushed-cache Combine kernel is more than 5 us and
+20 percent slower than the control, or BS1/BS32 is more than 3 us slower, mark
+the case as an L2 regression. A result such as 47 us without the flush and
+74 us with the flush must not be treated as normal cache variance.
+
+For a marked case, return separate timestamps for expert input reads, compression
+scratch, member receive, DIRECT receive, partial reduction, final reduction and
+flag polling. Do not change the route or reduction order until the slow stage is
+identified. The next experiment must compare normal L2 access, bypassed L2 access
+and activation prefetch overlap using the same Dispatch handle.
