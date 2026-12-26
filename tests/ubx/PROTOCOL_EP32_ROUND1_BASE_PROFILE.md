@@ -6,9 +6,9 @@ Dispatch handle. Do not compare with older result directories that used a
 different cache or clock configuration.
 
 This protocol is stored in the public repository. The candidate code revision
-is supplied by the remote runner. The public `tests/elastic/test_ep_low_latency.py`
-entry point launches the local 16 ranks and accepts the EP32 six-BS matrix. The
-protocol does not use a private environment variable or private-only flags.
+is supplied by the remote runner. The public `tests/ubx/test_combine.py` entry point uses ACL Graph and now accepts
+the EP32 six-BS matrix after the public test-only 512-token cap fix. The protocol
+does not use a private environment variable or private-only flags.
 
 ## Cases
 
@@ -29,15 +29,13 @@ selection cannot leak between cases. The public harness accepts all six BS
 values in one process and reuses the communication allocation.
 
 ```bash
-python tests/elastic/test_ep_low_latency.py \
-  --num-processes 16 --num-nodes 2 --node-rank="$NODE_RANK" \
-  --master-addr="$MASTER_ADDR" --master-port=30271 \
-  --shmem-ip-port="$DEEPEP_SHMEM_ENDPOINT" \
-  --num-tokens 1 32 128 256 448 512 --num-max-tokens-per-rank 512 \
-  --hidden 4096 --num-topk 8 --num-experts 640 --dtype bf16 \
-  --do-cpu-sync 0 --num-bytes 8589934592 --group-backend gloo \
-  --clock-align --clock-align-mode stream --warmup 5 --num-iters 10 --perf-tail 5 \
-  --output-dir "<result-dir>/<code-revision>"
+python -m torch.distributed.run --nproc_per_node=16 --nnodes=2 \
+  --node_rank="$NODE_RANK" --master_addr="$MASTER_ADDR" --master_port=30271 \
+  tests/ubx/test_combine.py \
+  --shape 4096 640 --tokens 1 32 128 256 448 512 \
+  --topk 8 --dtype bf16 --handle-format put1-dispatch \
+  --seed 0 --route normal --warmup 5 --iters 10 --perf-tail 5 \
+  --output "<result-dir>/<code-revision>"
 ```
 
 Run the command once for A and once for B after checking out the corresponding
