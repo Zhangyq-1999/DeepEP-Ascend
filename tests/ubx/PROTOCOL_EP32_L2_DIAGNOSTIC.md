@@ -14,6 +14,10 @@ Combine buffers, communication resources, StaticKernel and ACL Graph once.
 Use warmup 5, 10 measured iterations and the mean of the last 5 iterations.
 Verify precision and four-round bank reuse before accepting timing data.
 
+The public benchmark now permits a 512-token EP32 capacity. This removes the
+old test-only 256-token rejection without changing kernel tiling or the Dispatch
+layout.
+
 The public `tests/ubx/test_combine.py` entry point does not contain cache hooks.
 The external runner must execute this sequence before every measured replay:
 
