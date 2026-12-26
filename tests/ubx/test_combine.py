@@ -342,7 +342,9 @@ def main(argv=None):
             raise ValueError("Duplicate rank-length distribution")
         args.tokens = sorted(set(equal_tokens or []) | {max(1, max(sizes)) for sizes in lengths})
     set_workload_defaults(args, world)
-    limit = 512 if world == 16 else 256
+    # EP32 uses the same fixed 512-token acceptance capacity as EP16.
+    # The old 256 cap was a benchmark restriction, not a kernel or layout limit.
+    limit = 512 if world in (16, 32) else 256
     session_capacity = args.capacity if args.capacity is not None else max(256, max(args.tokens))
     if min(args.tokens) < 1 or not max(args.tokens) <= session_capacity <= limit:
         raise ValueError(f"Require 1 <= tokens <= capacity <= {limit}")
