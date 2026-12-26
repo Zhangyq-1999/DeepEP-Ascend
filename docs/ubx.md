@@ -177,6 +177,12 @@ rank 0 写入 `summary.csv` 和 `bs-B-rank-mean.json`，后者保留全部逐轮
 的原始样本。可用 `--warmup`、`--iters`、`--perf-tail`
 调整轮数，用 `--clock-interval-us` 调整图内相邻两轮的放行间隔。
 
+EP32 的公开验收以 `tests/ubx/PROTOCOL_EP32_ROUND1_BASE_PROFILE.md` 为准。该协议
+要求测试工程在每次计时回放前清理 L2、回填有效激活、清理 64 KiB ICache 并做跨 rank
+时钟对齐。当前公开 `test_combine.py` 不内置这些步骤，必须由外部测试封装完成，并将
+缓存准备和同步耗时单独记录。未执行封装的结果只能作为冷热缓存诊断对照，不能作为 EP32
+验收结果。
+
 按相同 torchrun 配置分别使用以下参数，每次选择新的输出目录。
 
 | 目的 | 用例参数 |
