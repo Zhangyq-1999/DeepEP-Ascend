@@ -1931,54 +1931,60 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     constexpr EpServerDedupDataLayout data_ = layout_t::kData;
     const uint32_t tag = ctx.relay_tag;
     auto* wire = ub->buffers.sender.wire;
-    auto* doneScan = reinterpret_cast<__ubuf__ uint32_t*>(wire);
-    constexpr uint32_t kWireBytes = uint32_t(Layout::kSenderLanes) * uint32_t(data_.tokenStride);
-    constexpr uint32_t kDoneChunk = kWireBytes / 512U;
-    const uint64_t doneAddr = ctx.window_offset + Layout::kSameCardDoneOffset;
+    auto* doneWord = reinterpret_cast<__ubuf__ uint32_t*>(wire);
+
+    // Relay the same contiguous token block that this core's paired sender owns.
+    // Its marker is published only after all of that sender's remote payloads
+    // are flushed, so waiting on one marker is sufficient and avoids a global
+    // 28-core barrier before any relay starts.
+    const uint32_t tokens = ctx.num_tokens;
+    const uint32_t base = tokens / kSendCores, remainder = tokens % kSendCores;
+    const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
+    const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
+    if (!count) return;
+
+    const uint64_t doneAddr = ctx.window_offset + Layout::kSameCardDoneOffset +
+                              uint64_t(ctx.core.index) * 512U;
     for (;;) {
-        bool ready = true;
-        for (uint32_t base = 0U; base < kSendCores && ready; base += kDoneChunk) {
-            const uint32_t count = kSendCores - base < kDoneChunk ? kSendCores - base : kDoneChunk;
-            const uint32_t bytes = count * 512U;
-            asc_copy_gm2ub_align(wire, ctx.view.local_ptr() + doneAddr + uint64_t(base) * 512U, 1U, bytes, 0U, 0U,
-                                 false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, math::align(bytes, 32U));
-            asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-            for (uint32_t c = 0U; c < count; ++c)
-                if (doneScan[c * 128U] != tag) {
-                    ready = false;
-                    break;
-                }
-        }
-        if (ready) break;
-        for (volatile uint32_t spin = 0U; spin < 64U; ++spin) {}
-    }
-    auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.sender.hidden[0]);
-    const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Group;
-    for (uint32_t token = ctx.core.index; token < ctx.num_tokens; token += kSendCores) {
-        const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                  uint64_t(token) * data_.tokenStride;
-        __gm__ uint8_t* slot = ctx.view.local_ptr() + slotAddr;
-        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(hdr), slot + data_.headerWireOffset, 1U, 32U, 0U, 0U,
-                             false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        asc_copy_gm2ub_align(wire, ctx.view.local_ptr() + doneAddr, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
         asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
         asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-        const uint32_t meta = hdr[7U];
-        if ((meta & 0xffffU) != tag) continue;
-        const uint32_t source = hdr[0U], destination = hdr[4U];
-        if (source != sourceRank || hdr[1U] != token) continue;
-        const uint32_t localExpert = (meta >> 16U) & 0x3fU;
-        const uint32_t q = (meta >> 22U) & 0x3ffU;
-        asc_copy_gm2ub_align(wire, slot, 1U, uint32_t(data_.tokenStride), 0U, 0U, false,
-                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, uint32_t(data_.tokenStride),
-                             math::align(uint32_t(data_.tokenStride), 32U));
-        asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
-        asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
-        const uint64_t destOffset =
-            DispatchServerDedupDispatchOffset(data_, source, destination, localExpert, q, ctx.view.num_ranks,
-                                              localExperts_, kMaxTokens) +
-            ctx.window_offset;
-        comm::Packet(ctx.view, destination, destOffset, wire, uint32_t(data_.tokenStride), 7U, false);
+        if (doneWord[0] == tag) break;
+        for (volatile uint32_t spin = 0U; spin < 64U; ++spin) {}
+    }
+
+    constexpr uint32_t kBatch = uint32_t(Layout::kSenderLanes);
+    const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Group;
+    const uint32_t strideBytes = uint32_t(data_.tokenStride);
+    for (uint32_t offset = 0U; offset < count; offset += kBatch) {
+        const uint32_t batch = count - offset < kBatch ? count - offset : kBatch;
+        for (uint32_t i = 0U; i < batch; ++i) {
+            const uint32_t token = start + offset + i;
+            const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                      uint64_t(token) * strideBytes;
+            asc_copy_gm2ub_align(wire + i * strideBytes, ctx.view.local_ptr() + slotAddr, 1U, strideBytes, 0U, 0U,
+                                 false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, strideBytes,
+                                 math::align(strideBytes, 32U));
+        }
+        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
+        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
+        for (uint32_t i = 0U; i < batch; ++i) {
+            const uint32_t token = start + offset + i;
+            auto* laneBuf = wire + i * strideBytes;
+            auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(laneBuf + data_.headerWireOffset);
+            const uint32_t meta = hdr[7U];
+            if ((meta & 0xffffU) != tag) continue;
+            const uint32_t source = hdr[0U], destination = hdr[4U];
+            if (source != sourceRank || hdr[1U] != token) continue;
+            const uint32_t localExpert = (meta >> 16U) & 0x3fU;
+            const uint32_t q = (meta >> 22U) & 0x3ffU;
+            const uint64_t destOffset =
+                DispatchServerDedupDispatchOffset(data_, source, destination, localExpert, q, ctx.view.num_ranks,
+                                                  localExperts_, kMaxTokens) +
+                ctx.window_offset;
+            comm::Packet(ctx.view, destination, destOffset, laneBuf, strideBytes, 7U, false);
+        }
         asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
         asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
     }
