@@ -423,7 +423,7 @@ class ElasticBuffer:
         b, h = hidden.shape
         if (
             type(capacity) is not int
-            or not b <= capacity <= (512 if runtime.ll_backend == "rdma" and runtime.world_size == 16 else 256)
+            or not b <= capacity <= (512 if runtime.ll_backend == "rdma" and runtime.world_size in (16, 32) else 256)
             or runtime.world_size not in (16, 32, 64, 128, 256)
             or topk_weights is None
         ):
