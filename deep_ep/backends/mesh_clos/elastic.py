@@ -806,9 +806,8 @@ class ElasticBuffer:
         EP16 and EP32: the
         expanded output becomes int8 with one FP32 dequant scale per row. A
         `[1, H]` FP32 table is shared by every expert (one quantized payload per
-        token). EP16 Group4 requires every rank to supply the
-        same smooth values. EP16 uses Group4 and EP32 uses the generic
-        server-deduplicated layout.
+        token). Every rank must supply the same smooth values. EP16 uses
+        Group4 and EP32 uses the generic server-deduplicated layout.
         """
         require_native("ElasticBuffer.dispatch")
         import torch
