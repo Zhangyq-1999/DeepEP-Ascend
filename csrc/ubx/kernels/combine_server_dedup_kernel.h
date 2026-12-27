@@ -138,11 +138,25 @@ public:
         returnBatch_.Init(args_, resultStride_);
         if (core_ < sendCores_) {
             prof_->Mark(UbxCombineProfile::direct_begin);
-            if (WholeTable || tile == totalRows_) ReturnDirectTokens();
-            else ForEachTile<RowPhase::Direct>(tile);
-            if (sameCard_) MarkSendDone();
-            prof_->Mark(UbxCombineProfile::direct_end);
-            if (sameCard_) RelaySameCardReturns();
+            if (sameCard_) {
+                const uint32_t servers = uint32_t(args_->rankSize) / Group;
+                const uint32_t ownServer = uint32_t(args_->rank) / Group;
+                const uint32_t remoteServer = CombineDirectServer<Group, true>(servers, ownServer, 0U);
+                const uint32_t localServer = CombineDirectServer<Group, true>(servers, ownServer, 1U);
+                // Cross-host sources first: only these rows populate the paired
+                // same-card gateway payload, so the relay barrier only waits for
+                // them. All sender cores enqueue one batch of relay RDMA, then
+                // local direct returns overlap the cross-host transfer.
+                ForEachTileServerDirect(tile, remoteServer, core_, sendCores_);
+                MarkSendDone();
+                prof_->Mark(UbxCombineProfile::direct_end);
+                RelaySameCardReturns();
+                ForEachTileServerDirect(tile, localServer, core_, sendCores_);
+            } else {
+                if (WholeTable || tile == totalRows_) ReturnDirectTokens();
+                else ForEachTile<RowPhase::Direct>(tile);
+                prof_->Mark(UbxCombineProfile::direct_end);
+            }
         } else if (enableDedup_) {
             if (WholeTable || tile == totalRows_) ReturnPartialTokens(0U);
             else ForEachTile<RowPhase::Partial>(tile);
@@ -419,6 +433,107 @@ private:
         Sync<HardEvent::V_S>();
         return uint32_t(count);
     }
+    __aicore__ inline void SeedDirectLanes(uint32_t activeLanes)
+    {
+        uint64_t flagMask[2] = {0xffU, 0U};
+        for (uint32_t lane = 0; lane < activeLanes; ++lane) {
+            // The entire 32B Flag is initialized once and is not touched by Copy.
+            Duplicate<float>(resultUb_[lane * resultStride_].ReinterpretCast<float>()[120U], 1.0f, flagMask,
+                             uint8_t(blocks_), 1U, 16U);
+            SetFlag<HardEvent::V_MTE2>(lane);
+            SetFlag<HardEvent::MTE3_V>(lane);
+        }
+        PipeBarrier<PIPE_V>();
+    }
+    __aicore__ inline void DrainDirectLanes(uint32_t activeLanes)
+    {
+        // Final retirement includes unused seeded lanes, never a per-token drain.
+        for (uint32_t lane = 0; lane < activeLanes; ++lane) {
+            WaitFlag<HardEvent::V_MTE2>(lane);
+            WaitFlag<HardEvent::MTE3_V>(lane);
+        }
+    }
+    __aicore__ inline void ReturnDirectServerRows(uint32_t server, uint32_t worker, uint32_t workers, uint32_t& owner,
+                                                  uint32_t& sendSequence, uint32_t activeLanes)
+    {
+        const uint32_t count = SelectDirectServer(server);
+        const uint32_t first = ServerDedupFirstOwned(worker, owner, workers);
+        owner = (owner + count) % workers;
+        for (uint32_t task = first; task < count; task += workers) {
+            const uint32_t row = uint32_t(indexUb_.GetValue(task));
+            // Reuse a complete resident snapshot when available; otherwise
+            // reload only owned rows. Persistent rank/row lists stay intact.
+            auto route = tableUb_;
+            if (directRoutesCached_) {
+                route = tableUb_[row * 3U];
+
+            } else {
+                DataCopyPad(tableUb_, table_[uint64_t(row) * 3U], {1U, 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
+                Sync<HardEvent::MTE2_S>();
+            }
+            const uint32_t source = uint32_t(route.GetValue(0U));
+            const uint32_t token = uint32_t(route.GetValue(1U));
+            const uint32_t topk = uint32_t(route.GetValue(2U));
+            if (token >= bs_ || topk >= topK_) { Trap(); return; }
+            const uint32_t lane = sendSequence++ % activeLanes;
+
+            // Input lifetime ends after Vector has consumed its last block.
+
+            WaitFlag<HardEvent::V_MTE2>(lane);
+
+            auto input = payloadUb_[lane * laneBytes_ / 2U];
+            DataCopyPad(input, expert_[uint64_t(row) * h_], {1U, h_ * 2U, 0U, 0U, 0U},
+                        {false, 0U, 0U, uint16_t(0)});
+            prof_->First(UbxCombineProfile::expert_first_read);
+            prof_->Last(UbxCombineProfile::expert_last_read);
+            prof_->Add(UbxCombineProfile::expert_read_bytes, h_ * 2U);
+            SetFlag<HardEvent::MTE2_V>(lane);
+
+            WaitFlag<HardEvent::MTE2_V>(lane);
+
+            // Output lifetime ends only after the previous send has read it.
+
+            WaitFlag<HardEvent::MTE3_V>(lane);
+
+            auto output = resultUb_[lane * resultStride_];
+            auto dstWords = output.ReinterpretCast<int32_t>();
+            auto srcWords = input.ReinterpretCast<int32_t>();
+            // Same nonquantized vector packing as Dispatch, without its tail.
+            // Input UB covers blocks_*480B even though GM reads exactly 2H.
+            Copy(dstWords, srcWords, uint64_t(64U), uint8_t(blocks_), {1U, 1U, 16U, 15U});
+            Copy(dstWords[64U], srcWords[64U], uint64_t(56U), uint8_t(blocks_), {1U, 1U, 16U, 15U});
+            SetFlag<HardEvent::V_MTE2>(lane);
+            SetFlag<HardEvent::V_MTE3>(lane);
+            WaitFlag<HardEvent::V_MTE3>(lane);
+
+            const uint64_t offset = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET +
+                                    (uint64_t(token) * topK_ + topk) * resultStride_;
+
+            const bool remote = UbxTransport::RemoteWrite(args_, source);
+            if (sameCard_ && remote) {
+                const uint32_t pair = source ^ Group;
+                const uint32_t slot = token * topK_ + topk;
+                SendReturnPacket(returnBatch_, args_, pair, relayPayloadBase_ + uint64_t(slot) * resultStride_,
+                                 output, resultStride_);
+                WriteRelayMarker(pair, slot);
+                prof_->Add(UbxCombineProfile::local_mte_bytes, resultStride_);
+                prof_->Add(UbxCombineProfile::same_host_peer_mte_bytes, resultStride_);
+            } else {
+                SendReturnPacket(returnBatch_, args_, source, offset, output, resultStride_);
+                if (remote) {
+                    prof_->Add(UbxCombineProfile::cross_host_rdma_bytes, resultStride_);
+                    prof_->Add(UbxCombineProfile::rdma_packets);
+                } else {
+                    prof_->Add(UbxCombineProfile::local_mte_bytes, resultStride_);
+                    if (UbxTransport::SameHost(args_, source))
+                        prof_->Add(UbxCombineProfile::same_host_peer_mte_bytes, resultStride_);
+                }
+            }
+            prof_->Add(UbxCombineProfile::direct_rows_sent);
+
+            SetFlag<HardEvent::MTE3_V>(lane);
+        }
+    }
     __aicore__ inline void ReturnDirectTokens()
     {
         const uint32_t directCores = sendCores_;
@@ -429,104 +544,37 @@ private:
         const uint32_t servers = uint32_t(args_->rankSize) / Group;
         const uint32_t ownServer = uint32_t(args_->rank) / Group;
         uint32_t owner = 0U, sendSequence = 0U;
-        uint32_t activeLanes = lanes_;
+        const uint32_t activeLanes = lanes_;
 
-        uint64_t flagMask[2] = {0xffU, 0U};
-        for (uint32_t lane = 0; lane < activeLanes; ++lane) {
-            // The entire 32B Flag is initialized once and is not touched by Copy.
-            Duplicate<float>(resultUb_[lane * resultStride_].ReinterpretCast<float>()[120U], 1.0f, flagMask,
-                             uint8_t(blocks_), 1U, 16U);
-            SetFlag<HardEvent::V_MTE2>(lane);
-            SetFlag<HardEvent::MTE3_V>(lane);
-        }
-        PipeBarrier<PIPE_V>();
-
+        SeedDirectLanes(activeLanes);
         for (uint32_t visit = 0U; visit < servers; ++visit) {
             const uint32_t server = CombineDirectServer<Group, RemoteFirst>(servers, ownServer, visit);
-            const uint32_t count = SelectDirectServer(server);
-            const uint32_t first = ServerDedupFirstOwned(core_, owner, directCores);
-            owner = (owner + count) % directCores;
-            for (uint32_t task = first; task < count; task += directCores) {
-                const uint32_t row = uint32_t(indexUb_.GetValue(task));
-                // Reuse a complete resident snapshot when available; otherwise
-                // reload only owned rows. Persistent rank/row lists stay intact.
-                auto route = tableUb_;
-                if (directRoutesCached_) {
-                    route = tableUb_[row * 3U];
-
-                } else {
-                    DataCopyPad(tableUb_, table_[uint64_t(row) * 3U], {1U, 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
-                    Sync<HardEvent::MTE2_S>();
-                }
-                const uint32_t source = uint32_t(route.GetValue(0U));
-                const uint32_t token = uint32_t(route.GetValue(1U));
-                const uint32_t topk = uint32_t(route.GetValue(2U));
-                if (token >= bs_ || topk >= topK_) { Trap(); return; }
-                const uint32_t lane = sendSequence++ % activeLanes;
-
-                // Input lifetime ends after Vector has consumed its last block.
-
-                WaitFlag<HardEvent::V_MTE2>(lane);
-
-                auto input = payloadUb_[lane * laneBytes_ / 2U];
-                DataCopyPad(input, expert_[uint64_t(row) * h_], {1U, h_ * 2U, 0U, 0U, 0U},
-                            {false, 0U, 0U, uint16_t(0)});
-                prof_->First(UbxCombineProfile::expert_first_read);
-                prof_->Last(UbxCombineProfile::expert_last_read);
-                prof_->Add(UbxCombineProfile::expert_read_bytes, h_ * 2U);
-                SetFlag<HardEvent::MTE2_V>(lane);
-
-                WaitFlag<HardEvent::MTE2_V>(lane);
-
-                // Output lifetime ends only after the previous send has read it.
-
-                WaitFlag<HardEvent::MTE3_V>(lane);
-
-                auto output = resultUb_[lane * resultStride_];
-                auto dstWords = output.ReinterpretCast<int32_t>();
-                auto srcWords = input.ReinterpretCast<int32_t>();
-                // Same nonquantized vector packing as Dispatch, without its tail.
-                // Input UB covers blocks_*480B even though GM reads exactly 2H.
-                Copy(dstWords, srcWords, uint64_t(64U), uint8_t(blocks_), {1U, 1U, 16U, 15U});
-                Copy(dstWords[64U], srcWords[64U], uint64_t(56U), uint8_t(blocks_), {1U, 1U, 16U, 15U});
-                SetFlag<HardEvent::V_MTE2>(lane);
-                SetFlag<HardEvent::V_MTE3>(lane);
-                WaitFlag<HardEvent::V_MTE3>(lane);
-
-                const uint64_t offset = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET +
-                                        (uint64_t(token) * topK_ + topk) * resultStride_;
-
-                const bool remote = UbxTransport::RemoteWrite(args_, source);
-                if (sameCard_ && remote) {
-                    const uint32_t pair = source ^ Group;
-                    const uint32_t slot = token * topK_ + topk;
-                    SendReturnPacket(returnBatch_, args_, pair, relayPayloadBase_ + uint64_t(slot) * resultStride_,
-                                     output, resultStride_);
-                    WriteRelayMarker(pair, slot);
-                    prof_->Add(UbxCombineProfile::local_mte_bytes, resultStride_);
-                    prof_->Add(UbxCombineProfile::same_host_peer_mte_bytes, resultStride_);
-                } else {
-                    SendReturnPacket(returnBatch_, args_, source, offset, output, resultStride_);
-                    if (remote) {
-                        prof_->Add(UbxCombineProfile::cross_host_rdma_bytes, resultStride_);
-                        prof_->Add(UbxCombineProfile::rdma_packets);
-                    } else {
-                        prof_->Add(UbxCombineProfile::local_mte_bytes, resultStride_);
-                        if (UbxTransport::SameHost(args_, source))
-                            prof_->Add(UbxCombineProfile::same_host_peer_mte_bytes, resultStride_);
-                    }
-                }
-                prof_->Add(UbxCombineProfile::direct_rows_sent);
-
-                SetFlag<HardEvent::MTE3_V>(lane);
-            }
             // The next server scan can overlap pending output DMA.
+            ReturnDirectServerRows(server, core_, directCores, owner, sendSequence, activeLanes);
         }
-
-        // Final retirement includes unused seeded lanes, never a per-token drain.
-        for (uint32_t lane = 0; lane < activeLanes; ++lane) {
-            WaitFlag<HardEvent::V_MTE2>(lane);
-            WaitFlag<HardEvent::MTE3_V>(lane);
+        DrainDirectLanes(activeLanes);
+    }
+    __aicore__ inline void ReturnDirectTokensServer(uint32_t server, uint32_t worker, uint32_t workers)
+    {
+        PrepareDirectRows();
+        if (selected_ == 0U) return;
+        uint32_t owner = 0U, sendSequence = 0U;
+        const uint32_t activeLanes = lanes_;
+        SeedDirectLanes(activeLanes);
+        ReturnDirectServerRows(server, worker, workers, owner, sendSequence, activeLanes);
+        DrainDirectLanes(activeLanes);
+    }
+    __aicore__ inline void ForEachTileServerDirect(uint32_t tile, uint32_t server, uint32_t worker,
+                                                   uint32_t workers)
+    {
+        for (uint32_t first = 0U; first < totalRows_;) {
+            tokens_ = totalRows_ - first < tile ? totalRows_ - first : tile;
+            const uint64_t row = first;
+            expert_.SetGlobalBuffer(reinterpret_cast<__gm__ uint16_t*>(expertAddr_) + row * h_);
+            table_.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(tableAddr_) + row * 3U);
+            types_.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(typesAddr_) + row);
+            ReturnDirectTokensServer(server, worker, workers);
+            first += tokens_;
         }
     }
     __aicore__ inline void WriteRelayMarker(uint32_t pair, uint32_t slot)
@@ -555,9 +603,12 @@ private:
         }
         Sync<HardEvent::MTE3_S>();
     }
-    __aicore__ inline void RelaySameCardReturns()
+    __aicore__ inline void RelaySameCardReturns(uint32_t relayWorkers = 0U)
     {
         if (!sameCard_) return;
+        // Receivers go straight to source aggregation so M5 can poll while
+        // sender cores drain the relay queue.
+        if (core_ >= sendCores_) return;
         const uint32_t doneCount = Group * cores_;
         constexpr uint32_t kSlotWords = CombineSameCardSlotBytes() / 4U;
         auto scanUb = payloadUb_.ReinterpretCast<uint32_t>();
@@ -581,8 +632,9 @@ private:
         }
 
         const uint32_t slots = bs_ * topK_;
-        const uint32_t slotBegin = uint32_t(uint64_t(slots) * core_ / cores_);
-        const uint32_t slotEnd = uint32_t(uint64_t(slots) * (core_ + 1U) / cores_);
+        const uint32_t workers = relayWorkers != 0U ? relayWorkers : sendCores_;
+        const uint32_t slotBegin = uint32_t(uint64_t(slots) * core_ / workers);
+        const uint32_t slotEnd = uint32_t(uint64_t(slots) * (core_ + 1U) / workers);
         if (slotBegin == slotEnd) return;
         const uint32_t source = uint32_t(args_->rank) ^ Group;
         const uint32_t chunkSlots = uint32_t(lanes_ * laneBytes_ / CombineSameCardSlotBytes());
