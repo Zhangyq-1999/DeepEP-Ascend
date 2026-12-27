@@ -8,6 +8,14 @@
 
 结果目录固定为
 `tests/ubx/results/EP32_RSI_ROUND2/<run-id>/`。
+
+结果分支按 case 固定如下。
+
+- direct baseline：`agent1/ep32-rsi-round2`
+- 大 BS 两层同号卡：`agent1/ep32-rsi-round2-2x8-same-card`
+- 小 BS direct/分片/UBMem 对照：`agent1/ep32-rsi-round2-small-bs`
+
+远端完成每个 case 后，必须把对应结果推回对应公开分支。
 不得只推送到私仓结果仓，也不得只在日志中返回数据。
 
 每个结果目录必须包含
@@ -82,11 +90,19 @@
 
 A. Direct baseline，INT8 admission 或正式 INT8 路径 + BF16 Combine。
 
-B. Same-card relay，使用 `source ^ 16` 的跨机同号卡中转，保留 BF16 Combine。
+B. 大 BS 两层同号卡。跨机使用 `source ^ 16` 的同号卡中转，机内沿用 Dispatch 的 2×8 分组和同号卡映射，先完成机内局部规约，再将跨机小计回传源卡。机内不再额外做 EP16 大 BS 的 RDMA 分流，每卡至少 8 个跨机 QP。
 
-C. 如果 B 在 BS448/512 消除 HNS 多对多 stall，再单独测 B 的 L2 变体，不改变分组和规约顺序。
+C. 小 BS 对照。分别测 direct、按 token 分片 direct、UBMem。BS1/32 优先验证 direct 和 UBMem，BS128/256 再比较是否值得启动 URMA。小 BS 不得强行复用大 BS 的两层 relay barrier。
+
+D. 如果 B 在 BS448/512 消除 HNS 多对多 stall，再单独测 B 的 L2 变体，不改变分组、Dispatch handle 或规约顺序。
+
+所有 case 必须由同一轮 Dispatch 生成 handle 后紧接 Combine，记录 Dispatch 和 Combine 的提交顺序、metadata shape、code revision。不能用一套 Dispatch handle 配另一套 Combine 路径。
 
 不能在同一个 case 同时改变 relay、量化、压缩、QP 数和规约分核。每次只改变一个通信因素。
+
+## EP16 迁移重点
+
+优先迁移 EP16 已验证的通信设计，包括 token 级到达判断、MTE/URMA 发送顺序、8-QP 跨机发射、成员和 DIRECT 的依赖掩盖、分片收件布局及细粒度 profiling。先对比 EP32 机内 FM、Clos 和跨机 RDMA 的实际链路窗口，若 EP32 在同等数据量下低于 EP16 对应链路，先修通信供数和下发，不进入量化计算优化。
 
 ## 判定规则
 
