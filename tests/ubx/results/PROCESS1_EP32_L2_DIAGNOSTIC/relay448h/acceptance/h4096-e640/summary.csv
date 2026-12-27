@@ -1,0 +1,2 @@
+bs,capacity,variant,timer,route,handle_format,world,route_sha256,clock_quality,clock_sync,mean_us,p50_us,min_us,max_us,samples,first_iteration,min_rank_mean_us,max_rank_mean_us,spread_us,flush_us,prefetch_us,icache_us,align_us,replay_sync_us
+448,448,acceptance,profiler,normal,put1-dispatch,32,f205a1363c2e6b06916ea96a110468a6dea0b09d55c4b20d51e35d33decc3ef4,legacy-rearm-sleep-at,legacy-per-iteration-rearm-sleep-at,545.7897875,545.745375,542.895625,550.0631875,5,6,524.773,562.1166,37.343599999999924,5049.029093333957,837.6107252843212,,1576.89202178517,200021.27116899827

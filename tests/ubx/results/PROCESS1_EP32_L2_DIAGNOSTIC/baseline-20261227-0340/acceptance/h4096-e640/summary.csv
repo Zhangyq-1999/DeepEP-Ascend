@@ -1,0 +1,2 @@
+bs,capacity,variant,timer,route,handle_format,world,route_sha256,clock_quality,mean_us,p50_us,min_us,max_us,samples,first_iteration,min_rank_mean_us,max_rank_mean_us,spread_us,flush_us,prefetch_us,icache_us,align_us,replay_sync_us
+1,256,acceptance,profiler,normal,put1-dispatch,32,0cf3a556496b81c6084a9c07c8937397f8a6cffa7cc1412ef2f18f09f9385748,aligned,43.73725625,43.77771875,43.56246875,43.9835625,5,6,39.007,46.495799999999996,7.488799999999998,2768.819496930064,10101.868731339891,65.88164691265774,440.39282516905587,51434.746681229626

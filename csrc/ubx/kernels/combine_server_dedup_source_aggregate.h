@@ -8,6 +8,7 @@
 
 #include <ubx/kernels/ep_memory_server_dedup_combine_config.h>
 #include <ubx/kernels/dispatch_dedup_types.h>
+#include <ubx/kernels/combine_profile.h>
 
 namespace UbxCombine {
 using namespace AscendC;
@@ -15,13 +16,17 @@ using namespace AscendC;
 // 修改输入等待、输出槽复用或clear flags时，需同时审计上层DrainSharedOutputs/DrainM6收尾。
 // M5 inherits M4 output slots and their completion events. Metadata/compute/input
 // are handed off after MTE2/Vector completion, while M4 MTE3 may still run.
+template <bool Profile = false>
 class ServerDedupSourceAggregate {
+    using Prof = StageProfile<Profile>;
+
 public:
     __aicore__ inline void Init(LocalTensor<uint8_t> scratch, GM_ADDR result, GM_ADDR masks, GM_ADDR weights,
                                 GM_ADDR yOut, uint32_t bs, uint32_t h, uint32_t k, uint8_t dtype, uint32_t participant,
                                 uint32_t participants, const EpCombineM45WorkspaceLayout& layout, uint32_t partialTasks,
-                                bool enableDedup)
+                                bool enableDedup, Prof* prof = nullptr)
     {
+        prof_ = prof;
         outputBytes_ = layout.outputBytes;
         finalLayout_ = EpCombineM5Layout(layout, partialTasks);
         inputLanes_ = finalLayout_.inputLanes;
@@ -39,8 +44,10 @@ public:
     // any M4 sends or events. Only the slots actually used for outputs are seeded.
     __aicore__ inline void InitDirectShared(LocalTensor<uint8_t> scratch, GM_ADDR result, GM_ADDR weights, GM_ADDR yOut,
                                             uint32_t bs, uint32_t h, uint32_t k, uint8_t dtype, uint32_t participant,
-                                            uint32_t participants, const EpCombineM45WorkspaceLayout& layout)
+                                            uint32_t participants, const EpCombineM45WorkspaceLayout& layout,
+                                            Prof* prof = nullptr)
     {
+        prof_ = prof;
         finalLayout_ = EpCombineM5Layout(layout, 0U);
         inputLanes_ = finalLayout_.inputLanes;
         outputLanes_ = layout.finalOutputLanes;
@@ -68,7 +75,14 @@ public:
         while (remaining != 0U) {
             const uint32_t task = pending_.GetValue(scan);
             const uint32_t token = task & 0xffffU;
+            const uint64_t probeBegin = prof_->Clock();
             const bool ready = Probe(token, task >> 16U);
+            prof_->Elapsed(UbxCombineProfile::final_poll_ticks, probeBegin);
+            prof_->Add(UbxCombineProfile::final_polls);
+            if (ready) {
+                prof_->First(UbxCombineProfile::direct_ready_first);
+                prof_->Last(UbxCombineProfile::direct_ready_last);
+            }
             if (!ready) {
                 if (++scan == remaining) scan = 0U;
                 continue;
@@ -185,6 +199,7 @@ private:
 
     __aicore__ inline void ClearFlags()
     {
+        const uint64_t begin = prof_->Clock();
         const uint32_t flags = k_ * blocks_;
         Duplicate<float>(flags_, 0.0f, flags * 8U);
         // M4 may still own an unconsumed V_MTE3(7) publication for slot 7.
@@ -196,6 +211,7 @@ private:
             auto target = resultFlags_[uint64_t(p) * k_ * packetBytes_ / 4U + 120U];
             DataCopyPad(target, flags_, {uint16_t(flags), 32U, 0U, 480U, 0U});
         }
+        prof_->Elapsed(UbxCombineProfile::final_clear_ticks, begin);
     }
     __aicore__ inline void Load(uint32_t token, uint32_t k, uint32_t member)
     {
@@ -214,11 +230,15 @@ private:
 
         DataCopy(inputs_[finalLayout_.inputOffsets[lane] / 2U], result_[(uint64_t(token) * k_ + k) * packetBytes_ / 2U],
                  {uint16_t(blocks_), 15U, 1U, 0U});
+        prof_->Add(UbxCombineProfile::local_mte_bytes, blocks_ * 480U);
         SetFlag<HardEvent::MTE2_V>(lane);
     }
     template <class T>
     __aicore__ inline void Aggregate(uint32_t token, uint32_t mask, uint32_t completed)
     {
+        prof_->First(UbxCombineProfile::final_first_token);
+        prof_->Last(UbxCombineProfile::final_last_token);
+        prof_->Add(UbxCombineProfile::final_tokens);
         uint32_t nextK = 0U, loaded = 0U;
         for (; nextK < k_ && loaded < inputLanes_; ++nextK)
             if (!enableDedup_ || ((mask >> nextK) & 1U)) Load(token, nextK, loaded++);
@@ -260,9 +280,11 @@ private:
         WaitFlag<HardEvent::V_MTE3>(outputLane);
 
         DataCopyPad(output_[uint64_t(token) * h_], output, {1U, h_ * 2U, 0U, 0U, 0U});
+        prof_->Add(UbxCombineProfile::local_mte_bytes, h_ * 2U);
         SetFlag<HardEvent::MTE3_V>(outputLane);
     }
 
+    Prof* prof_ = nullptr;
     bool enableDedup_ = false;
     LocalTensor<uint8_t> scratch_;
     LocalTensor<uint32_t> masks_, pending_;
