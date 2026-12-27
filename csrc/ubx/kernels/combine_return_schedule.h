@@ -29,5 +29,36 @@ COMBINE_RETURN_INLINE uint32_t CombineDirectServer(uint32_t servers, uint32_t ow
     return CombineReturnServer<Group>(servers, own, visit);
 }
 
+COMBINE_RETURN_INLINE bool CombineSameCardRelay(uint32_t rankSize, uint32_t group)
+{
+    return rankSize == 2U * group;
+}
+COMBINE_RETURN_INLINE uint64_t CombineSameCardPayloadBytes(uint64_t bs, uint64_t k, uint64_t stride)
+{
+    return bs * k * stride;
+}
+COMBINE_RETURN_INLINE constexpr uint32_t CombineSameCardSlotBytes()
+{
+    return 32U;
+}
+COMBINE_RETURN_INLINE uint64_t CombineSameCardMarkerBytes(uint64_t bs, uint64_t k)
+{
+    return (bs * k * CombineSameCardSlotBytes() + 511U) / 512U * 512U;
+}
+COMBINE_RETURN_INLINE uint64_t CombineSameCardDoneBytes(uint32_t group, uint32_t cores)
+{
+    return uint64_t(group) * cores * CombineSameCardSlotBytes();
+}
+COMBINE_RETURN_INLINE uint64_t CombineSameCardRelayBytes(uint64_t bs, uint64_t k, uint64_t stride, uint32_t group,
+                                                         uint32_t cores)
+{
+    return CombineSameCardPayloadBytes(bs, k, stride) + CombineSameCardMarkerBytes(bs, k) +
+           CombineSameCardDoneBytes(group, cores);
+}
+COMBINE_RETURN_INLINE uint32_t CombineSameCardTag(uint32_t magic)
+{
+    const uint32_t sub = magic & 0x00FFFFFFU;
+    return 0xA5000000U | (sub ? sub : 1U);
+}
 #undef COMBINE_RETURN_INLINE
 }  // namespace UbxCombine

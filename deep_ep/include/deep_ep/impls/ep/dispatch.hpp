@@ -42,7 +42,8 @@ __aicore__ inline uint32_t RotateDispatchServerDedupMagic(__gm__ uint8_t* local,
                          0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
     asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
     asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-    const uint32_t magic = state[0] ? 0U : 1U;
+    uint32_t magic = uint32_t(state[0]) + 1U;
+    if (magic == 0U) magic = 1U;
     state[0] = magic;
     asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
     asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
@@ -651,6 +652,16 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr bool kRdmaMode = kRdma;
     using layout_t = DispatchUBLayout<kRanks, kTokens, kHidden, kTopk, kExperts, kVecCores, kRanksPerGroup, kDedup,
                                       kRdma, kPrequantized>;
+    static constexpr bool kSameCardRelay = kRdma && kDedup && int(kRanks) == 2 * int(kRanksPerGroup);
+    static constexpr EpServerDedupDataLayout kRelayData = layout_t::kData;
+    static constexpr uint64_t kSameCardPayloadOffset = kRelayData.relayOffset;
+    static constexpr uint64_t kSameCardPayloadBytes = uint64_t(kTokens) * kRelayData.tokenStride;
+    static constexpr uint64_t kSameCardDoneOffset = kSameCardPayloadOffset + kSameCardPayloadBytes;
+    static constexpr uint64_t kSameCardDoneBytes = uint64_t(kVecCores / 2U) * 512U;
+    EP_STATIC_ASSERT(!kSameCardRelay ||
+                         (kSameCardPayloadOffset % 512U == 0U &&
+                          kSameCardDoneOffset + kSameCardDoneBytes <= kRelayData.relayOffset + kRelayData.relayBytes),
+                     "Dispatch same-card relay exceeds relay reserve");
     static constexpr int kCountTxBytes = layout_t::kCountTxBytes;
     static constexpr int kPayloadBytes = int(layout_t::kData.packedPayloadBytes);
     static constexpr int kTokenStride = int(layout_t::kData.tokenStride);
@@ -718,6 +729,8 @@ struct DispatchContext {
     comm::CountRetirement retirement;
     uint32_t num_tokens = 0U;
     uint64_t window_offset = 0U;
+    uint32_t magic = 0U;
+    uint32_t relay_tag = 0U;
     CoreContext core{};
 };
 
@@ -1587,8 +1600,12 @@ __aicore__ inline void SenderInputOperations<Layout, XType>::load_input(uint32_t
 template <class Layout>
 __aicore__ inline void sender_fill_tail(DispatchContext& ctx, __ubuf__ Layout* ub, SenderPhaseState& st,
                                         __ubuf__ uint8_t* payload, uint32_t token, uint32_t firstK,
+<<<<<<< HEAD
                                         uint32_t destination, uint32_t mask)
 {
+=======
+                                        uint32_t destination, uint32_t expert, uint32_t q, uint32_t mask) {
+>>>>>>> ced74ec (feat(ep32): add same-card relay and link microbench runner)
     using layout_t = typename Layout::layout_t;
     constexpr uint32_t k_ = Layout::kNumTopk;
     constexpr bool prequantized_ = Layout::kPrequantizedMode;
@@ -1610,6 +1627,13 @@ __aicore__ inline void sender_fill_tail(DispatchContext& ctx, __ubuf__ Layout* u
         header[4U] = destination;
         header[5U] = uint32_t((uint64_t(ctx.view.rank) * ctx.num_tokens + token) * k_);
         header[6U] = kEpServerDedupPutRouteTag;
+    }
+    if constexpr (Layout::kSameCardRelay) {
+        if (enableDedup_) {
+            header[4U] = destination;
+            header[7U] = ctx.relay_tag | ((expert % uint32_t(layout_t::kNumLocalExperts)) << 16U) |
+                         ((q & 0x3ffU) << 22U);
+        }
     }
     if (!enableDedup_) {
         index[0] = 0U;
@@ -1682,7 +1706,7 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
 #endif
     SenderInputOperations<Layout, XType> operations{ctx, ub, st};
     st.input_reuse.prepare(token, operations);
-    sender_fill_tail<Layout>(ctx, ub, st, st.cached_payload, token, firstK, destination, mask);
+    sender_fill_tail<Layout>(ctx, ub, st, st.cached_payload, token, firstK, destination, expert, q, mask);
     asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
     asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
     const uint32_t lane = st.packets % lanes_;
@@ -1705,7 +1729,15 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
                                                               q, ctx.view.num_ranks, localExperts_, kMaxTokens) +
                             ctx.window_offset;
 #ifndef DEEPEP_LL_NO_COMM
-    if (ctx.view.remote_write(destination))
+    if constexpr (Layout::kSameCardRelay) {
+        if (ctx.view.remote_write(destination)) {
+            const uint32_t pair = uint32_t(ctx.view.rank) ^ Group;
+            const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                         uint64_t(token) * data_.tokenStride;
+            st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
+        } else
+            comm::Packet(ctx.view, destination, offset, out, uint32_t(data_.tokenStride), 7U);
+    } else if (ctx.view.remote_write(destination))
         st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
     else
 #endif
@@ -1850,6 +1882,85 @@ __aicore__ inline void sender_send_without_dedup(DispatchContext& ctx, __ubuf__ 
             sender_send_packet<Layout, XType>(ctx, ub, st, i / k_, i % k_, expert,
                                               sender_get_expert_count(ub, expert, i), 0U);
         }
+    }
+}
+
+template <class Layout>
+__aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout* ub) {
+    if constexpr (!Layout::kSameCardRelay) return;
+    constexpr uint32_t Group = Layout::kNumRanksPerGroup;
+    const uint32_t pair = uint32_t(ctx.view.rank) ^ Group;
+    auto* marker = ub->buffers.sender.wire;
+    auto* words = reinterpret_cast<__ubuf__ uint32_t*>(marker);
+    for (uint32_t i = 0U; i < 128U; ++i) words[i] = 0U;
+    words[0] = ctx.relay_tag;
+    asc_sync_pipe(PIPE_ALL);
+    const uint64_t doneOffset = ctx.window_offset + Layout::kSameCardDoneOffset +
+                                uint64_t(ctx.core.index) * 512U;
+    comm::Packet(ctx.view, pair, doneOffset, marker, 512U, 7U, false);
+}
+
+template <class Layout>
+__aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub) {
+    if constexpr (!Layout::kSameCardRelay) return;
+    using layout_t = typename Layout::layout_t;
+    constexpr uint32_t Group = Layout::kNumRanksPerGroup;
+    constexpr uint32_t kMaxTokens = Layout::kNumMaxTokensPerRank;
+    constexpr uint32_t kSendCores = Layout::kNumVecCores / 2U;
+    constexpr uint32_t localExperts_ = uint32_t(layout_t::kNumLocalExperts);
+    constexpr EpServerDedupDataLayout data_ = layout_t::kData;
+    const uint32_t tag = ctx.relay_tag;
+    auto* wire = ub->buffers.sender.wire;
+    auto* doneScan = reinterpret_cast<__ubuf__ uint32_t*>(wire);
+    constexpr uint32_t kWireBytes = uint32_t(Layout::kSenderLanes) * uint32_t(data_.tokenStride);
+    constexpr uint32_t kDoneChunk = kWireBytes / 512U;
+    const uint64_t doneAddr = ctx.window_offset + Layout::kSameCardDoneOffset;
+    for (;;) {
+        bool ready = true;
+        for (uint32_t base = 0U; base < kSendCores && ready; base += kDoneChunk) {
+            const uint32_t count = kSendCores - base < kDoneChunk ? kSendCores - base : kDoneChunk;
+            const uint32_t bytes = count * 512U;
+            asc_copy_gm2ub_align(wire, ctx.view.local_ptr() + doneAddr + uint64_t(base) * 512U, 1U, bytes, 0U, 0U,
+                                 false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, math::align(bytes, 32U));
+            asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
+            asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
+            for (uint32_t c = 0U; c < count; ++c)
+                if (doneScan[c * 128U] != tag) {
+                    ready = false;
+                    break;
+                }
+        }
+        if (ready) break;
+        for (volatile uint32_t spin = 0U; spin < 64U; ++spin) {}
+    }
+    auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.sender.hidden[0]);
+    const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Group;
+    for (uint32_t token = ctx.core.index; token < ctx.num_tokens; token += kSendCores) {
+        const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                  uint64_t(token) * data_.tokenStride;
+        __gm__ uint8_t* slot = ctx.view.local_ptr() + slotAddr;
+        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(hdr), slot + data_.headerWireOffset, 1U, 32U, 0U, 0U,
+                             false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
+        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
+        const uint32_t meta = hdr[7U];
+        if ((meta & 0xffffU) != tag) continue;
+        const uint32_t source = hdr[0U], destination = hdr[4U];
+        if (source != sourceRank || hdr[1U] != token) continue;
+        const uint32_t localExpert = (meta >> 16U) & 0x3fU;
+        const uint32_t q = (meta >> 22U) & 0x3ffU;
+        asc_copy_gm2ub_align(wire, slot, 1U, uint32_t(data_.tokenStride), 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, uint32_t(data_.tokenStride),
+                             math::align(uint32_t(data_.tokenStride), 32U));
+        asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
+        asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
+        const uint64_t destOffset =
+            DispatchServerDedupDispatchOffset(data_, source, destination, localExpert, q, ctx.view.num_ranks,
+                                              localExperts_, kMaxTokens) +
+            ctx.window_offset;
+        comm::Packet(ctx.view, destination, destOffset, wire, uint32_t(data_.tokenStride), 7U, false);
+        asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
+        asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
     }
 }
 
@@ -2481,6 +2592,7 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
     profile_state.Mark<1>();
 
     const uint32_t magic = RotateDispatchServerDedupMagic(view, core.index);
+    const uint32_t relayTag = uint32_t(uint16_t(magic & 0xffffU));
     profile_state.Mark<2>();
     profile_state.Mark<3>();
 
@@ -2503,6 +2615,8 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
     context.profile = &profile_state;
     context.num_tokens = uint32_t(num_tokens);
     context.window_offset = DispatchServerDedupWindowOffset(int64_t(magic));
+    context.magic = magic;
+    context.relay_tag = relayTag ? relayTag : 0xffffU;
     context.core = core;
     CountPhaseState count_state;
     count_stage_begin<ub_layout_t>(context, count_state);
@@ -2520,6 +2634,10 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
     if (core.index < send_cores) {
         profile_state.Mark<8>();
         send_stage<ub_layout_t, XType>(context, ub, sender_state);
+        if constexpr (ub_layout_t::kSameCardRelay) {
+            same_card_send_done<ub_layout_t>(context, ub);
+            same_card_relay<ub_layout_t>(context, ub);
+        }
         profile_state.Mark<9>();
     } else {
         profile_state.Mark<10>();
