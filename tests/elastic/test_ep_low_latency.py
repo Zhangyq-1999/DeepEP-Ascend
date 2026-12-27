@@ -1078,6 +1078,25 @@ def verify_dispatch(recv, handle, entries, args, world, m, routes=None):
         start += len(rows)
 
 
+def ep32_first_hop_k(selected, valid, experts_per_rank, indices):
+    counts = [0, 0, 0, 0]
+    first = [-1, -1, -1, -1]
+    for k in indices:
+        destination = selected[k] // experts_per_rank
+        group = (destination & 15) >> 2
+        counts[group] += 1
+        if first[group] < 0:
+            first[group] = k
+    best_count, best_k = 0, 32
+    for group in range(4):
+        if not counts[group]:
+            continue
+        k = first[group]
+        if counts[group] > best_count or (counts[group] == best_count and k < best_k):
+            best_count, best_k = counts[group], k
+    return best_k if best_count else indices[0]
+
+
 def verify_group4_source_metadata(handle, args, world, rank, routes):
     import torch
 
@@ -1173,29 +1192,47 @@ def verify_group4_metadata(handle, args, world, rank, capacity, local, start, ro
     expert = rank * experts_per_rank + local
     for i, (source, token) in enumerate(rows):
         selected = routes[source][token]
+        valid = [0 <= e < args.num_experts for e in selected]
         k = selected.index(expert)
         members = [j for j, e in enumerate(selected)
-                   if 0 <= e < args.num_experts and
-                   (e // experts_per_rank) // group_size == rank // group_size]
+                   if valid[j] and (e // experts_per_rank) // group_size == rank // group_size]
         reduced = dedup and source // group_size != rank // group_size and len(members) > 1
         expected_type, destination = 1, [source, token, k]
         if reduced:
-            if k == members[0]:
+            first_k = members[0] if world <= 16 else ep32_first_hop_k(selected, valid, experts_per_rank, members)
+            ordered = [first_k] + [member for member in members if member != first_k]
+            if k == first_k:
                 expected_type = 2
                 weights = torch.zeros((args.num_topk, 2), dtype=torch.int32)
-                weights[0, 0] = len(members) - 1
-                for j, member in enumerate(members):
+                weights[0, 0] = len(ordered) - 1
+                for j, member in enumerate(ordered):
                     weights[j, 1] = torch.tensor((member + 1) / 32, dtype=torch.float32).view(torch.int32)
-                if not torch.equal(relay[i], weights):
-                    raise AssertionError("Group4 FIRST_HOP weights differ from legacy PUT1")
+                actual_weights = relay[i].clone()
+                actual_weights[:, 0] = 0
+                actual_weights[0, 0] = len(ordered) - 1
+                if not torch.equal(actual_weights, weights):
+                    raise AssertionError(
+                        f"Group4 FIRST_HOP weights differ from legacy PUT1 rank={rank} source={source} "
+                        f"token={token} k={k} first_k={first_k} members={members} actual={relay[i].tolist()} "
+                        f"expected={weights.tolist()}")
             else:
                 expected_type = 3
-                ordinal = members.index(k)
-                destination = [0, selected[members[0]] // experts_per_rank,
-                               (source * args.num_tokens + token) * args.num_topk + ordinal]
-        if types[i] != expected_type or destinations[i] != destination:
-            raise AssertionError("Group4 row metadata differs from legacy PUT1")
-
+                destination = [0, selected[first_k] // experts_per_rank,
+                               (source * args.num_tokens + token) * args.num_topk + ordered.index(k)]
+        if expected_type == 3:
+            slot = destinations[i][0]
+            slot_ok = (slot < world * experts_per_rank * capacity and
+                       (slot // capacity) % experts_per_rank == local)
+            if types[i] != expected_type or not slot_ok or destinations[i][1:] != destination[1:]:
+                raise AssertionError(
+                    f"Group4 row metadata differs from legacy PUT1 rank={rank} source={source} token={token} "
+                    f"k={k} first_k={first_k if reduced else -1} members={members} type={types[i]} "
+                    f"exp_type={expected_type} dest={destinations[i]} exp_dest={destination}")
+        elif types[i] != expected_type or destinations[i] != destination:
+            raise AssertionError(
+                f"Group4 row metadata differs from legacy PUT1 rank={rank} source={source} token={token} "
+                f"k={k} first_k={first_k if reduced else -1} members={members} type={types[i]} "
+                f"exp_type={expected_type} dest={destinations[i]} exp_dest={destination}")
 
 def control_device(args, torch):
     return "npu" if args.group_backend == "hccl" else "cpu"

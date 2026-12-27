@@ -5,7 +5,12 @@
 #include <cstddef>
 
 #include <kernel_operator.h>
+#include <c_api/reg_compute/compute/reg_arith.h>
+#include <c_api/reg_compute/compute/reg_reduce.h>
 #include <c_api/reg_compute/gather/ub_gather.h>
+#include <c_api/reg_compute/load/loadalign.h>
+#include <c_api/reg_compute/reg_convert.h>
+#include <c_api/reg_compute/store/storealign.h>
 #ifdef DEEPEP_LL_RDMA
 #include <shmem.h>
 #endif
@@ -475,6 +480,62 @@ __simd_vf__ inline void count_gather_sum_vf(__ubuf__ uint32_t* out, __ubuf__ uin
     asc_storealign(out, total, one);
 }
 
+// Shared Smooth INT8 quantizes each BF16 source token once per sender core with
+// the same bit-exact arithmetic as the EP16 Group4 path.
+__simd_vf__ inline void DispatchSmoothComputeProducts(__ubuf__ float* maximum, __ubuf__ float* products,
+                                                      __ubuf__ bfloat16_t* token, __ubuf__ float* smooth,
+                                                      uint32_t count) {
+    const auto all = asc_create_mask_b32(PAT_ALL);
+    vector_float total;
+    asc_duplicate_scalar(total, 0.0f, all);
+    for (uint32_t offset = 0U; offset < count; offset += 64U) {
+        uint32_t remaining = count - offset;
+        const auto active = asc_update_mask_b32(remaining);
+        vector_bfloat16_t source;
+        vector_float input, coeff, product, absolute;
+        asc_loadalign_unpack(source, token + offset);
+        asc_bfloat162float(input, source, active, ASC_POSITION_EVEN);
+        asc_loadalign(coeff, smooth + offset);
+        asc_mul(product, input, coeff, active);
+        asc_storealign(products + offset, product, active);
+        asc_duplicate_scalar(absolute, 0.0f, all);
+        asc_abs(absolute, product, active);
+        // Zero tail values cannot discard a maximum from an earlier block.
+        asc_max(total, total, absolute, all);
+    }
+    vector_float reduced;
+    asc_reduce_max(reduced, total, all);
+    uint32_t one = 1U;
+    asc_storealign(maximum, reduced, asc_update_mask_b32(one));
+}
+
+__simd_vf__ inline void DispatchSmoothQuantize(__ubuf__ int8_t* output, __ubuf__ float* products, float alpha,
+                                               uint32_t count) {
+    const auto halves = asc_create_mask_b16(PAT_ALL);
+    for (uint32_t offset = 0U; offset < count; offset += 64U) {
+        uint32_t remaining = count - offset;
+        const auto active = asc_update_mask_b32(remaining);
+        uint32_t lanes = count - offset < 64U ? count - offset : 64U;
+        const auto packed = asc_update_mask_b16(lanes);
+        vector_float values;
+        vector_int32_t rounded;
+        vector_half fp16;
+        vector_int8_t int8;
+        vector_uint16_t packed_values;
+        asc_loadalign(values, products + offset);
+        asc_mul_scalar(values, values, alpha, active);
+        asc_float2int32_rn_sat(rounded, values, active);
+        asc_int322float_rn(values, rounded, active);
+        asc_mul_scalar(values, values, 1.0f / 131072.0f, active);
+        asc_mul_scalar(values, values, 1.0f, active);
+        asc_mul_scalar(values, values, 131072.0f, active);
+        asc_float2half_rn(fp16, values, active, ASC_POSITION_EVEN);
+        asc_half2int8_rz_sat(int8, fp16, halves, ASC_POSITION_EVEN);
+        asc_pack_to_low(packed_values, reinterpret_cast<vector_uint32_t&>(int8));
+        asc_storealign_pack(reinterpret_cast<__ubuf__ uint16_t*>(output + offset), packed_values, packed);
+    }
+}
+
 // -------------------------------------------------------------------------------
 // Static UB maps (DeepEP-Ascend shape):
 //   DispatchUBLayout               pure state/scratch, typed arrays, no getters;
@@ -487,6 +548,7 @@ template <uint32_t kNumRanks, uint32_t kNumMaxTokensPerRank, uint32_t kNumHidden
           bool kPrequantized, bool kSmoothInt8>
 struct alignas(kNumUbAlignmentBytes) DispatchUBLayout {
     static constexpr bool kDedupMode = kDedup;
+    static constexpr bool kSmoothInt8Mode = kSmoothInt8;
     // Shape-derived axes. Only num_tokens stays a runtime argument.
     static constexpr EpServerDedupInputMode kInputMode =
         kSmoothInt8 ? EpServerDedupInputMode::SmoothInt8
@@ -529,6 +591,12 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayout {
     static constexpr int kNumProbeBatch = 16;
     static constexpr int kNumFlagsBytes = kNumProbeBatch * kNumBlocks * 32 + 256;
     static constexpr int kNumSumsBytes = kNumProbeBatch * 32;
+    // Shared Smooth INT8 keeps one FP32 [H] table, a BF16 token staging row,
+    // FP32 product scratch and a scalar reduction slot per sender core.
+    static constexpr int kSmoothTableWords =
+        kSmoothInt8 ? int(DispatchDedupAlign(uint64_t(kNumHiddenElems) * 4U, 256U) / 4U) : 8;
+    static constexpr int kSmoothTokenBytes =
+        kSmoothInt8 ? int(DispatchDedupAlign(uint64_t(kNumHiddenElems) * 2U, 256U)) : 32;
 
     // Count stage: routes stay shared with the sender's route image. Every
     // sub-buffer starts on a UB alignment boundary so MTE and vector accesses
@@ -556,6 +624,10 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayout {
         alignas(kNumUbAlignmentBytes) uint32_t direct_tasks[kNumPerCoreTokens * int(kNumTopk) * 4];
         alignas(kNumUbAlignmentBytes) uint32_t server_state[kNumServerBytes / 4];
         alignas(kNumUbAlignmentBytes) uint32_t firsthop_masks[kNumFirstHopMasks];
+        alignas(kNumUbAlignmentBytes) float smooth[kSmoothTableWords];
+        alignas(kNumUbAlignmentBytes) float smooth_products[kSmoothTableWords];
+        alignas(kNumUbAlignmentBytes) uint8_t smooth_token[kSmoothTokenBytes];
+        alignas(kNumUbAlignmentBytes) float smooth_max[8];
     };
     // Receiver stage. Probe tables live in the receiver buffer overlay so a
     // sender core never reserves them.
@@ -631,14 +703,7 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
 #endif
         ;
     static constexpr int kSenderStageBytes = kNumInputStages * kPayloadBytes + kRdmaWorkspaceBytes;
-    static constexpr int kSmoothInputBytes = math::align<int>(int(kNumHiddenElems) * 2, 256);
-    static constexpr int kSmoothAuxBytes =
-        kSmoothInt8 ? math::align<int>(int(kNumHiddenElems) * 4, 256) * 2 + 256 : 0;
-    static constexpr int kInputBufferBytes =
-        kSmoothInt8 ? kSmoothInputBytes + kPayloadBytes : kPayloadBytes;
-    static constexpr int kSenderStageBytesWithSmooth =
-        kNumInputStages * kInputBufferBytes + kRdmaWorkspaceBytes + kSmoothAuxBytes;
-    static constexpr int kSenderFixedBytes = kCountTxBytes + int(sizeof(layout_t)) + kSenderStageBytesWithSmooth;
+    static constexpr int kSenderFixedBytes = kCountTxBytes + int(sizeof(layout_t)) + kSenderStageBytes;
     static constexpr int kReceiverFixedBytes = kCountTxBytes + int(sizeof(layout_t)) + kProbeBytes;
     static constexpr int kSenderLanes = math::min<int>(8, (int(kNumUbBytes) - kSenderFixedBytes) / kTokenStride);
     static constexpr int kReceiverLanes = math::min<int>(8, (int(kNumUbBytes) - kReceiverFixedBytes) / kLaneStride);
@@ -656,9 +721,8 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     alignas(kNumUbAlignmentBytes) union {
         struct {
             uint8_t wire[kSenderLanes * kTokenStride];
-            uint8_t hidden[kNumInputStages][kInputBufferBytes];
+            uint8_t hidden[kNumInputStages][kPayloadBytes];
             uint8_t rdma_ws[kRdmaWorkspaceBytes];
-            uint8_t smooth[kSmoothAuxBytes];
         } sender;
         struct {
             uint8_t wire[kReceiverLanes * kLaneStride];
@@ -1454,117 +1518,18 @@ __aicore__ inline void count_finish(const CountPhaseState& st) {
 // -------------------------------------------------------------------------------
 struct SenderPhaseState {
     __ubuf__ uint8_t* input[2]{};
-    __ubuf__ uint8_t* cached_input = nullptr;
     __ubuf__ uint8_t* cached_payload = nullptr;
     __ubuf__ uint8_t* out = nullptr;
     __ubuf__ uint8_t* rdma_workspace = nullptr;
     LlSenderInputReuse input_reuse;
     comm::DispatchRdmaBatch rdma_batch;
     uint32_t input_sequence = 0U, cached_tail_entries = 0U;
-    bool has_scratch = false, full_mesh_first_hop = false, smooth_ready = false;
+    bool has_scratch = false, full_mesh_first_hop = false;
     uint32_t work_count = 0U, start = 0U, count = 0U, packets = 0U, direct_count = 0U;
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     profile::DeviceProfile* packet_profile = nullptr;
 #endif
 };
-
-__simd_vf__ inline void dispatch_smooth_products_vf(__ubuf__ float* maximum, __ubuf__ float* products,
-                                                    __ubuf__ bfloat16_t* token, __ubuf__ float* smooth,
-                                                    uint32_t count) {
-    const auto all = asc_create_mask_b32(PAT_ALL);
-    vector_float total;
-    asc_duplicate_scalar(total, 0.0f, all);
-    for (uint32_t offset = 0U; offset < count; offset += 64U) {
-        uint32_t remaining = count - offset;
-        const auto active = asc_update_mask_b32(remaining);
-        vector_bfloat16_t source;
-        vector_float input, coeff, product, absolute;
-        asc_loadalign_unpack(source, token + offset);
-        asc_bfloat162float(input, source, active, ASC_POSITION_EVEN);
-        asc_loadalign(coeff, smooth + offset);
-        asc_mul(product, input, coeff, active);
-        asc_storealign(products + offset, product, active);
-        asc_duplicate_scalar(absolute, 0.0f, all);
-        asc_abs(absolute, product, active);
-        asc_max(total, total, absolute, all);
-    }
-    vector_float reduced;
-    asc_reduce_max(reduced, total, all);
-    uint32_t one = 1U;
-    asc_storealign(maximum, reduced, asc_update_mask_b32(one));
-}
-
-__simd_vf__ inline void dispatch_smooth_quantize_vf(__ubuf__ int8_t* output, __ubuf__ float* products, float alpha,
-                                                    uint32_t count) {
-    const auto halves = asc_create_mask_b16(PAT_ALL);
-    for (uint32_t offset = 0U; offset < count; offset += 64U) {
-        uint32_t remaining = count - offset;
-        const auto active = asc_update_mask_b32(remaining);
-        uint32_t lanes = remaining < 64U ? remaining : 64U;
-        const auto packed = asc_update_mask_b16(lanes);
-        vector_float values;
-        vector_int32_t rounded;
-        vector_half fp16;
-        vector_int8_t int8;
-        vector_uint16_t packed_values;
-        asc_loadalign(values, products + offset);
-        asc_mul_scalar(values, values, alpha, active);
-        asc_float2int32_rn_sat(rounded, values, active);
-        asc_int322float_rn(values, rounded, active);
-        // Keep the same conversion sequence as the EP16 Group4 path.  The
-        // intermediate half conversion is intentional and gives the shared
-        // Smooth INT8 wire format its established rounding behaviour.
-        asc_mul_scalar(values, values, 1.0f / 131072.0f, active);
-        asc_mul_scalar(values, values, 1.0f, active);
-        asc_mul_scalar(values, values, 131072.0f, active);
-        asc_float2half_rn(fp16, values, active, ASC_POSITION_EVEN);
-        asc_half2int8_rz_sat(int8, fp16, halves, ASC_POSITION_EVEN);
-        asc_pack_to_low(packed_values, reinterpret_cast<vector_uint32_t&>(int8));
-        asc_storealign_pack(reinterpret_cast<__ubuf__ uint16_t*>(output + offset), packed_values, packed);
-    }
-}
-
-template <class Layout>
-__aicore__ inline void sender_prepare_smooth_payload(__ubuf__ Layout* ub, SenderPhaseState& st) {
-    if constexpr (Layout::kSmoothInt8Mode) {
-        using layout_t = typename Layout::layout_t;
-        constexpr uint32_t hidden = Layout::kNumHiddenElems;
-        constexpr uint32_t inputBytes = uint32_t(Layout::kSmoothInputBytes);
-        constexpr uint32_t quantBytes = uint32_t(layout_t::kData.quantCount);
-        // cached_payload points at the packet after the first conversion.  A
-        // token can fan out to several destinations, so on a cache hit always
-        // restart from the retained BF16 input slot instead of treating the
-        // already-packed row as BF16 again.
-        auto* raw = st.cached_input;
-        auto* payload = raw + inputBytes;
-        if (st.smooth_ready) {
-            st.cached_payload = payload;
-            return;
-        }
-        auto* smooth = reinterpret_cast<__ubuf__ float*>(ub->buffers.sender.smooth);
-        auto* products = smooth + hidden;
-        auto* maximum = products + hidden;
-        dispatch_smooth_products_vf(maximum, products, reinterpret_cast<__ubuf__ bfloat16_t*>(raw), smooth, hidden);
-        asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
-        asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
-        const float maxValue = maximum[0];
-        const float alpha = maxValue == 0.0f ? 0.0f : 127.0f / maxValue;
-        const float dequant = maxValue == 0.0f ? 0.0f : 1.0f / alpha;
-        asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
-        asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
-        if (maxValue == 0.0f)
-            ub::FillBytes(payload, 0U, quantBytes);
-        else {
-            if (quantBytes > hidden) ub::FillBytes(payload + hidden, 0U, quantBytes - hidden);
-            dispatch_smooth_quantize_vf(reinterpret_cast<__ubuf__ int8_t*>(payload), products, alpha, hidden);
-        }
-        *reinterpret_cast<__ubuf__ float*>(payload + quantBytes) = dequant;
-        asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
-        asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
-        st.smooth_ready = true;
-        st.cached_payload = payload;
-    }
-}
 
 template <class Layout, class XType>
 struct SenderInputOperations {
@@ -1603,6 +1568,37 @@ __aicore__ inline void sender_load_token_input(DispatchContext& ctx, __ubuf__ La
     constexpr EpServerDedupDataLayout data_ = layout_t::kData;
 
     auto* input = st.input[st.input_sequence++ % 2U];
+    if constexpr (Layout::kSmoothInt8Mode) {
+        auto* sender = &ub->workspace.phases.sender;
+        auto* token_stage = reinterpret_cast<__ubuf__ bfloat16_t*>(sender->smooth_token);
+        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(token_stage),
+                             reinterpret_cast<__gm__ uint8_t*>(ctx.x + uint64_t(token) * inputRowBytes_), 1U,
+                             inputRowBytes_, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM,
+                             inputRowBytes_, math::align(inputRowBytes_, 32U));
+        asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
+        asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
+        DispatchSmoothComputeProducts(sender->smooth_max, sender->smooth_products, token_stage, sender->smooth, h_);
+        asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+        asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
+        const float maximum = sender->smooth_max[0];
+        const float alpha = maximum == 0.0f ? 0.0f : 127.0f / maximum;
+        const float dequant = maximum == 0.0f ? 0.0f : 1.0f / alpha;
+        asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
+        asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
+        // Clear hidden padding and the whole payload tail first; Scalar writes
+        // the dequant scale and the packet header/index after Vector completes.
+        ub::FillBytes(input, 0U, uint32_t(data_.quantCount));
+        if (maximum != 0.0f)
+            DispatchSmoothQuantize(reinterpret_cast<__ubuf__ int8_t*>(input), sender->smooth_products, alpha, h_);
+        ub::FillBytes(input + uint32_t(data_.quantCount), 0U,
+                      uint32_t(data_.packedPayloadBytes) - uint32_t(data_.quantCount));
+        asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+        asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
+        *reinterpret_cast<__ubuf__ float*>(input + data_.quantCount) = dequant;
+        st.cached_tail_entries = 0U;
+        st.cached_payload = input;
+        return;
+    }
     if (prequantized_) {
         const auto padding = LlPlanPrequantPadding(h_, uint32_t(data_.quantCount), uint32_t(data_.scaleBytes),
                                                    uint32_t(data_.packedPayloadBytes));
@@ -1623,9 +1619,7 @@ __aicore__ inline void sender_load_token_input(DispatchContext& ctx, __ubuf__ La
                              math::align(static_cast<uint32_t>(data_.scaleBytes), 32U));
     asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
     asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-    st.cached_input = input;
     st.cached_payload = input;
-    st.smooth_ready = false;
 }
 
 template <class Layout, class XType>
@@ -1691,7 +1685,7 @@ __aicore__ inline void sender_fill_tail(DispatchContext& ctx, __ubuf__ Layout* u
             index[entries * 2U] = expert | (q << 16U);
             weights[entries * 2U + 1U] = routeWeights_[token * k_ + k];
         }
-    if (prequantized_) {
+    if (prequantized_ || Layout::kSmoothInt8Mode) {
         for (uint32_t stale = entries + 1U; stale <= st.cached_tail_entries; ++stale) {
             index[stale * 2U] = 0U;
             index[stale * 2U + 1U] = 0U;
@@ -1735,11 +1729,6 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
 #endif
     SenderInputOperations<Layout, XType> operations{ctx, ub, st};
     st.input_reuse.prepare(token, operations);
-    // Plain BF16 is loaded into the front of the double-buffer.  Smooth INT8
-    // converts that row in-place into the packet area before the common tail
-    // builder and PackPayload run, so the generic EP32 path uses the same wire
-    // layout as the EP16 implementation without a second GM staging copy.
-    sender_prepare_smooth_payload<Layout>(ub, st);
     sender_fill_tail<Layout>(ctx, ub, st, st.cached_payload, token, firstK, destination, expert, q, mask);
     asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
     asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
@@ -1942,54 +1931,60 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     constexpr EpServerDedupDataLayout data_ = layout_t::kData;
     const uint32_t tag = ctx.relay_tag;
     auto* wire = ub->buffers.sender.wire;
-    auto* doneScan = reinterpret_cast<__ubuf__ uint32_t*>(wire);
-    constexpr uint32_t kWireBytes = uint32_t(Layout::kSenderLanes) * uint32_t(data_.tokenStride);
-    constexpr uint32_t kDoneChunk = kWireBytes / 512U;
-    const uint64_t doneAddr = ctx.window_offset + Layout::kSameCardDoneOffset;
+    auto* doneWord = reinterpret_cast<__ubuf__ uint32_t*>(wire);
+
+    // Relay the same contiguous token block that this core's paired sender owns.
+    // Its marker is published only after all of that sender's remote payloads
+    // are flushed, so waiting on one marker is sufficient and avoids a global
+    // 28-core barrier before any relay starts.
+    const uint32_t tokens = ctx.num_tokens;
+    const uint32_t base = tokens / kSendCores, remainder = tokens % kSendCores;
+    const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
+    const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
+    if (!count) return;
+
+    const uint64_t doneAddr = ctx.window_offset + Layout::kSameCardDoneOffset +
+                              uint64_t(ctx.core.index) * 512U;
     for (;;) {
-        bool ready = true;
-        for (uint32_t base = 0U; base < kSendCores && ready; base += kDoneChunk) {
-            const uint32_t count = kSendCores - base < kDoneChunk ? kSendCores - base : kDoneChunk;
-            const uint32_t bytes = count * 512U;
-            asc_copy_gm2ub_align(wire, ctx.view.local_ptr() + doneAddr + uint64_t(base) * 512U, 1U, bytes, 0U, 0U,
-                                 false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, math::align(bytes, 32U));
-            asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-            for (uint32_t c = 0U; c < count; ++c)
-                if (doneScan[c * 128U] != tag) {
-                    ready = false;
-                    break;
-                }
-        }
-        if (ready) break;
-        for (volatile uint32_t spin = 0U; spin < 64U; ++spin) {}
-    }
-    auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.sender.hidden[0]);
-    const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Group;
-    for (uint32_t token = ctx.core.index; token < ctx.num_tokens; token += kSendCores) {
-        const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                  uint64_t(token) * data_.tokenStride;
-        __gm__ uint8_t* slot = ctx.view.local_ptr() + slotAddr;
-        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(hdr), slot + data_.headerWireOffset, 1U, 32U, 0U, 0U,
-                             false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        asc_copy_gm2ub_align(wire, ctx.view.local_ptr() + doneAddr, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
         asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
         asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-        const uint32_t meta = hdr[7U];
-        if ((meta & 0xffffU) != tag) continue;
-        const uint32_t source = hdr[0U], destination = hdr[4U];
-        if (source != sourceRank || hdr[1U] != token) continue;
-        const uint32_t localExpert = (meta >> 16U) & 0x3fU;
-        const uint32_t q = (meta >> 22U) & 0x3ffU;
-        asc_copy_gm2ub_align(wire, slot, 1U, uint32_t(data_.tokenStride), 0U, 0U, false,
-                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, uint32_t(data_.tokenStride),
-                             math::align(uint32_t(data_.tokenStride), 32U));
-        asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
-        asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
-        const uint64_t destOffset =
-            DispatchServerDedupDispatchOffset(data_, source, destination, localExpert, q, ctx.view.num_ranks,
-                                              localExperts_, kMaxTokens) +
-            ctx.window_offset;
-        comm::Packet(ctx.view, destination, destOffset, wire, uint32_t(data_.tokenStride), 7U, false);
+        if (doneWord[0] == tag) break;
+        for (volatile uint32_t spin = 0U; spin < 64U; ++spin) {}
+    }
+
+    constexpr uint32_t kBatch = uint32_t(Layout::kSenderLanes);
+    const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Group;
+    const uint32_t strideBytes = uint32_t(data_.tokenStride);
+    for (uint32_t offset = 0U; offset < count; offset += kBatch) {
+        const uint32_t batch = count - offset < kBatch ? count - offset : kBatch;
+        for (uint32_t i = 0U; i < batch; ++i) {
+            const uint32_t token = start + offset + i;
+            const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                      uint64_t(token) * strideBytes;
+            asc_copy_gm2ub_align(wire + i * strideBytes, ctx.view.local_ptr() + slotAddr, 1U, strideBytes, 0U, 0U,
+                                 false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, strideBytes,
+                                 math::align(strideBytes, 32U));
+        }
+        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
+        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
+        for (uint32_t i = 0U; i < batch; ++i) {
+            const uint32_t token = start + offset + i;
+            auto* laneBuf = wire + i * strideBytes;
+            auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(laneBuf + data_.headerWireOffset);
+            const uint32_t meta = hdr[7U];
+            if ((meta & 0xffffU) != tag) continue;
+            const uint32_t source = hdr[0U], destination = hdr[4U];
+            if (source != sourceRank || hdr[1U] != token) continue;
+            const uint32_t localExpert = (meta >> 16U) & 0x3fU;
+            const uint32_t q = (meta >> 22U) & 0x3ffU;
+            const uint64_t destOffset =
+                DispatchServerDedupDispatchOffset(data_, source, destination, localExpert, q, ctx.view.num_ranks,
+                                                  localExperts_, kMaxTokens) +
+                ctx.window_offset;
+            comm::Packet(ctx.view, destination, destOffset, laneBuf, strideBytes, 7U, false);
+        }
         asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
         asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
     }
@@ -2002,6 +1997,7 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     constexpr uint32_t Group = Layout::kNumRanksPerGroup;
     constexpr uint32_t k_ = Layout::kNumTopk;
     constexpr bool enableDedup_ = Layout::kDedupMode;
+    constexpr uint32_t h_ = Layout::kNumHiddenElems;
     constexpr EpServerDedupDataLayout data_ = layout_t::kData;
     constexpr uint32_t lanes_ = uint32_t(Layout::kSenderLanes);
     const TransportView& view_ = ctx.view;
@@ -2028,19 +2024,6 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     if (view_.is_rdma()) st.rdma_batch.SetCountRetirement(&ctx.retirement);
     st.input[0] = ub->buffers.sender.hidden[0];
     st.input[1] = ub->buffers.sender.hidden[1];
-    if constexpr (Layout::kSmoothInt8Mode) {
-        // Smooth coefficients are shared by all source tokens.  Load them
-        // once per sender core and keep them in UB for the complete send
-        // phase.  The remaining smooth[] area is used for products and max.
-        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->buffers.sender.smooth),
-                             reinterpret_cast<__gm__ uint8_t*>(ctx.input_scales), 1U,
-                             uint32_t(Layout::kNumHiddenElems) * 4U, 0U, 0U, false,
-                             asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM,
-                             uint32_t(Layout::kNumHiddenElems) * 4U,
-                             math::align(uint32_t(Layout::kNumHiddenElems) * 4U, 32U));
-        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-    }
     if (view_.is_rdma()) {
         st.rdma_workspace = ub->buffers.sender.rdma_ws;
         st.rdma_batch.SetWorkspace(st.rdma_workspace);
@@ -2061,6 +2044,10 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
                                                                uint64_t(st.start) * k_),
                              1U, st.work_count * k_ * 4U, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM,
                              st.work_count * k_ * 4U, math::align(st.work_count * k_ * 4U, 32U));
+    if constexpr (Layout::kSmoothInt8Mode)
+        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->workspace.phases.sender.smooth),
+                             reinterpret_cast<__gm__ uint8_t*>(ctx.input_scales), 1U, h_ * 4U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, h_ * 4U, math::align(h_ * 4U, 32U));
     asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
     asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
     for (uint32_t lane = 0; lane < lanes_; ++lane) {
@@ -2602,6 +2589,7 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
     // Hidden counts are element counts in the device layout; the template
     // carries the byte count, matching DeepEP-Ascend's kNumHiddenBytes.
     constexpr uint32_t kNumHiddenElems = kPrequantized ? kNumHiddenBytes : kNumHiddenBytes / sizeof(XType);
+    static_assert(!(kPrequantized && kSmoothInt8), "Prequantized FP8 and Shared Smooth INT8 are exclusive");
     using ub_layout_t =
         DispatchUBLayoutWithBuffer<kNumRanks, kNumMaxTokensPerRank, kNumHiddenElems, kNumTopk, kNumExperts,
                                    kNumVecCores, kNumUbBytes, kNumRanksPerGroup, kPrequantized, kSmoothInt8, kDedup,
