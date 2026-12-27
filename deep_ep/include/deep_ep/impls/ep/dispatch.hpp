@@ -1546,7 +1546,7 @@ __simd_vf__ inline void dispatch_smooth_products_vf(__ubuf__ float* maximum, __u
     vector_float total;
     asc_duplicate_scalar(total, 0.0f, all);
     for (uint32_t offset = 0U; offset < count; offset += 64U) {
-        const uint32_t remaining = count - offset;
+        uint32_t remaining = count - offset;
         const auto active = asc_update_mask_b32(remaining);
         vector_bfloat16_t source;
         vector_float input, coeff, product, absolute;
@@ -1561,7 +1561,7 @@ __simd_vf__ inline void dispatch_smooth_products_vf(__ubuf__ float* maximum, __u
     }
     vector_float reduced;
     asc_reduce_max(reduced, total, all);
-    const uint32_t one = 1U;
+    uint32_t one = 1U;
     asc_storealign(maximum, reduced, asc_update_mask_b32(one));
 }
 
@@ -1569,9 +1569,9 @@ __simd_vf__ inline void dispatch_smooth_quantize_vf(__ubuf__ int8_t* output, __u
                                                     uint32_t count) {
     const auto halves = asc_create_mask_b16(PAT_ALL);
     for (uint32_t offset = 0U; offset < count; offset += 64U) {
-        const uint32_t remaining = count - offset;
+        uint32_t remaining = count - offset;
         const auto active = asc_update_mask_b32(remaining);
-        const uint32_t lanes = remaining < 64U ? remaining : 64U;
+        uint32_t lanes = remaining < 64U ? remaining : 64U;
         const auto packed = asc_update_mask_b16(lanes);
         vector_float values;
         vector_int32_t rounded;
@@ -1585,6 +1585,7 @@ __simd_vf__ inline void dispatch_smooth_quantize_vf(__ubuf__ int8_t* output, __u
         // Keep the same conversion sequence as the EP16 Group4 path.  The
         // intermediate half conversion is intentional and gives the shared
         // Smooth INT8 wire format its established rounding behaviour.
+        asc_mul_scalar(values, values, 1.0f / 131072.0f, active);
         asc_mul_scalar(values, values, 1.0f, active);
         asc_mul_scalar(values, values, 131072.0f, active);
         asc_float2half_rn(fp16, values, active, ASC_POSITION_EVEN);
