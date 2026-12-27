@@ -1099,15 +1099,20 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
             torch.testing.assert_close(plans[role, :args.num_tokens, 8:].contiguous().view(torch.float32),
                                        weights, rtol=0, atol=0)
         return
+    # EP16's legacy PUT1 layout reduces within four-card groups.  EP32's
+    # generic server-deduplicated layout uses one physical 16-rank host as a
+    # group.  Keep the same metadata contract check, but derive the group from
+    # the admitted world size instead of applying EP16's constant to EP32.
+    group_size = 4 if world <= 16 else 16
     expected_masks, expected_weights = [], []
     for selected in routes[rank]:
         valid = [0 <= e < args.num_experts for e in selected]
         mask = sum(1 << k for k, is_valid in enumerate(valid) if is_valid)
         weights = [(k + 1) / 32 if valid[k] else 0 for k in range(args.num_topk)]
-        for group in range(4):
+        for group in range(world // group_size):
             members = [k for k, e in enumerate(selected)
-                       if valid[k] and (e // (args.num_experts // world)) // 4 == group]
-            if group == rank // 4 or len(members) < 2:
+                       if valid[k] and (e // (args.num_experts // world)) // group_size == group]
+            if group == rank // group_size or len(members) < 2:
                 continue
             for k in members[1:]:
                 mask &= ~(1 << k)
@@ -1127,7 +1132,8 @@ def verify_group4_metadata(handle, args, world, rank, capacity, local, start, ro
     import torch
 
     experts_per_rank = args.num_experts // world
-    dedup = capacity <= 512 and world == 16 and args.backend == "rdma"
+    group_size = 4 if world <= 16 else 16
+    dedup = capacity <= 512 and ((world == 16 and args.backend == "rdma") or world > 16)
     if hasattr(handle, "pair8_plan"):
         expert = rank * experts_per_rank + local
         expected = [[source, token, k]
@@ -1146,7 +1152,8 @@ def verify_group4_metadata(handle, args, world, rank, capacity, local, start, ro
         selected = routes[source][token]
         k = selected.index(expert)
         members = [j for j, e in enumerate(selected)
-                   if 0 <= e < args.num_experts and (e // experts_per_rank) // 4 == rank // 4]
+                   if 0 <= e < args.num_experts and
+                   (e // experts_per_rank) // group_size == rank // group_size]
         reduced = dedup and source // 4 != rank // 4 and len(members) > 1
         expected_type, destination = 1, [source, token, k]
         if reduced:

@@ -20,7 +20,9 @@ The generic path now does the following when `smooth="shared"`.
    creation in UB before the common packet tail and transport submission.
 4. Reuses the packed row for all TopK routes of the same token.
 5. Emits INT8 payload plus one FP32 dynamic scale per expanded row. The receiver uses
-   the Smooth INT8 layout and restores the same metadata/output contract as EP16.
+   the Smooth INT8 layout and restores the same metadata/output contract as the
+   generic EP32 server-deduplicated path. EP16 metadata is checked with Group4,
+   while EP32 metadata is checked with its 16-rank host group.
 
 No host D2H, pair8 plan, extra barrier, or per-route recomputation is introduced.
 
