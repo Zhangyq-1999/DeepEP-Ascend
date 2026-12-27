@@ -268,7 +268,7 @@ def make_parser():
         "--smooth",
         choices=("none", "shared"),
         default="none",
-        help="BF16 to shared INT8 Smooth dispatch on EP16 Group4; FP32 [1,H]",
+        help="BF16 to shared INT8 Smooth dispatch on EP16/EP32; FP32 [1,H]",
     )
     parser.add_argument(
         "--fp8-scale-dtype",
