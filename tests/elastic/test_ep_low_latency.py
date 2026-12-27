@@ -1104,6 +1104,8 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
     # group.  Keep the same metadata contract check, but derive the group from
     # the admitted world size instead of applying EP16's constant to EP32.
     group_size = 4 if world <= 16 else 16
+    experts_per_rank = args.num_experts // world
+    full_mesh_first_hop = world > 16 and args.backend == "rdma"
     expected_masks, expected_weights = [], []
     for selected in routes[rank]:
         valid = [0 <= e < args.num_experts for e in selected]
@@ -1111,20 +1113,41 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
         weights = [(k + 1) / 32 if valid[k] else 0 for k in range(args.num_topk)]
         for group in range(world // group_size):
             members = [k for k, e in enumerate(selected)
-                       if valid[k] and (e // (args.num_experts // world)) // group_size == group]
+                       if valid[k] and (e // experts_per_rank) // group_size == group]
             if group == rank // group_size or len(members) < 2:
                 continue
-            for k in members[1:]:
-                mask &= ~(1 << k)
-            weights[members[0]] = 1.0
+            first = members[0]
+            if full_mesh_first_hop:
+                # EP32 RDMA uses the same full-mesh first-hop selector as the
+                # device path.  It chooses the busiest physical 4-rank slice
+                # inside the remote 16-rank host, then breaks ties by K slot.
+                counts = [0, 0, 0, 0]
+                first_in_slice = [None, None, None, None]
+                for k in members:
+                    physical = (int(selected[k]) // experts_per_rank) & 15
+                    slice_id = physical >> 2
+                    counts[slice_id] += 1
+                    if first_in_slice[slice_id] is None:
+                        first_in_slice[slice_id] = k
+                first = min(
+                    (first_in_slice[s] for s in range(4) if counts[s] != 0),
+                    key=lambda k: (-counts[((int(selected[k]) // experts_per_rank) & 15) >> 2], k),
+                )
+            for k in members:
+                if k != first:
+                    mask &= ~(1 << k)
+            # The first-hop row is the accumulator for the relay members.  Its
+            # source weight is one, while member weights remain their original
+            # route weights.
+            weights[first] = 1.0
         expected_masks.append(mask)
         expected_weights.append(weights)
     if handle.source_mask[: args.num_tokens].cpu().tolist() != expected_masks:
-        raise AssertionError("Group4 source_mask differs from legacy PUT1")
+        raise AssertionError("source_mask differs from the admitted first-hop route")
     expected = torch.tensor(expected_weights, dtype=torch.float32)
     actual = handle.source_weights[: args.num_tokens].cpu().contiguous()
     if not torch.equal(actual.view(torch.int32), expected.view(torch.int32)):
-        raise AssertionError("Group4 source_weights bits differ from legacy PUT1")
+        raise AssertionError("source_weights bits differ from the admitted first-hop route")
 
 
 def verify_group4_metadata(handle, args, world, rank, capacity, local, start, rows, order, routes):
@@ -1154,7 +1177,7 @@ def verify_group4_metadata(handle, args, world, rank, capacity, local, start, ro
         members = [j for j, e in enumerate(selected)
                    if 0 <= e < args.num_experts and
                    (e // experts_per_rank) // group_size == rank // group_size]
-        reduced = dedup and source // 4 != rank // 4 and len(members) > 1
+        reduced = dedup and source // group_size != rank // group_size and len(members) > 1
         expected_type, destination = 1, [source, token, k]
         if reduced:
             if k == members[0]:
