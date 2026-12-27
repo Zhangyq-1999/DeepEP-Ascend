@@ -438,8 +438,8 @@ class ElasticBuffer:
         if (self.hidden and h != self.hidden) or (self.num_topk and k != self.num_topk):
             return None
         if smooth is not None:
-            # EP16 Group4 quantizes once per token with a replicated [1,H] table.
-            if hidden.dtype != torch.bfloat16 or scales is not None or runtime.world_size != 16:
+            # EP16 Group4 and EP32 RDMA Group16 quantize once per token with a replicated [1,H] table.
+            if hidden.dtype != torch.bfloat16 or scales is not None or runtime.world_size not in (16, 32):
                 return None
             if (
                 not isinstance(smooth, torch.Tensor)

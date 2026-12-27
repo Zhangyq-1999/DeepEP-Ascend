@@ -319,7 +319,7 @@ void bind_low_latency(py::module_& module)
         [](int p, int b, int h, int k, int e, const std::string& dtype, bool smooth) {
             // A rejected shape is a Host-only capability result, not a launch failure.
             check_dispatch_dtype(dtype);
-            if (smooth && dtype != "bfloat16") return py::object(py::none());
+            if (smooth && (dtype != "bfloat16" || (p != 16 && p != 32))) return py::object(py::none());
             const auto mode = smooth ? deep_ep::EpServerDedupInputMode::SmoothInt8
                                      : (dtype == "float8_e4m3fn" ? deep_ep::EpServerDedupInputMode::PrequantizedFp8Packs
                                                                  : deep_ep::EpServerDedupInputMode::Plain16);
@@ -536,8 +536,8 @@ void bind_low_latency(py::module_& module)
         void* input_scales =
             smooth_int8 ? smooth_ptr : (fp8 ? get("scales", {b, (h + 127) / 128}, scale_dtype) : nullptr);
         void* profile_out = reference_profile(tensors, cores);
-        if (smooth_int8 && !ep16)
-            throw std::invalid_argument("Shared Smooth INT8 requires EP16 Group4");
+        if (smooth_int8 && !ep16 && !(session.ll_rdma() && session.world() == 32))
+            throw std::invalid_argument("Shared Smooth INT8 requires EP16 Group4 or EP32 RDMA Group16");
         if (ep16) {
             if (profile_out != nullptr)
                 throw std::invalid_argument("EP16 Dispatch does not support reference-profile capture");
