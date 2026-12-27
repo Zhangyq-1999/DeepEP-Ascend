@@ -35,6 +35,12 @@
 
 - Direct baseline：`feat/roce-support` 当前基线
 - Same-card relay candidate：公开提交 `46d02f5`，分支 `agent1/process1-same-card`
+- Same-card overlap candidate：公开提交 `50eea9f`，已合入本协议分支。它先提交跨机 relay rows，发布 relay 完成标志，再让本地 direct rows 与 relay RDMA 重叠。该版本的 BS448 acceptance 记录为 418.77 us，仍需按本协议的缓存和时钟口径复测。
+
+本协议分支已经包含设备代码，不能只按文档执行。可运行入口为
+`tests/ubx/run_ep32_link_microbench.sh`，阶段数据解析为
+`tests/ubx/ep32_link_microbench.py`。两者都在公开仓的
+`agent1/ep32-rsi-round2` 分支中。
 
 测试结果统一回传到本协议分支，代码提交号写入 `metadata.json`。不能把 relay candidate 的结果直接覆盖 baseline。
 
