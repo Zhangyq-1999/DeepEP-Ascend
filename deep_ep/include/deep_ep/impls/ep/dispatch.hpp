@@ -1942,7 +1942,8 @@ __aicore__ inline void sender_send_without_dedup(DispatchContext& ctx, __ubuf__ 
 }
 
 template <class Layout>
-__aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout* ub) {
+__aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout* ub,
+                                          const SenderPhaseState& st) {
     if constexpr (!Layout::kSameCardRelay) return;
     const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
     auto* marker = ub->buffers.sender.wire;
@@ -2709,7 +2710,7 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
             // Every EP32 sender publishes a small control marker.  The paired
             // worker can therefore distinguish a short direct-only source from
             // a large-B source even when the two cards use different BS values.
-            same_card_send_done<ub_layout_t>(context, ub);
+            same_card_send_done<ub_layout_t>(context, ub, sender_state);
             same_card_relay<ub_layout_t>(context, ub);
         }
         profile_state.Mark<9>();
