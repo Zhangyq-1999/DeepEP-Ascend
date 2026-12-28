@@ -10,6 +10,7 @@ Branch `agent1/ep32-rsi-round5-full-ep16-port` keeps the EP32 cross-host path se
 - Per-core server-order rotation for FM and Clos work.
 - Eight dedicated cross-host relay workers for large-B traffic. Remaining sender cores remain available for FM and Clos.
 - Relay staging is indexed by `(source_token, topk_slot)` so multiple remote TopK routes from one token cannot overwrite one another.
+- The per-core relay marker carries source BS and a relay-enabled bit, so unequal paired BS values fall back safely without a stale wait.
 - The EP32 receiver pool is split into a member-reduction half and a source-token aggregation half. The two halves can poll and compute concurrently. EP16 and non-2x8 paths retain the original shared receiver pool.
 - Partial receiver ownership now uses an explicit local receiver index and active receiver count. It no longer reconstructs ownership from the physical block index.
 

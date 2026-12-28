@@ -1943,6 +1943,8 @@ __aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout
     auto* words = reinterpret_cast<__ubuf__ uint32_t*>(marker);
     for (uint32_t i = 0U; i < 128U; ++i) words[i] = 0U;
     words[0] = ctx.relay_tag;
+    words[1] = ctx.num_tokens;
+    words[2] = st.use_ep32_relay ? 1U : 0U;
     asc_sync_pipe(PIPE_ALL);
     const uint64_t doneOffset = ctx.window_offset + Layout::kSameCardDoneOffset +
                                 uint64_t(ctx.core.index) * 512U;
@@ -1966,13 +1968,6 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     // Its marker is published only after all of that sender's remote payloads
     // are flushed, so waiting on one marker is sufficient and avoids a global
     // 28-core barrier before any relay starts.
-    const uint32_t tokens = ctx.num_tokens;
-    const uint32_t base = tokens / kSendCores, remainder = tokens % kSendCores;
-    const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
-    const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
-    const uint32_t routeCount = count * kTopk;
-    if (!routeCount) return;
-
     const uint64_t doneAddr = ctx.window_offset + Layout::kSameCardDoneOffset +
                               uint64_t(ctx.core.index) * 512U;
     for (;;) {
@@ -1983,6 +1978,13 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
         if (doneWord[0] == tag) break;
         for (volatile uint32_t spin = 0U; spin < 64U; ++spin) {}
     }
+    const uint32_t sourceTokens = doneWord[1];
+    if (doneWord[2] == 0U || sourceTokens == 0U) return;
+    const uint32_t base = sourceTokens / kSendCores, remainder = sourceTokens % kSendCores;
+    const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
+    const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
+    const uint32_t routeCount = count * kTopk;
+    if (!routeCount) return;
 
     constexpr uint32_t kBatch = uint32_t(Layout::kSenderLanes);
     const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
@@ -2690,10 +2692,11 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
         profile_state.Mark<8>();
         send_stage<ub_layout_t, XType>(context, ub, sender_state);
         if constexpr (ub_layout_t::kSameCardRelay) {
-            if (sender_state.use_ep32_relay) {
-                same_card_send_done<ub_layout_t>(context, ub);
-                same_card_relay<ub_layout_t>(context, ub);
-            }
+            // Every EP32 sender publishes a small control marker.  The paired
+            // worker can therefore distinguish a short direct-only source from
+            // a large-B source even when the two cards use different BS values.
+            same_card_send_done<ub_layout_t>(context, ub);
+            same_card_relay<ub_layout_t>(context, ub);
         }
         profile_state.Mark<9>();
     } else {
