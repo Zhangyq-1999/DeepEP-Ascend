@@ -521,7 +521,10 @@ void bind_low_latency(py::module_& module)
             throw std::invalid_argument("Invalid LL token count, output capacity, workspace or stream");
         }
         auto get = [&](const char* name, Shape shape, const char* type) { return tensor(tensors[name], shape, type); };
-        const bool dedup =
+        // EP32 uses the direct triple contract.  The legacy server-dedup
+        // FirstHop/Terminal path is retained for non-RDMA worlds and EP16.
+        const bool ep32_direct = session.ll_rdma() && session.world() == 32;
+        const bool dedup = !ep32_direct &&
             deep_ep::EpServerDedupEnabled(uint32_t(capacity), uint32_t(session.world()), session.ll_rdma());
         // PUT Combine stores the FIRST_HOP inbox base in one 32-bit header word
         // and publishes base + member as an int32 destination_index row. Reject
