@@ -105,3 +105,13 @@ revision `ffd580fb1f9faa516acce2a21d42afc60dfd5efc`.
 
 Logs: `tests/ubx/results/ep32-latest-ep16-migrate/node0-ffd580f.log.gz`,
 `node1-ffd580f.log.gz`.
+
+## 2026-12-28 0bd3837 BS1 dispatch.check source_mask assertion failure (all 32 ranks)
+
+- Source: `agent1/ep32-latest-ep16-migrate` `0bd3837a69b7fc82488d2725cef203f7d507bd65` (068d5fa direct triple without legacy dedup metadata) over `ffd580f` + harness `535f6ba`; both wheels rebuilt rc=0.
+- Run: 22:15:58 CST launch ubx1+ubx2 16/16 idle, master 28830, shmem 28831, `latest_ep16h_bs1_512`, output `/data00/zyq/ep32-latest-ep16h-results-20261228/latest_ep16h_bs1_512` on rank0 side.
+- BS1 (`B=1, M=512, H=4096, K=8, E=640, bf16, smooth=shared, route=normal`) reached `prepare` 14:18:06 UTC, `dispatch.check` 14:18:07 UTC; at 14:18:17 UTC **all 32 ranks failed at `dispatch.check`**:
+  `AssertionError: LL ST correctness failed: [(0, 'AssertionError: EP32 2x8 source_mask differs from direct route mask'), ... (31, ...)]`
+  Raised in harness `tests/elastic/test_ep_low_latency.py:1139` (`verify_group4_source_metadata`), comparing `handle.source_mask[:num_tokens]` with expected direct-route bitmask from `routes[rank]`.
+- No Combine stage reached; no timing/profiling/precision/cache data. Own run terminated (rc0=143 rc1=143); no own residual processes; unrelated pending task on master 32149 untouched.
+- Raw node logs: `node0-0bd3837.log.gz`, `node1-0bd3837.log.gz` in this directory.
