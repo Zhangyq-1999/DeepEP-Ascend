@@ -2199,7 +2199,10 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     for (uint32_t lane = 0; lane < lanes_; ++lane) asc_sync_wait(PIPE_MTE3, PIPE_V, event_t(lane));
     asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
     asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-    if (enableDedup_)
+    // Direct EP32 rows still publish the per-token valid-slot mask.  The
+    // direct Combine contract consumes this mask even though it does not use
+    // the legacy FirstHop token-type table.
+    if (enableDedup_ || Layout::kEp32TwoByEight)
         asc_copy_ub2gm_align(
             reinterpret_cast<__gm__ uint8_t*>(reinterpret_cast<__gm__ uint32_t*>(ctx.source_mask) + st.start),
             reinterpret_cast<__ubuf__ uint8_t*>(ub->workspace.phases.sender.source_masks), 1U, st.work_count * 4U,
