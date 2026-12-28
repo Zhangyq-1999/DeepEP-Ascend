@@ -2380,7 +2380,7 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     __ubuf__ uint8_t* const laneBytes_ = ub->buffers.receiver.wire;
     __gm__ uint8_t* const expandX_ = ctx.expand_x;
     __gm__ uint8_t* const dynamicScales_ = ctx.dynamic_scales;
-    __gm__ uint32_t* const tokenType_ = reinterpret_cast<__gm__ uint32_t*>(ctx.token_type);
+    __gm__ volatile uint32_t* const tokenType_ = reinterpret_cast<__gm__ volatile uint32_t*>(ctx.token_type);
     __gm__ uint32_t* const destinationIndex_ = reinterpret_cast<__gm__ uint32_t*>(ctx.destination_index);
     __gm__ uint32_t* const relayReadIndex_ = reinterpret_cast<__gm__ uint32_t*>(ctx.relay_read_index);
 
