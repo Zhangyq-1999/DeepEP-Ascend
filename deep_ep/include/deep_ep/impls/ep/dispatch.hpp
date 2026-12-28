@@ -1846,20 +1846,19 @@ __aicore__ inline void sender_send_with_dedup(DispatchContext& ctx, __ubuf__ Lay
     for (uint32_t token = 0; token < work_count_; ++token) {
         uint32_t directMask = 0U, firstHopCount = 0U;
         if constexpr (Layout::kEp32TwoByEight) {
-            if (st.use_ep32_relay) {
-                // EP32 large-B uses one-hop same-card cross-host relay.  Do not
-                // create the old FIRST_HOP packet or its member mask here.
-                directMask = k_ == 32U ? 0xffffffffU : ((1U << k_) - 1U);
-                sourceMasks_[token] = directMask;
-                for (uint32_t k = 0; k < k_; ++k) {
-                    directTasks_[st.direct_count * 4U] = token;
-                    directTasks_[st.direct_count * 4U + 1U] = k;
-                    directTasks_[st.direct_count * 4U + 2U] =
-                        uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
-                    ++st.direct_count;
-                }
-                continue;
+            // EP32 2x8 has no FIRST_HOP metadata. Every valid TopK route is a
+            // direct task. Large B stages the task through its same-card relay,
+            // while small B uses the direct remote QP path in sender_send_packet.
+            directMask = k_ == 32U ? 0xffffffffU : ((1U << k_) - 1U);
+            sourceMasks_[token] = directMask;
+            for (uint32_t k = 0; k < k_; ++k) {
+                directTasks_[st.direct_count * 4U] = token;
+                directTasks_[st.direct_count * 4U + 1U] = k;
+                directTasks_[st.direct_count * 4U + 2U] =
+                    uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
+                ++st.direct_count;
             }
+            continue;
         }
         sender_classify(ctx, ub, st, token, directMask, firstHopCount);
         uint32_t sourceMask = directMask;

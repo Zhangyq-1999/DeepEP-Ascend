@@ -1118,10 +1118,26 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
             torch.testing.assert_close(plans[role, :args.num_tokens, 8:].contiguous().view(torch.float32),
                                        weights, rtol=0, atol=0)
         return
-    # EP16's legacy PUT1 layout reduces within four-card groups.  EP32's
-    # generic server-deduplicated layout uses one physical 16-rank host as a
-    # group.  Keep the same metadata contract check, but derive the group from
-    # the admitted world size instead of applying EP16's constant to EP32.
+    # EP32 2x8 dispatch has no FIRST_HOP metadata. Every valid TopK route is
+    # represented as a direct source-mask bit, with the original weight. The
+    # large-B route may stage the packet through the same-card relay, but that
+    # does not change the handle mask or source weight contract.
+    if world == 32 and args.backend == "rdma":
+        expected_masks = []
+        expected_weights = []
+        for selected in routes[rank]:
+            valid = [0 <= e < args.num_experts for e in selected]
+            expected_masks.append(sum(1 << k for k, is_valid in enumerate(valid) if is_valid))
+            expected_weights.append([(k + 1) / 32 if valid[k] else 0 for k in range(args.num_topk)])
+        if handle.source_mask[: args.num_tokens].cpu().tolist() != expected_masks:
+            raise AssertionError("EP32 2x8 source_mask differs from direct route mask")
+        expected = torch.tensor(expected_weights, dtype=torch.float32)
+        actual = handle.source_weights[: args.num_tokens].cpu().contiguous()
+        if not torch.equal(actual.view(torch.int32), expected.view(torch.int32)):
+            raise AssertionError("EP32 2x8 source_weights differs from direct route weights")
+        return
+    # EP16's legacy PUT1 layout reduces within four-card groups. EP32's older
+    # server-deduplicated layout uses one physical 16-rank host as a group.
     group_size = 4 if world <= 16 else 16
     experts_per_rank = args.num_experts // world
     full_mesh_first_hop = world > 16 and args.backend == "rdma"

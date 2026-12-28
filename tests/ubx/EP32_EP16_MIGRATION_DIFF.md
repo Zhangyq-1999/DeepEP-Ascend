@@ -19,6 +19,12 @@ not copied.
 | Per-route relay storage | Dispatch relay slots use `(source_token, topk_slot)` and validate source/token/slot/tag | Migrated and fixed after Round5 hang |
 | Unequal paired BS safety | Relay marker carries source BS and relay-enabled state. A short source stays direct and its paired worker returns without waiting for payload slots | Migrated |
 
+## EP32 2x8 handle contract
+
+EP32 2x8 does not emit the legacy FIRST_HOP mask. Every valid TopK route remains
+a direct source-mask bit and keeps its original weight. Large-B same-card relay
+is transport-only and does not alter this handle contract.
+
 ## Deliberately generic replacements
 
 EP32 keeps `destination_index` and the runtime `source/token/topk` row mapping as

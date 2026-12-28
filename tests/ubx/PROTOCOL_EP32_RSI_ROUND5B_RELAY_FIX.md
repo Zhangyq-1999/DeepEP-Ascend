@@ -11,7 +11,9 @@ The previous run hung at BS1 during `dispatch.check`. The fix keeps the proven
 remote-direct path for BS<=32 and enables the EP32 2x8 same-card relay only when
 `BS>32` and `ranks_per_host==16`.
 
-The relay staging area is now indexed by `(source_token, topk_slot)` instead of
+The EP32 2x8 handle has no FIRST_HOP metadata. `source_mask` contains one bit
+for every valid TopK route and `source_weights` keeps the original route weights.
+The relay staging area is indexed by `(source_token, topk_slot)` instead of
 only `source_token`. This prevents one token's multiple remote TopK packets from
 overwriting each other before the paired card forwards them. The relay worker
 checks source rank, source token, TopK slot and epoch tag before forwarding.
