@@ -27,8 +27,12 @@ __aicore__ inline void CombinePut(
         return;
     }
     // EP32 launches use direct [source, token, topk] rows and do not
-    // consume the legacy FirstHop/Terminal server-dedup metadata.
-    const bool dedup = deep_ep::EpServerDedupEnabled(td->numMaxTokensPerRank, args->rankSize, true);
+    // consume the legacy FirstHop/Terminal server-dedup metadata.  Keep this
+    // decision identical to csrc/ops/low_latency.cpp and the Dispatch launch
+    // contract.  Capacity alone must not turn the direct triple path back on.
+    const bool ep32_direct = args->rankSize == 32U;
+    const bool dedup = !ep32_direct &&
+                       deep_ep::EpServerDedupEnabled(td->numMaxTokensPerRank, args->rankSize, true);
     UbxCombine::CombineMemoryServerDedupKernel<Group, UbBytes, WholeTable, RemoteFirst, Profile> kernel;
     kernel.Init(comm, expert, destination, counts, weights, types, relay, mask, output,
                 td->bs, Hidden, TopK, Experts, td->dtype, magic, dedup, rowLimit, &profiler);
