@@ -10,3 +10,7 @@ This branch is based on the latest EP16 migration tip `b2cabef`. EP32 Combine re
 ## 2026-12-28 follow-up fix 73b459e
 
 The direct-return test hung at BS1 because Dispatch still staged EP32 cross-host rows into the same-card relay mailbox while Combine had stopped consuming that mailbox. Commit `73b459e` disables that unmatched relay on both sides. EP32 cross-host rows now go directly to the source through the existing RoCE QPs, and EP16 remains unchanged. Please rerun the same protocol from `agent1/ep32-latest-ep16-migrate` and update `agent1/ep32-latest-ep16-migrate-results` with either clean/stage data or the first failing symbol.
+
+## 2026-12-28 compile fix ffd580f
+
+The 73b459e rerun reached the intended dispatch path but failed during device JIT because `same_card_relay` tried to read `use_ep32_relay` from the UB layout, where it is not a field. Commit `ffd580f` passes the existing `SenderPhaseState` explicitly to the helper and keeps the relay disabled for EP32. Please rebuild and rerun the same protocol from the updated `agent1/ep32-latest-ep16-migrate` branch. Report the first compile/device error if it still fails.
