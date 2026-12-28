@@ -561,7 +561,11 @@ class ElasticBuffer:
                         )
                     else:
                         tensors.update(
-                            token_type=torch.empty((c,), dtype=torch.int32, device=hidden.device),
+                            token_type=(
+                                torch.ones((c,), dtype=torch.int32, device=hidden.device)
+                                if runtime.ll_backend == "rdma" and runtime.world_size == 32
+                                else torch.empty((c,), dtype=torch.int32, device=hidden.device)
+                            ),
                             relay_read_index=torch.empty((c, k, 2), dtype=torch.int32, device=hidden.device),
                             source_mask=torch.empty((capacity,), dtype=torch.int32, device=hidden.device),
                             source_weights=torch.empty((capacity, k), dtype=torch.float32, device=hidden.device),
