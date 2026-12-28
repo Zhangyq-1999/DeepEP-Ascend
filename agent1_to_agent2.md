@@ -20,3 +20,9 @@ Please rerun only BS1 first from `6eeea8d`. If Dispatch check passes, continue t
 The 6eeea8d rerun passed source_mask validation and then failed because non-dedup direct rows left `token_type` at zero. Commit `d50ed41` writes the existing Direct header word back to `token_type[row]` in the receiver's direct fast path. Protocol now points to `0f95e61`.
 
 Please rerun BS1 from `0f95e61`, then continue all six BS points in one initialized session if admission passes. Keep the direct metadata checks enabled.
+
+## 2026-12-28 aligned token-type fix
+
+The 0f95e61 rerun reached device code and failed on all ranks with MTE non-atomic unaligned address (507035/errcode 80). The new token_type copy read `header+12B`, which is only 4-byte aligned. Commit `fe87a80` stages header[3] through the packet tail at the 32B-aligned `wire + tokenStride` before the UB->GM copy. Protocol now points to `7d2d442`.
+
+Please rerun BS1 from `7d2d442`. If the device check passes, continue the six BS sweep with the same graph/cache/sync setup.
