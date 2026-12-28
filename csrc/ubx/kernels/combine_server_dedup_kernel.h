@@ -93,6 +93,7 @@ public:
         stageBase_ = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + uint64_t(bs) * topK * resultStride_;
         relayTag_ = CombineSameCardTag(uint32_t(magic));
         sameCard_ = enableDedup_ && CombineSameCardRelay(uint32_t(args_->rankSize), Group);
+        relayPeerStride_ = CombineRelayPeerStride(uint32_t(args_->rankSize), Group);
         if (sameCard_) {
             relayPayloadBase_ = stageBase_ + uint64_t(args_->rankSize) * bs_ * topK_ * resultStride_;
             relayMarkerBase_ = relayPayloadBase_ + CombineSameCardPayloadBytes(bs_, topK_, resultStride_);
@@ -139,19 +140,22 @@ public:
         if (core_ < sendCores_) {
             prof_->Mark(UbxCombineProfile::direct_begin);
             if (sameCard_) {
-                const uint32_t servers = uint32_t(args_->rankSize) / Group;
-                const uint32_t ownServer = uint32_t(args_->rank) / Group;
-                const uint32_t remoteServer = CombineDirectServer<Group, true>(servers, ownServer, 0U);
-                const uint32_t localServer = CombineDirectServer<Group, true>(servers, ownServer, 1U);
+                const uint32_t hostGroup = relayPeerStride_;
+                const uint32_t ownHost = uint32_t(args_->rank) / hostGroup;
+                const uint32_t remoteHost = ownHost ^ 1U;
+                const uint32_t remoteFirst = remoteHost * hostGroup / Group;
+                const uint32_t localFirst = ownHost * hostGroup / Group;
                 // Cross-host sources first: only these rows populate the paired
                 // same-card gateway payload, so the relay barrier only waits for
                 // them. All sender cores enqueue one batch of relay RDMA, then
                 // local direct returns overlap the cross-host transfer.
-                ForEachTileServerDirect(tile, remoteServer, core_, sendCores_);
+                for (uint32_t i = 0U; i < hostGroup / Group; ++i)
+                    ForEachTileServerDirect(tile, remoteFirst + i, core_, sendCores_);
                 MarkSendDone();
                 prof_->Mark(UbxCombineProfile::direct_end);
                 RelaySameCardReturns();
-                ForEachTileServerDirect(tile, localServer, core_, sendCores_);
+                for (uint32_t i = 0U; i < hostGroup / Group; ++i)
+                    ForEachTileServerDirect(tile, localFirst + i, core_, sendCores_);
             } else {
                 if (WholeTable || tile == totalRows_) ReturnDirectTokens();
                 else ForEachTile<RowPhase::Direct>(tile);
@@ -511,7 +515,7 @@ private:
 
             const bool remote = UbxTransport::RemoteWrite(args_, source);
             if (sameCard_ && remote) {
-                const uint32_t pair = source ^ Group;
+                const uint32_t pair = source ^ relayPeerStride_;
                 const uint32_t slot = token * topK_ + topk;
                 SendReturnPacket(returnBatch_, args_, pair, relayPayloadBase_ + uint64_t(slot) * resultStride_,
                                  output, resultStride_);
@@ -548,7 +552,8 @@ private:
 
         SeedDirectLanes(activeLanes);
         for (uint32_t visit = 0U; visit < servers; ++visit) {
-            const uint32_t server = CombineDirectServer<Group, RemoteFirst>(servers, ownServer, visit);
+            const uint32_t server =
+                CombineDirectServerForCore<Group, RemoteFirst>(servers, ownServer, visit, core_, directCores);
             // The next server scan can overlap pending output DMA.
             ReturnDirectServerRows(server, core_, directCores, owner, sendSequence, activeLanes);
         }
@@ -591,10 +596,11 @@ private:
         // so refresh the marker words before publishing completion tags.
         for (uint32_t i = 0U; i < 8U; ++i) markerUb_.SetValue(i, i == 0U ? relayTag_ : 0U);
         Sync<HardEvent::S_MTE3>();
-        const uint32_t ownServer = uint32_t(args_->rank) / Group;
-        const uint32_t localRank = uint32_t(args_->rank) - ownServer * Group;
-        for (uint32_t pr = 0U; pr < Group; ++pr) {
-            const uint32_t peer = ownServer * Group + pr;
+        const uint32_t hostGroup = relayPeerStride_;
+        const uint32_t hostFirst = (uint32_t(args_->rank) / hostGroup) * hostGroup;
+        const uint32_t localRank = uint32_t(args_->rank) - hostFirst;
+        for (uint32_t pr = 0U; pr < hostGroup; ++pr) {
+            const uint32_t peer = hostFirst + pr;
             GlobalTensor<uint32_t> dst;
             dst.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(args_->peerMems[peer] + relayDoneBase_ +
                                                                   (uint64_t(localRank) * cores_ + core_) *
@@ -609,7 +615,7 @@ private:
         // Receivers go straight to source aggregation so M5 can poll while
         // sender cores drain the relay queue.
         if (core_ >= sendCores_) return;
-        const uint32_t doneCount = Group * cores_;
+        const uint32_t doneCount = relayPeerStride_ * cores_;
         constexpr uint32_t kSlotWords = CombineSameCardSlotBytes() / 4U;
         auto scanUb = payloadUb_.ReinterpretCast<uint32_t>();
         GlobalTensor<uint32_t> doneGm;
@@ -636,7 +642,7 @@ private:
         const uint32_t slotBegin = uint32_t(uint64_t(slots) * core_ / workers);
         const uint32_t slotEnd = uint32_t(uint64_t(slots) * (core_ + 1U) / workers);
         if (slotBegin == slotEnd) return;
-        const uint32_t source = uint32_t(args_->rank) ^ Group;
+        const uint32_t source = uint32_t(args_->rank) ^ relayPeerStride_;
         const uint32_t chunkSlots = uint32_t(lanes_ * laneBytes_ / CombineSameCardSlotBytes());
         returnBatch_.EnablePrepare();
         for (uint32_t chunk = slotBegin; chunk < slotEnd; chunk += chunkSlots) {
@@ -713,6 +719,7 @@ private:
     uint64_t selected_ = 0, window_ = 0, stageBase_ = 0;
     uint64_t relayPayloadBase_ = 0, relayMarkerBase_ = 0, relayDoneBase_ = 0;
     uint32_t relayTag_ = 0, cores_ = 0;
+    uint32_t relayPeerStride_ = Group;
     GlobalTensor<uint16_t> expert_;
     GlobalTensor<int32_t> table_, types_;
     LocalTensor<int32_t> typeUb_, indexUb_, packedUb_, tableUb_;

@@ -39,6 +39,8 @@ public:
         rdmaBatch_ = batch;
         prof_ = prof;
         sameCard_ = sameCard;
+        relayPeerStride_ = CombineRelayPeerStride(args->rankSize, Group);
+        localCore_ = localCore;
         relayPayload_ = relayPayload;
         relayMarker_ = relayMarker;
         relayTag_ = relayTag;
@@ -153,7 +155,9 @@ private:
             count = plan_.End(servers - 1U);
         else
             for (uint32_t step = 0; step < servers; ++step)
-                count = SelectServer(CombineReturnServer<Group>(servers, ownServer, step), owner, step == 0U, count);
+                count = SelectServer(
+                    CombineReturnServerForCore<Group>(servers, ownServer, step, localCore_, recvCores_), owner,
+                    step == 0U, count);
         // Reuse the already reserved table caches AFTER all server scans.
         // No additional UB or fewer payload lanes; larger task sets fall back.
         readyCached_ = count != 0U && count <= EpCombineReadyCacheCapacity(k_);
@@ -416,7 +420,7 @@ private:
             window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + (uint64_t(token) * k_ + topk) * packetBytes_;
         const bool remote = UbxTransport::RemoteWrite(args_, source);
         if (sameCard_ && remote) {
-            const uint32_t pair = source ^ Group;
+            const uint32_t pair = source ^ relayPeerStride_;
             const uint32_t slot = token * k_ + topk;
             SendReturnPacket(*rdmaBatch_, args_, pair, relayPayload_ + uint64_t(slot) * packetBytes_, output,
                              packetBytes_);
@@ -454,6 +458,8 @@ private:
     bool sameCard_ = false;
     uint64_t relayPayload_ = 0U, relayMarker_ = 0U;
     uint32_t relayTag_ = 0U;
+    uint32_t relayPeerStride_ = Group;
+    uint32_t localCore_ = 0U;
     LocalTensor<int32_t> done_;
     LocalTensor<int32_t> readyTable2_;
     LocalTensor<uint32_t> readyTable3_;
