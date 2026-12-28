@@ -673,7 +673,15 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr bool kRdmaMode = kRdma;
     using layout_t = DispatchUBLayout<kRanks, kTokens, kHidden, kTopk, kExperts, kVecCores, kRanksPerGroup, kDedup,
                                       kRdma, kPrequantized, kSmoothInt8>;
-    static constexpr bool kSameCardRelay = kRdma && kDedup && int(kRanks) == 2 * int(kRanksPerGroup);
+    static constexpr bool kSameCardRelay = kRdma && kDedup &&
+                                            ((int(kRanks) == 2 * int(kRanksPerGroup)) ||
+                                             (int(kRanks) == 2 * int(kNumRanksPerHost) &&
+                                              int(kRanksPerGroup) * 2 == int(kNumRanksPerHost)));
+    // For EP32 the intra-host group is eight cards, while the relay peer is
+    // the same card on the other host, sixteen ranks away.
+    static constexpr bool kEp32TwoByEight = kRdma && kDedup && int(kRanks) == 32 &&
+                                            int(kRanksPerGroup) == 8;
+    static constexpr uint32_t kRelayPeerStride = kEp32TwoByEight ? kNumRanksPerHost : kNumRanksPerGroup;
     static constexpr EpServerDedupDataLayout kRelayData = layout_t::kData;
     static constexpr uint64_t kSameCardPayloadOffset = kRelayData.relayOffset;
     static constexpr uint64_t kSameCardPayloadBytes = uint64_t(kTokens) * kRelayData.tokenStride;
@@ -1754,7 +1762,7 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
 #ifndef DEEPEP_LL_NO_COMM
     if constexpr (Layout::kSameCardRelay) {
         if (ctx.view.remote_write(destination)) {
-            const uint32_t pair = uint32_t(ctx.view.rank) ^ Group;
+            const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
             const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
                                          uint64_t(token) * data_.tokenStride;
             st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
@@ -1824,6 +1832,20 @@ __aicore__ inline void sender_send_with_dedup(DispatchContext& ctx, __ubuf__ Lay
 
     for (uint32_t token = 0; token < work_count_; ++token) {
         uint32_t directMask = 0U, firstHopCount = 0U;
+        if constexpr (Layout::kEp32TwoByEight) {
+            // EP32 large-B uses one-hop same-card cross-host relay.  Do not
+            // create the old FIRST_HOP packet or its member mask here.
+            directMask = k_ == 32U ? 0xffffffffU : ((1U << k_) - 1U);
+            sourceMasks_[token] = directMask;
+            for (uint32_t k = 0; k < k_; ++k) {
+                directTasks_[st.direct_count * 4U] = token;
+                directTasks_[st.direct_count * 4U + 1U] = k;
+                directTasks_[st.direct_count * 4U + 2U] =
+                    uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
+                ++st.direct_count;
+            }
+            continue;
+        }
         sender_classify(ctx, ub, st, token, directMask, firstHopCount);
         uint32_t sourceMask = directMask;
         for (uint32_t group = 0; group < firstHopCount; ++group) {
@@ -1909,7 +1931,7 @@ template <class Layout>
 __aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout* ub) {
     if constexpr (!Layout::kSameCardRelay) return;
     constexpr uint32_t Group = Layout::kNumRanksPerGroup;
-    const uint32_t pair = uint32_t(ctx.view.rank) ^ Group;
+    const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
     auto* marker = ub->buffers.sender.wire;
     auto* words = reinterpret_cast<__ubuf__ uint32_t*>(marker);
     for (uint32_t i = 0U; i < 128U; ++i) words[i] = 0U;
@@ -1955,7 +1977,7 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     }
 
     constexpr uint32_t kBatch = uint32_t(Layout::kSenderLanes);
-    const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Group;
+    const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
     const uint32_t strideBytes = uint32_t(data_.tokenStride);
     for (uint32_t offset = 0U; offset < count; offset += kBatch) {
         const uint32_t batch = count - offset < kBatch ? count - offset : kBatch;
@@ -2009,6 +2031,9 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     st.count = base + (index < remainder ? 1U : 0U);
     st.start = index * base + (index < remainder ? index : remainder);
     st.work_count = st.count;
+    // EP32 large-B traffic uses the same-card cross-host relay.  It does not
+    // use the old full-mesh FIRST_HOP route.  With the 2x8 policy Group is 8,
+    // so this remains false without adding a runtime branch.
     st.full_mesh_first_hop = Group == kNumRanksPerHost && view_.is_rdma();
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     st.packet_profile = profile;

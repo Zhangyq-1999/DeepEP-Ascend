@@ -17,6 +17,21 @@ COMBINE_RETURN_INLINE uint32_t CombineReturnServer(uint32_t servers, uint32_t ow
     return EpServerOrder::ServerDedupHalfOrder(servers, own, ordinal);
 }
 
+// Spread the first server visited by the EP32 receiver/sender workers.  The
+// generic Group=8 path otherwise makes every worker issue the same peer first,
+// which creates a short queue burst on one Clos destination.  Keep the tested
+// EP16 order unchanged and rotate only the 2x8 schedule.
+template <uint32_t Group>
+COMBINE_RETURN_INLINE uint32_t CombineReturnServerForCore(uint32_t servers, uint32_t own, uint32_t ordinal,
+                                                          uint32_t core, uint32_t cores)
+{
+    if constexpr (Group == 8U) {
+        (void)cores;
+        return CombineReturnServer<Group>(servers, own, (ordinal + core) % servers);
+    }
+    return CombineReturnServer<Group>(servers, own, ordinal);
+}
+
 template <uint32_t Group, bool RemoteFirst>
 COMBINE_RETURN_INLINE uint32_t CombineDirectServer(uint32_t servers, uint32_t own, uint32_t visit)
 {
@@ -29,9 +44,21 @@ COMBINE_RETURN_INLINE uint32_t CombineDirectServer(uint32_t servers, uint32_t ow
     return CombineReturnServer<Group>(servers, own, visit);
 }
 
+template <uint32_t Group, bool RemoteFirst>
+COMBINE_RETURN_INLINE uint32_t CombineDirectServerForCore(uint32_t servers, uint32_t own, uint32_t visit,
+                                                          uint32_t core, uint32_t cores)
+{
+    if constexpr (Group == 8U) {
+        (void)cores;
+        return CombineDirectServer<Group, RemoteFirst>(servers, own, (visit + core) % servers);
+    }
+    return CombineDirectServer<Group, RemoteFirst>(servers, own, visit);
+}
+
 COMBINE_RETURN_INLINE bool CombineSameCardRelay(uint32_t rankSize, uint32_t group)
 {
-    return rankSize == 2U * group;
+    return rankSize == 2U * UbxDispatch::kLlPhysicalRanksPerHost &&
+           (group == UbxDispatch::kLlPhysicalRanksPerHost || group * 2U == UbxDispatch::kLlPhysicalRanksPerHost);
 }
 COMBINE_RETURN_INLINE uint64_t CombineSameCardPayloadBytes(uint64_t bs, uint64_t k, uint64_t stride)
 {
@@ -47,13 +74,24 @@ COMBINE_RETURN_INLINE uint64_t CombineSameCardMarkerBytes(uint64_t bs, uint64_t 
 }
 COMBINE_RETURN_INLINE uint64_t CombineSameCardDoneBytes(uint32_t group, uint32_t cores)
 {
-    return uint64_t(group) * cores * CombineSameCardSlotBytes();
+    const uint32_t hostGroup = group * 2U == UbxDispatch::kLlPhysicalRanksPerHost
+                                   ? UbxDispatch::kLlPhysicalRanksPerHost
+                                   : group;
+    return uint64_t(hostGroup) * cores * CombineSameCardSlotBytes();
 }
 COMBINE_RETURN_INLINE uint64_t CombineSameCardRelayBytes(uint64_t bs, uint64_t k, uint64_t stride, uint32_t group,
                                                          uint32_t cores)
 {
     return CombineSameCardPayloadBytes(bs, k, stride) + CombineSameCardMarkerBytes(bs, k) +
            CombineSameCardDoneBytes(group, cores);
+}
+
+COMBINE_RETURN_INLINE uint32_t CombineRelayPeerStride(uint32_t rankSize, uint32_t group)
+{
+    return rankSize == 2U * UbxDispatch::kLlPhysicalRanksPerHost &&
+                   group * 2U == UbxDispatch::kLlPhysicalRanksPerHost
+               ? UbxDispatch::kLlPhysicalRanksPerHost
+               : group;
 }
 COMBINE_RETURN_INLINE uint32_t CombineSameCardTag(uint32_t magic)
 {
