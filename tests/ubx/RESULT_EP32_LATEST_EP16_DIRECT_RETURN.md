@@ -59,3 +59,30 @@ Launch 20:08:30 CST after both hosts reported 16/16 NPU idle.
 
 - `tests/ubx/results/ep32-latest-ep16-migrate/node0-1deb167.log.gz`
 - `tests/ubx/results/ep32-latest-ep16-migrate/node1-1deb167.log.gz`
+
+## 2026-12-28 incremental — `73b459e` runtime deep_jit compile error
+
+Code branch `agent1/ep32-latest-ep16-migrate` advanced to
+`73b459e` (`fix: disable unmatched EP32 relay in Dispatch`), applied over
+`1deb167` + harness `535f6ba`. Both nodes rebuilt wheel rc=0
+(`/data00/zyq/build_direct2_node0.log`, `build_direct2_node1.log`).
+Launched 20:43:53 CST on ubx1+ubx2 16/16 idle; run dir
+`/data00/zyq/ep32-latest-ep16f-results-20261228/latest_ep16f_bs1_512`.
+
+All ranks logged `prepare` at 12:46:34 UTC and then failed at BS1
+`dispatch.check` (no further cases). Runtime BiSheng compile of the
+installed `dispatch.hpp` fails:
+
+```
+dispatch.hpp:2039:38: error: no member named 'use_ep32_relay' in
+deep_ep::DispatchUBLayout<32,512,4096,8,640,56,8,true,true,false,true>::SenderState
+    if (!ub->workspace.phases.sender.use_ep32_relay) return;
+```
+
+instantiated from `same_card_relay<...DispatchUBLayoutWithBuffer<32,...,false,true,true,true>>`
+-> `dispatch_body<32U,...,false,true,true,true>`. 12 ranks logged the same
+compile failure before rc=1 exit (watcher `done 20:47:26 rc0=1 rc1=1`).
+No vector-core exception, no timing/profiling data, no control run.
+
+Logs: `tests/ubx/results/ep32-latest-ep16-migrate/node0-73b459e.log.gz`,
+`node1-73b459e.log.gz`.
