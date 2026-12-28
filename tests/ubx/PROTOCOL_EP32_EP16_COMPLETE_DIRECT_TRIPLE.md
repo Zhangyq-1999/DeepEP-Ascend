@@ -3,7 +3,7 @@
 ## 代码与结果分支
 
 - 代码分支 `agent1/ep32-latest-ep16-migrate`
-- 本轮代码提交 `a7a6ba0`
+- 本轮代码提交 `debe145`
 - 结果分支 `agent1/ep32-latest-ep16-migrate-results`
 - 回传报告 `tests/ubx/RESULT_EP32_EP16_COMPLETE_DIRECT_TRIPLE.md`
 - 结果目录 `tests/ubx/results/ep32-latest-ep16-migrate/`
