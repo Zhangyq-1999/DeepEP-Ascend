@@ -2413,7 +2413,7 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
         // is not guaranteed to satisfy the MTE non-atomic 32B requirement,
         // so publish this scalar directly after the payload copies instead
         // of issuing a misaligned UB->GM DMA.
-        tokenType_[row] = reinterpret_cast<__ubuf__ uint32_t*>(wire + headerOffset)[3U];
+        tokenType_[row] = uint32_t(EpServerDedupTokenType::Direct);
         asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event_t(lane));
         return;
     }
