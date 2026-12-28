@@ -86,3 +86,22 @@ No vector-core exception, no timing/profiling data, no control run.
 
 Logs: `tests/ubx/results/ep32-latest-ep16-migrate/node0-73b459e.log.gz`,
 `node1-73b459e.log.gz`.
+
+## 2026-12-28 incremental — `ffd580f` BS1 dispatch.check PASS, combine.check.0 stalls >5 min
+
+Code branch updated to `ffd580f` (same_card_relay receives SenderPhaseState,
+fixes 73b459e JIT compile error) over `1deb167` + harness `535f6ba`.
+Both nodes rebuilt rc=0; launched 21:14:47 CST on ubx1+ubx2 16/16 idle;
+run dir `/data00/zyq/ep32-latest-ep16g-results-20261228/latest_ep16g_bs1_512`,
+revision `ffd580fb1f9faa516acce2a21d42afc60dfd5efc`.
+
+- 13:17:32 UTC prepare -> `dispatch.check`: no JIT compile error, no vector
+  exception.
+- 13:17:42 UTC reached `combine.check.0`, then no phase output for >5 min
+  (observed through 13:22:52 UTC, 5m10s). No traceback, no device/vector
+  error; only benign RoCE setup warnings. BS1 did not complete, so no
+  BS1/later BS timing, staging, profiling, bytes or precision.
+- Own run terminated; both containers have no test processes remaining.
+
+Logs: `tests/ubx/results/ep32-latest-ep16-migrate/node0-ffd580f.log.gz`,
+`node1-ffd580f.log.gz`.
