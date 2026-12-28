@@ -2406,6 +2406,12 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
         asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(destinationIndex_ + uint64_t(row) * 3U),
                              reinterpret_cast<__ubuf__ uint8_t*>(wire + headerOffset), 1U, 12U,
                              asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 12U, 32U);
+        // The direct-triple contract still exposes a token-type row to the
+        // host handle.  Non-dedup packets already carry Direct in header[3],
+        // so publish that word without rebuilding a second metadata table.
+        asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(tokenType_ + row),
+                             reinterpret_cast<__ubuf__ uint8_t*>(wire + headerOffset + 12U), 1U, 4U,
+                             asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 4U, 32U);
         asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event_t(lane));
         return;
     }
