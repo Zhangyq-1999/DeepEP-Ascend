@@ -11,7 +11,9 @@ The code branch is based on the current EP16 migration tip `b2cabef`, whose EP16
 
 ## Change under test
 
-This round only changes EP32 Combine return scheduling. EP32 no longer stages cross-host DIRECT rows through the EP16 same-card relay area. Same-host rows remain machine-memory PUTs. Cross-host rows go directly to the source rank through the existing eight-QP RoCE path. EP16 behavior is unchanged.
+This round uses commit `068d5fa`. EP32 world32 now uses the direct triple contract in both Dispatch and Combine. The legacy server-dedup FirstHop/Terminal metadata path is disabled for world32, while EP16 world16 keeps its dedicated latest EP16 path.
+
+EP32 no longer stages cross-host DIRECT rows through the EP16 same-card relay area. Same-host rows remain machine-memory PUTs. Cross-host rows go directly to the source rank through the existing eight-QP RoCE path. EP16 behavior is unchanged.
 
 Dispatch, source weights, destination triples, compression format, FP32 accumulation order and 64-token waves remain unchanged. No pair8 plan is copied, no D2H is added, and no extra barrier or per-row CQE is added.
 
