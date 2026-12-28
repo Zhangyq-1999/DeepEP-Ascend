@@ -966,7 +966,14 @@ def prepare_experts(recv, counts, rank, experts, world, expert_dtype):
         expert = rank * (experts // world) + local
         block = values[start : start + count].float()
         if isinstance(recv, tuple) and recv[1].dtype == torch.float32:
-            block = block * recv[1][start : start + count].repeat_interleave(128, dim=1)[:, : values.shape[1]]
+            scales = recv[1][start : start + count]
+            if scales.shape[1] == 1:
+                # Smooth INT8 stores one inverse quantization scale per row.
+                # Broadcast it across the whole hidden dimension.
+                block = block * scales
+            else:
+                # FP8 stores one scale per 128-element group.
+                block = block * scales.repeat_interleave(128, dim=1)[:, : values.shape[1]]
         output[start : start + count] = (block * ((expert % 4 + 1) / 4) + (expert % 3 - 1) / 8).to(expert_dtype)
         start += count
     return output
