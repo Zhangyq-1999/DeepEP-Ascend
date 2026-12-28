@@ -1186,10 +1186,39 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
 
 
 def verify_group4_metadata(handle, args, world, rank, capacity, local, start, rows, order, routes):
-    """Check the public legacy PUT1 contract independently of packet internals."""
+    """Check the row contract without conflating EP32 with legacy Group4."""
     import torch
 
     experts_per_rank = args.num_experts // world
+
+    # EP32 2x8 keeps every valid TopK route as a direct row.  The relay used
+    # for large-B transport is an implementation detail and does not rewrite
+    # the handle into the old Group4 FIRST_HOP/member format.  Keep this check
+    # independent of pair8_plan so the harness validates the actual contract.
+    if world == 32 and args.backend == "rdma":
+        types = handle.token_type[start : start + len(rows)].cpu()[order].tolist()
+        destinations = handle.destination_index[start : start + len(rows)].cpu()[order].tolist()
+        expert = rank * experts_per_rank + local
+        for i, destination in enumerate(destinations):
+            if len(destination) != 3:
+                raise AssertionError(
+                    f"EP32 direct row metadata has invalid width rank={rank} row={i} "
+                    f"dest={destination}"
+                )
+            source, token, k = (int(value) for value in destination)
+            valid = (
+                0 <= source < world
+                and 0 <= token < args.num_tokens
+                and 0 <= k < args.num_topk
+                and int(routes[source][token][k]) == expert
+            )
+            if types[i] != 1 or not valid:
+                raise AssertionError(
+                    f"EP32 direct row metadata differs from input routes rank={rank} "
+                    f"row={i} type={types[i]} dest={destination} expert={expert}"
+                )
+        return
+
     group_size = 4 if world <= 16 else 16
     dedup = capacity <= 512 and ((world == 16 and args.backend == "rdma") or world > 16)
     if hasattr(handle, "pair8_plan"):
