@@ -3,8 +3,9 @@
 Branch: `agent1/ep32-rsi-round5-full-ep16-port`
 
 This round validates the EP16-derived intra-host schedule that is now shared by
-the EP32 Group8 path. Cross-host traffic remains same-card `rank ^ 16` and is
-kept on the dedicated relay workers. No `pair8_plan` is copied or required.
+the EP32 Group8 path. For BS>32, cross-host traffic uses same-card `rank ^ 16` relay and dedicated
+relay workers. BS<=32 keeps the direct remote path to avoid paying relay-marker
+startup latency. No `pair8_plan` is copied or required.
 
 ## Code under test
 
@@ -15,7 +16,8 @@ kept on the dedicated relay workers. No `pair8_plan` is copied or required.
   subtotal return while the other half performs source-token aggregation
 - explicit local receiver ownership for partial task planning
 
-The fixed-slot EP32 wire layout is unchanged in this round. This avoids
+The fixed-slot EP32 wire layout is unchanged in this round. Large-B relay
+staging is keyed by source token and TopK slot. This avoids
 silently applying the EP16 fixed 16-rank codec to runtime EP32 rows.
 
 ## Runner setup
