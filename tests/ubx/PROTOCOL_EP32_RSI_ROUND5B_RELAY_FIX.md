@@ -3,7 +3,7 @@
 ## Code under test
 
 - Branch `agent1/ep32-rsi-round5-full-ep16-port`
-- Commit `c09615d`
+- Commit `0f57a90`
 - Public repo `https://github.com/Zhangyq-1999/DeepEP-Ascend`
 
 This is a follow-up to `PROTOCOL_EP32_RSI_ROUND5_FULL_EP16_PORT.md`.
