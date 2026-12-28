@@ -661,8 +661,6 @@ void bind_low_latency(py::module_& module)
         }
         uint8_t* ubx_profile = nullptr;
         if (tensors.contains("ubx_profile") && !tensors["ubx_profile"].is_none()) {
-            if (pair8)
-                throw std::invalid_argument("EP16 pair8 Combine does not support UBX stage profile capture");
             auto value = py::reinterpret_borrow<py::object>(tensors["ubx_profile"]);
             ubx_profile = tensor(value, {int64_t(cores), int64_t(UbxCombineProfile::kWords)}, "int64");
             if (value.attr("device").attr("type").cast<std::string>() != "npu" ||
