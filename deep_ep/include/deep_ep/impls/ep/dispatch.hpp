@@ -2380,7 +2380,7 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     __ubuf__ uint8_t* const laneBytes_ = ub->buffers.receiver.wire;
     __gm__ uint8_t* const expandX_ = ctx.expand_x;
     __gm__ uint8_t* const dynamicScales_ = ctx.dynamic_scales;
-    __gm__ volatile uint32_t* const tokenType_ = reinterpret_cast<__gm__ volatile uint32_t*>(ctx.token_type);
+    __gm__ uint32_t* const tokenType_ = reinterpret_cast<__gm__ uint32_t*>(ctx.token_type);
     __gm__ uint32_t* const destinationIndex_ = reinterpret_cast<__gm__ uint32_t*>(ctx.destination_index);
     __gm__ uint32_t* const relayReadIndex_ = reinterpret_cast<__gm__ uint32_t*>(ctx.relay_read_index);
 
@@ -2406,14 +2406,8 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
         asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(destinationIndex_ + uint64_t(row) * 3U),
                              reinterpret_cast<__ubuf__ uint8_t*>(wire + headerOffset), 1U, 12U,
                              asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 12U, 32U);
-        // The direct-triple contract still exposes a token-type row to the
-        // host handle.  Non-dedup packets already carry Direct in header[3],
-        // so publish that word without rebuilding a second metadata table.
-        // A token-type row is a single 32-bit metadata word.  Its row offset
-        // is not guaranteed to satisfy the MTE non-atomic 32B requirement,
-        // so publish this scalar directly after the payload copies instead
-        // of issuing a misaligned UB->GM DMA.
-        tokenType_[row] = uint32_t(EpServerDedupTokenType::Direct);
+        // EP32 Direct Triple does not consume the legacy token-type table.
+        // Keep this compact path limited to payload and destination rows.
         asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event_t(lane));
         return;
     }
@@ -2457,11 +2451,6 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
         asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(tokenType_ + row),
                              reinterpret_cast<__ubuf__ uint8_t*>(type), 1U, 4U,
                              asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 4U, 32U);
-    } else {
-        // Keep the direct-triple handle complete for packets whose flags are
-        // retained. This branch does not enter the compact direct fast path,
-        // so it must publish the same Direct role explicitly.
-        tokenType_[row] = uint32_t(EpServerDedupTokenType::Direct);
     }
     asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(destinationIndex_ + uint64_t(row) * 3U),
                          reinterpret_cast<__ubuf__ uint8_t*>(destination), 1U, 12U,

@@ -1180,7 +1180,7 @@ def verify_group4_metadata(handle, args, world, rank, capacity, local, start, ro
                 and 0 <= k < args.num_topk
                 and int(routes[source][token][k]) == expert
             )
-            if types[i] != 1 or not valid:
+            if not valid:
                 raise AssertionError(
                     f"EP32 direct row metadata differs from input routes rank={rank} row={i} "
                     f"type={types[i]} dest={destination} expert={expert}"
