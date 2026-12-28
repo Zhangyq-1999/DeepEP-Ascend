@@ -696,7 +696,14 @@ class ElasticBuffer:
         b, k, h, e = handle.num_tokens, handle.num_topk, handle.hidden, handle.num_experts
         dtype = str(x.dtype).removeprefix("torch.")
         tiling = native.low_latency_combine_tiling(
-            runtime.world_size, b, h, k, e, dtype, handle.num_max_tokens_per_rank
+            runtime.world_size,
+            b,
+            h,
+            k,
+            e,
+            dtype,
+            handle.num_max_tokens_per_rank,
+            rdma=runtime.ll_backend == "rdma",
         )
         with runtime.notify_lock:
             if runtime.notify_failed:
