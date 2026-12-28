@@ -1532,7 +1532,7 @@ struct SenderPhaseState {
     LlSenderInputReuse input_reuse;
     comm::DispatchRdmaBatch rdma_batch;
     uint32_t input_sequence = 0U, cached_tail_entries = 0U;
-    bool has_scratch = false, full_mesh_first_hop = false;
+    bool has_scratch = false, full_mesh_first_hop = false, use_ep32_relay = false;
     uint32_t work_count = 0U, start = 0U, count = 0U, packets = 0U, direct_count = 0U;
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     profile::DeviceProfile* packet_profile = nullptr;
@@ -1762,15 +1762,20 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
 #ifndef DEEPEP_LL_NO_COMM
     if constexpr (Layout::kSameCardRelay) {
         if (ctx.view.remote_write(destination)) {
-            const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
-            const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                         uint64_t(token) * data_.tokenStride;
-            st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
-        } else
+            if (st.use_ep32_relay) {
+                const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
+                const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                             uint64_t(token) * data_.tokenStride;
+                st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
+            } else {
+                st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
+            }
+        } else {
             comm::Packet(ctx.view, destination, offset, out, uint32_t(data_.tokenStride), 7U);
-    } else if (ctx.view.remote_write(destination))
+        }
+    } else if (ctx.view.remote_write(destination)) {
         st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
-    else
+    } else
 #endif
         comm::Packet(ctx.view, destination, offset, out, uint32_t(data_.tokenStride), 7U);
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
@@ -1833,18 +1838,20 @@ __aicore__ inline void sender_send_with_dedup(DispatchContext& ctx, __ubuf__ Lay
     for (uint32_t token = 0; token < work_count_; ++token) {
         uint32_t directMask = 0U, firstHopCount = 0U;
         if constexpr (Layout::kEp32TwoByEight) {
-            // EP32 large-B uses one-hop same-card cross-host relay.  Do not
-            // create the old FIRST_HOP packet or its member mask here.
-            directMask = k_ == 32U ? 0xffffffffU : ((1U << k_) - 1U);
-            sourceMasks_[token] = directMask;
-            for (uint32_t k = 0; k < k_; ++k) {
-                directTasks_[st.direct_count * 4U] = token;
-                directTasks_[st.direct_count * 4U + 1U] = k;
-                directTasks_[st.direct_count * 4U + 2U] =
-                    uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
-                ++st.direct_count;
+            if (st.use_ep32_relay) {
+                // EP32 large-B uses one-hop same-card cross-host relay.  Do not
+                // create the old FIRST_HOP packet or its member mask here.
+                directMask = k_ == 32U ? 0xffffffffU : ((1U << k_) - 1U);
+                sourceMasks_[token] = directMask;
+                for (uint32_t k = 0; k < k_; ++k) {
+                    directTasks_[st.direct_count * 4U] = token;
+                    directTasks_[st.direct_count * 4U + 1U] = k;
+                    directTasks_[st.direct_count * 4U + 2U] =
+                        uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
+                    ++st.direct_count;
+                }
+                continue;
             }
-            continue;
         }
         sender_classify(ctx, ub, st, token, directMask, firstHopCount);
         uint32_t sourceMask = directMask;
@@ -2031,6 +2038,10 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     st.count = base + (index < remainder ? 1U : 0U);
     st.start = index * base + (index < remainder ? index : remainder);
     st.work_count = st.count;
+    // Keep the proven direct path for latency-sensitive small-B dispatch.
+    // The EP32 2x8 same-card relay is enabled only once there is enough
+    // traffic to amortize relay staging and its completion marker.
+    st.use_ep32_relay = Layout::kEp32TwoByEight && ctx.num_tokens > 32U;
     // EP32 large-B traffic uses the same-card cross-host relay.  It does not
     // use the old full-mesh FIRST_HOP route.  With the 2x8 policy Group is 8,
     // so this remains false without adding a runtime branch.
@@ -2673,8 +2684,10 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
         profile_state.Mark<8>();
         send_stage<ub_layout_t, XType>(context, ub, sender_state);
         if constexpr (ub_layout_t::kSameCardRelay) {
-            same_card_send_done<ub_layout_t>(context, ub);
-            same_card_relay<ub_layout_t>(context, ub);
+            if (sender_state.use_ep32_relay) {
+                same_card_send_done<ub_layout_t>(context, ub);
+                same_card_relay<ub_layout_t>(context, ub);
+            }
         }
         profile_state.Mark<9>();
     } else {
