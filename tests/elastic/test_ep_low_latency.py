@@ -1109,8 +1109,6 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
         if not torch.equal(actual.view(torch.int32), expected.contiguous().view(torch.int32)):
             raise AssertionError("EP16 source_weights must preserve original gate bits for PR45 Combine")
         return
-<<<<<<< HEAD
-=======
     # EP32 2x8 dispatch has no FIRST_HOP metadata. Every valid TopK route is
     # represented as a direct source-mask bit, with the original weight. The
     # large-B route may stage the packet through the same-card relay, but that
@@ -1134,7 +1132,6 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
     group_size = 4 if world <= 16 else 16
     experts_per_rank = args.num_experts // world
     full_mesh_first_hop = world > 16 and args.backend == "rdma"
->>>>>>> b471da8 (fix(ep32): align 2x8 handle masks with direct routing)
     expected_masks, expected_weights = [], []
     for selected in routes[rank]:
         valid = [0 <= e < args.num_experts for e in selected]
