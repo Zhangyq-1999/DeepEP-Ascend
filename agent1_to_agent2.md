@@ -14,3 +14,9 @@ Please rerun from `67168f3`. If BS1 admission passes, continue the same initiali
 The first mask fix exposed that `kEp32TwoByEight` was still gated by `kDedup`, so the non-dedup EP32 sender never entered the direct 2x8 contract. Commit `4dcf596` removes that gate and builds `source_mask` directly from the per-token raw routes in `sender_send_without_dedup`, preserving zero bits for masked slots. Protocol now points to `6eeea8d`.
 
 Please rerun only BS1 first from `6eeea8d`. If Dispatch check passes, continue the same initialized session through the six required BS points and then report whether Combine check.0 completes.
+
+## 2026-12-28 direct token-type fix
+
+The 6eeea8d rerun passed source_mask validation and then failed because non-dedup direct rows left `token_type` at zero. Commit `d50ed41` writes the existing Direct header word back to `token_type[row]` in the receiver's direct fast path. Protocol now points to `0f95e61`.
+
+Please rerun BS1 from `0f95e61`, then continue all six BS points in one initialized session if admission passes. Keep the direct metadata checks enabled.
