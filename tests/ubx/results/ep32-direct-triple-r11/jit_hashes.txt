@@ -1,0 +1,13 @@
+R11 clean build source commit: 15d6dfa (agent1/ep32-latest-ep16-migrate)
+JIT cache dir (new unique per-run): /data00/zyq/r11-jit-cache-1798495606 (identical on ubx1 and ubx2)
+combine_put cache key: combine_put.fd2f26d7806e470d625edda52dc237f0
+combine_put / kernel.o sha256: 6cec81210f67c71ad189ef1ba3564b78ce6358ec10f6975890725bdc91126478
+dispatch cache key: dispatch.e5f6d2b7f2fb32d9fdbd86b1ef9ca345
+dispatch / kernel.o sha256: cf848241c38a04f447d1660874b1b6f179cf2a9a37bc7903067b5f6399728dd7
+R10 combine_put kernel.o sha256 was df251b42...; R11 combine_put kernel.o is new (6cec8121...), generated from scratch in the new empty cache. dispatch kernel is unchanged from R10.
+csrc/ubx/kernels/combine_entry.h sha256: fa00a96b60f081358b0eb7a03d8475ac9523766fc863a9f716e61ffa96524c4d
+ubx1 installed libdeepep_kernels.so sha256: 94d3fc765cefde0806ca5daea76dc459eb5893e315033f17627c1ae24ece4465 (same as R10)
+ubx2 installed libdeepep_kernels.so sha256: 94d3fc765cefde0806ca5daea76dc459eb5893e315033f17627c1ae24ece4465 (same as R10)
+ubx1 installed _C.cpython-311-x86_64-linux-gnu.so sha256: 84131b090092204a5348f1f9954f49650becd703e0d6b277fd1595aee7c734c2
+ubx2 installed _C.cpython-311-x86_64-linux-gnu.so sha256: bc392cf59eef85bd49b415dec565621e9864a22fa0af83b901a5a0b879894c13
+ubx1/ubx2 libshmem.so sha256: d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b
