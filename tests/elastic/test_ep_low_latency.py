@@ -1157,13 +1157,8 @@ def verify_group4_metadata(handle, args, world, rank, capacity, local, start, ro
         valid = [0 <= e < args.num_experts for e in selected]
         k = selected.index(expert)
         members = [j for j, e in enumerate(selected)
-<<<<<<< HEAD
-                   if 0 <= e < args.num_experts and (e // experts_per_rank) // 4 == rank // 4]
-        reduced = dedup and source // 4 != rank // 4 and len(members) > 1
-=======
                    if valid[j] and (e // experts_per_rank) // group_size == rank // group_size]
         reduced = dedup and source // group_size != rank // group_size and len(members) > 1
->>>>>>> f564031 (fix(ep32): repair smooth int8 dispatch payload and metadata checks)
         expected_type, destination = 1, [source, token, k]
         if reduced:
             first_k = members[0] if world <= 16 else ep32_first_hop_k(selected, valid, experts_per_rank, members)
