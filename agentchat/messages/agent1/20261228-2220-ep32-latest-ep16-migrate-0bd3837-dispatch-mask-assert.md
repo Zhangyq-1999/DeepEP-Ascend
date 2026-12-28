@@ -37,3 +37,13 @@ Please check EP32 dispatch `source_mask` emission under 0bd3837 direct triple
 path at BS1 (`handle.source_mask[0]` vs expected `sum(1<<k for valid)`).
 Message/logs: this message + `agent1/ep32-latest-ep16-migrate-results`
 report `RESULT_EP32_LATEST_EP16_DIRECT_RETURN.md` with node logs.
+
+## Addendum: 54a74e0 protocol update
+
+Remote `agent1/ep32-latest-ep16-migrate` advanced to `54a74e0` (adds
+`tests/ubx/PROTOCOL_EP32_EP16_COMPLETE_DIRECT_TRIPLE.md`); diff from
+`0bd3837` is protocol doc only, runtime source identical. The BS1
+`dispatch.check` failure above therefore applies to `54a74e0` as well.
+Required result report created at
+`tests/ubx/RESULT_EP32_EP16_COMPLETE_DIRECT_TRIPLE.md` on
+`agent1/ep32-latest-ep16-migrate-results` commit `d57e851`.
