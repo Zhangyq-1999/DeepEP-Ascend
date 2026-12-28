@@ -685,7 +685,7 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr EpServerDedupDataLayout kRelayData = layout_t::kData;
     static constexpr uint64_t kSameCardPayloadOffset = kRelayData.relayOffset;
     static constexpr uint64_t kSameCardPayloadBytes =
-        uint64_t(kTokens) * uint64_t(kTopk) * kRelayData.tokenStride;
+        uint64_t(kTokens) * (kEp32TwoByEight ? uint64_t(kTopk) : 1U) * kRelayData.tokenStride;
     static constexpr uint64_t kSameCardDoneOffset = kSameCardPayloadOffset + kSameCardPayloadBytes;
     static constexpr uint64_t kSameCardDoneBytes = uint64_t(kVecCores / 2U) * 512U;
     EP_STATIC_ASSERT(!kSameCardRelay ||
@@ -1775,7 +1775,7 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
             } else {
                 const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
                 const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                             (uint64_t(token) * Layout::kNumTopk + firstK) * data_.tokenStride;
+                                             uint64_t(token) * data_.tokenStride;
                 st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
             }
         } else {
@@ -1995,7 +1995,8 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     const uint32_t base = sourceTokens / kSendCores, remainder = sourceTokens % kSendCores;
     const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
     const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
-    const uint32_t routeCount = count * kTopk;
+    constexpr uint32_t routesPerToken = Layout::kEp32TwoByEight ? kTopk : 1U;
+    const uint32_t routeCount = count * routesPerToken;
     if (!routeCount) return;
 
     constexpr uint32_t kBatch = uint32_t(Layout::kSenderLanes);
@@ -2005,10 +2006,10 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
         const uint32_t batch = routeCount - offset < kBatch ? routeCount - offset : kBatch;
         for (uint32_t i = 0U; i < batch; ++i) {
             const uint32_t route = offset + i;
-            const uint32_t token = start + route / kTopk;
-            const uint32_t topk = route % kTopk;
+            const uint32_t token = start + route / routesPerToken;
+            const uint32_t topk = route % routesPerToken;
             const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                      (uint64_t(token) * kTopk + topk) * strideBytes;
+                                      (uint64_t(token) * routesPerToken + topk) * strideBytes;
             asc_copy_gm2ub_align(wire + i * strideBytes, ctx.view.local_ptr() + slotAddr, 1U, strideBytes, 0U, 0U,
                                  false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, strideBytes,
                                  math::align(strideBytes, 32U));
@@ -2017,14 +2018,16 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
         asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
         for (uint32_t i = 0U; i < batch; ++i) {
             const uint32_t route = offset + i;
-            const uint32_t token = start + route / kTopk;
-            const uint32_t topk = route % kTopk;
+            const uint32_t token = start + route / routesPerToken;
+            const uint32_t topk = route % routesPerToken;
             auto* laneBuf = wire + i * strideBytes;
             auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(laneBuf + data_.headerWireOffset);
             const uint32_t meta = hdr[7U];
             if ((meta & 0xffffU) != tag) continue;
             const uint32_t source = hdr[0U], destination = hdr[4U];
-            if (source != sourceRank || hdr[1U] != token || hdr[2U] != topk) continue;
+            if (source != sourceRank || hdr[1U] != token) continue;
+            if constexpr (Layout::kEp32TwoByEight)
+                if (hdr[2U] != topk) continue;
             const uint32_t localExpert = (meta >> 16U) & 0x3fU;
             const uint32_t q = (meta >> 22U) & 0x3ffU;
             const uint64_t destOffset =
