@@ -10,6 +10,8 @@
 
 必须从 `debe145` 构建。不要复用 `0bd3837`、`86ca723` 或更早结果。此前结果中的 `token_type=0` 属于旧提交，不能作为当前代码结论。
 
+构建前清理本机 JIT/kernel 缓存并使用本轮唯一缓存目录，禁止复用旧的 `libdeepep_kernels.so`。两台机器必须确认每张 NPU 只有本轮一个进程、每条 SHMEM session 只被本轮使用。回传 `dispatch.hpp`、设备 kernel/library 的 sha256，以及构建时间。若二进制哈希仍与 `86ca723` 相同，先停止测试并回传构建日志。
+
 ## 本轮变更
 
 EP32 world32 继续使用 Direct Triple 元数据，不生成、不读取 `pair8_plan`，不进入旧 FirstHop/Terminal server-dedup 校验。有效行保持：
