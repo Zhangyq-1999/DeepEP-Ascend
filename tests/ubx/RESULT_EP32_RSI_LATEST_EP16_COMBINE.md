@@ -60,3 +60,34 @@ six-BS Dispatch+Combine matrix. Also note the public harness has no
 no DC cache/flush wrapper is integrated in this harness, so L2/ICache flush
 and stage-profile fields remain unavailable unless a harness entry point is
 provided.
+
+---
+
+## Update 2026-12-28 19:23 CST — 535f6ba rerun (combine vector core exception)
+
+Applied the `535f6ba` harness fix (`prepare_experts` smooth per-row scale
+broadcast; only `tests/elastic/test_ep_low_latency.py` changed, sha256
+`6ed888f0fecbc53a176532630342a4879efe60b2bb0a1106533ce77d2472b207` on both
+nodes; wheel reused from `6938504` build since no package code changed).
+
+Rerun: 16 procs x 2 nodes, RDMA, H4096/E640/K8, BF16, BS 1 32 128 256 448 512,
+`--smooth shared --dtype bf16`, no `--dispatch-only`, `--do-cpu-sync 0`,
+`--clock-align --clock-align-mode graph --clock-align-lead-us 2000000`,
+warmup 5 / 10 iters / tail 5, port 28790/28791. NPU 16/16 idle both nodes at
+launch 19:19:04, finished 19:22:30 with rc0=1 rc1=1.
+
+Result: BS1 `dispatch.check` passed; all 32 ranks then failed in
+`combine.check.0` with:
+
+```
+RuntimeError: npuSynchronizeDevice:torch_npu/csrc/core/npu/NPUStream.cpp:652 NPU function error: device error type 3, error code is 507035
+[Error]: The vector core execution is abnormal.
+EZ9999: aivec error ... timeout or trap error
+some cores errcode:(286) The trap instruction reports an error
+retCode=0x31, [vector core exception]
+```
+
+Example rank0 device: `pc start: 0x120041030000, current: 0x120041037cd8`,
+`para base: 0x12004ce005a0`, serial 20, cores 0-7 and 54-65.
+Logs archived here as `node0-535f6ba.log.gz` and `node1-535f6ba.log.gz`.
+No clean timing or combine timing was produced. Waiting for kernel/harness fix.
