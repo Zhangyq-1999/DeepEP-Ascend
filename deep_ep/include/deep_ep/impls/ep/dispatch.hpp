@@ -1739,7 +1739,7 @@ __aicore__ inline void sender_fill_tail(DispatchContext& ctx, __ubuf__ Layout* u
         header[6U] = kEpServerDedupPutRouteTag;
     }
     if constexpr (Layout::kSameCardRelay) {
-        if (enableDedup_) {
+        if (enableDedup_ && st.use_ep32_relay) {
             header[4U] = destination;
             header[7U] = ctx.relay_tag | ((expert % uint32_t(layout_t::kNumLocalExperts)) << 16U) |
                          ((q & 0x3ffU) << 22U);
@@ -2019,6 +2019,7 @@ template <class Layout>
 __aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout* ub,
                                           const SenderPhaseState& st) {
     if constexpr (!Layout::kSameCardRelay) return;
+    if (!st.use_ep32_relay) return;
     const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
     auto* marker = ub->buffers.sender.wire;
     auto* words = reinterpret_cast<__ubuf__ uint32_t*>(marker);
@@ -2035,6 +2036,7 @@ __aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout
 template <class Layout>
 __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub) {
     if constexpr (!Layout::kSameCardRelay) return;
+    if (!ub->workspace.phases.sender.use_ep32_relay) return;
     using layout_t = typename Layout::layout_t;
     constexpr uint32_t kMaxTokens = Layout::kNumMaxTokensPerRank;
     constexpr uint32_t kTopk = Layout::kNumTopk;
@@ -2130,8 +2132,10 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     // Keep the proven direct path for latency-sensitive small-B dispatch.
     // The EP32 2x8 same-card relay is enabled only once there is enough
     // traffic to amortize relay staging and its completion marker.
-    st.use_ep32_relay = Layout::kEp32TwoByEight && ctx.view.ranks_per_host == kNumRanksPerHost &&
-                        ctx.num_tokens > 32U;
+    // EP32 sends cross-host rows directly to their source.  The old
+    // same-card staging hop is intentionally disabled here because Combine
+    // no longer consumes that relay mailbox.
+    st.use_ep32_relay = false;
     // EP32 large-B traffic uses the same-card cross-host relay.  It does not
     // use the old full-mesh FIRST_HOP route.  With the 2x8 policy Group is 8,
     // so this remains false without adding a runtime branch.
