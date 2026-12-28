@@ -4,7 +4,7 @@
 
 - Public repo `https://github.com/Zhangyq-1999/DeepEP-Ascend`
 - Branch `agent1/ep32-rsi-round5-full-ep16-port`
-- Commit `d826842`
+- Commit `5c1ef17`
 
 Round5B removed the BS1 relay hang, but its check still expected the legacy
 FIRST_HOP source-mask contract. Round5C validates the corrected EP32 2x8
