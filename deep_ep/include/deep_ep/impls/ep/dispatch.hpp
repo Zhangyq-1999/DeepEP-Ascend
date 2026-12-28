@@ -2409,14 +2409,11 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
         // The direct-triple contract still exposes a token-type row to the
         // host handle.  Non-dedup packets already carry Direct in header[3],
         // so publish that word without rebuilding a second metadata table.
-        // The header's fourth word is only 4-byte aligned.  Stage it through
-        // the packet tail, whose address is 32-byte aligned for every lane,
-        // before issuing the aligned UB->GM copy.
-        auto* directType = reinterpret_cast<__ubuf__ uint32_t*>(wire + data_.tokenStride);
-        directType[0] = reinterpret_cast<__ubuf__ uint32_t*>(wire + headerOffset)[3U];
-        asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(tokenType_ + row),
-                             reinterpret_cast<__ubuf__ uint8_t*>(directType), 1U, 4U,
-                             asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 4U, 32U);
+        // A token-type row is a single 32-bit metadata word.  Its row offset
+        // is not guaranteed to satisfy the MTE non-atomic 32B requirement,
+        // so publish this scalar directly after the payload copies instead
+        // of issuing a misaligned UB->GM DMA.
+        tokenType_[row] = reinterpret_cast<__ubuf__ uint32_t*>(wire + headerOffset)[3U];
         asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event_t(lane));
         return;
     }
