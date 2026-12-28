@@ -1763,13 +1763,20 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
 #ifndef DEEPEP_LL_NO_COMM
     if constexpr (Layout::kSameCardRelay) {
         if (ctx.view.remote_write(destination)) {
-            if (st.use_ep32_relay) {
+            if constexpr (Layout::kEp32TwoByEight) {
+                if (st.use_ep32_relay) {
+                    const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
+                    const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                                 (uint64_t(token) * Layout::kNumTopk + firstK) * data_.tokenStride;
+                    st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
+                } else {
+                    st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
+                }
+            } else {
                 const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
                 const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
                                              (uint64_t(token) * Layout::kNumTopk + firstK) * data_.tokenStride;
                 st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
-            } else {
-                st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
             }
         } else {
             comm::Packet(ctx.view, destination, offset, out, uint32_t(data_.tokenStride), 7U);
