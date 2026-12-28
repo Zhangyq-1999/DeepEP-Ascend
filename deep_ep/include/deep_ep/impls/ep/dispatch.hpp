@@ -738,7 +738,8 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr uint32_t kRelayPeerStride = kEp32TwoByEight ? kNumRanksPerHost : kNumRanksPerGroup;
     static constexpr EpServerDedupDataLayout kRelayData = layout_t::kData;
     static constexpr uint64_t kSameCardPayloadOffset = kRelayData.relayOffset;
-    static constexpr uint64_t kSameCardPayloadBytes = uint64_t(kTokens) * kRelayData.tokenStride;
+    static constexpr uint64_t kSameCardPayloadBytes =
+        uint64_t(kTokens) * uint64_t(kTopk) * kRelayData.tokenStride;
     static constexpr uint64_t kSameCardDoneOffset = kSameCardPayloadOffset + kSameCardPayloadBytes;
     static constexpr uint64_t kSameCardDoneBytes = uint64_t(kVecCores / 2U) * 512U;
     EP_STATIC_ASSERT(!kSameCardRelay ||
@@ -1801,6 +1802,7 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
 {
     using layout_t = typename Layout::layout_t;
     constexpr uint32_t kMaxTokens = Layout::kNumMaxTokensPerRank;
+    constexpr uint32_t k_ = Layout::kNumTopk;
     constexpr uint32_t Group = Layout::kNumRanksPerGroup;
     constexpr uint32_t localExperts_ = uint32_t(layout_t::kNumLocalExperts);
     constexpr uint32_t lanes_ = uint32_t(Layout::kSenderLanes);
@@ -1843,7 +1845,7 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
             if (st.use_ep32_relay) {
                 const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
                 const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                             uint64_t(token) * data_.tokenStride;
+                                             (uint64_t(token) * k_ + firstK) * data_.tokenStride;
                 st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
             } else {
                 st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
@@ -2050,7 +2052,8 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     const uint32_t base = tokens / kSendCores, remainder = tokens % kSendCores;
     const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
     const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
-    if (!count) return;
+    const uint32_t routeCount = count * kTopk;
+    if (!routeCount) return;
 
     const uint64_t doneAddr = ctx.window_offset + Layout::kSameCardDoneOffset +
                               uint64_t(ctx.core.index) * 512U;
@@ -2066,12 +2069,14 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     constexpr uint32_t kBatch = uint32_t(Layout::kSenderLanes);
     const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
     const uint32_t strideBytes = uint32_t(data_.tokenStride);
-    for (uint32_t offset = 0U; offset < count; offset += kBatch) {
-        const uint32_t batch = count - offset < kBatch ? count - offset : kBatch;
+    for (uint32_t offset = 0U; offset < routeCount; offset += kBatch) {
+        const uint32_t batch = routeCount - offset < kBatch ? routeCount - offset : kBatch;
         for (uint32_t i = 0U; i < batch; ++i) {
-            const uint32_t token = start + offset + i;
+            const uint32_t route = offset + i;
+            const uint32_t token = start + route / kTopk;
+            const uint32_t topk = route % kTopk;
             const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                      uint64_t(token) * strideBytes;
+                                      (uint64_t(token) * kTopk + topk) * strideBytes;
             asc_copy_gm2ub_align(wire + i * strideBytes, ctx.view.local_ptr() + slotAddr, 1U, strideBytes, 0U, 0U,
                                  false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, strideBytes,
                                  math::align(strideBytes, 32U));
@@ -2079,13 +2084,15 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
         asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
         asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
         for (uint32_t i = 0U; i < batch; ++i) {
-            const uint32_t token = start + offset + i;
+            const uint32_t route = offset + i;
+            const uint32_t token = start + route / kTopk;
+            const uint32_t topk = route % kTopk;
             auto* laneBuf = wire + i * strideBytes;
             auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(laneBuf + data_.headerWireOffset);
             const uint32_t meta = hdr[7U];
             if ((meta & 0xffffU) != tag) continue;
             const uint32_t source = hdr[0U], destination = hdr[4U];
-            if (source != sourceRank || hdr[1U] != token) continue;
+            if (source != sourceRank || hdr[1U] != token || hdr[2U] != topk) continue;
             const uint32_t localExpert = (meta >> 16U) & 0x3fU;
             const uint32_t q = (meta >> 22U) & 0x3ffU;
             const uint64_t destOffset =
@@ -2122,7 +2129,8 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     // Keep the proven direct path for latency-sensitive small-B dispatch.
     // The EP32 2x8 same-card relay is enabled only once there is enough
     // traffic to amortize relay staging and its completion marker.
-    st.use_ep32_relay = Layout::kEp32TwoByEight && ctx.num_tokens > 32U;
+    st.use_ep32_relay = Layout::kEp32TwoByEight && ctx.view.ranks_per_host == kNumRanksPerHost &&
+                        ctx.num_tokens > 32U;
     // EP32 large-B traffic uses the same-card cross-host relay.  It does not
     // use the old full-mesh FIRST_HOP route.  With the 2x8 policy Group is 8,
     // so this remains false without adding a runtime branch.
