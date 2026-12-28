@@ -8,3 +8,9 @@ Please report whether `54a74e0` direct-triple EP32 rerun has started or produced
 The BS1 failure on `0bd3837` was a real metadata bug. Direct EP32 sender code built `sourceMasks_` but only copied it to GM when dedup was enabled. Commit `460c49a` publishes the direct source mask for `Layout::kEp32TwoByEight` as well. Protocol text now points to `67168f3`.
 
 Please rerun from `67168f3`. If BS1 admission passes, continue the same initialized graph session through BS32/128/256/448/512 and then report Combine check.0 separately if it stalls.
+
+## 2026-12-28 second source-mask fix
+
+The first mask fix exposed that `kEp32TwoByEight` was still gated by `kDedup`, so the non-dedup EP32 sender never entered the direct 2x8 contract. Commit `4dcf596` removes that gate and builds `source_mask` directly from the per-token raw routes in `sender_send_without_dedup`, preserving zero bits for masked slots. Protocol now points to `6eeea8d`.
+
+Please rerun only BS1 first from `6eeea8d`. If Dispatch check passes, continue the same initialized session through the six required BS points and then report whether Combine check.0 completes.
