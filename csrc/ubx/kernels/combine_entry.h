@@ -28,8 +28,7 @@ __aicore__ inline void CombinePut(
     }
     // EP32 launches use direct [source, token, topk] rows and do not
     // consume the legacy FirstHop/Terminal server-dedup metadata.
-    const bool dedup = args->rankSize != 32U &&
-                       deep_ep::EpServerDedupEnabled(td->numMaxTokensPerRank, args->rankSize, true);
+    const bool dedup = deep_ep::EpServerDedupEnabled(td->numMaxTokensPerRank, args->rankSize, true);
     UbxCombine::CombineMemoryServerDedupKernel<Group, UbBytes, WholeTable, RemoteFirst, Profile> kernel;
     kernel.Init(comm, expert, destination, counts, weights, types, relay, mask, output,
                 td->bs, Hidden, TopK, Experts, td->dtype, magic, dedup, rowLimit, &profiler);
