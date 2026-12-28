@@ -3,7 +3,7 @@
 ## 代码与结果分支
 
 - 代码分支 `agent1/ep32-latest-ep16-migrate`
-- 本轮代码提交 `4dcf596`
+- 本轮代码提交 `d50ed41`
 - 结果分支 `agent1/ep32-latest-ep16-migrate-results`
 - 回传报告 `tests/ubx/RESULT_EP32_EP16_COMPLETE_DIRECT_TRIPLE.md`
 - 结果目录 `tests/ubx/results/ep32-latest-ep16-migrate/`
@@ -21,7 +21,7 @@ EP32 的 Dispatch 和 Combine 统一使用
 - `num_tokens_per_rank`
 - 原始 TopK ID 和 FP32 权重
 
-world32 显式关闭旧的 FirstHop/Terminal server-dedup 元数据路径。Direct Triple 仍发布每 token 的 `source_mask`，供 handle 校验和后续 Combine 使用。非 dedup sender 直接从原始 route 构造该位图，masked slot 不置位。不得要求 `pair8_plan`，不得复制 Pair8 计划，不增加 D2H、Host 动态选路、额外公开接口或全核同步。
+world32 显式关闭旧的 FirstHop/Terminal server-dedup 元数据路径。Direct Triple 仍发布每 token 的 `source_mask`，供 handle 校验和后续 Combine 使用。非 dedup sender 直接从原始 route 构造该位图，masked slot 不置位。接收端同时将 direct packet 的 `Direct=1` 类型字回填到 `token_type`。不得要求 `pair8_plan`，不得复制 Pair8 计划，不增加 D2H、Host 动态选路、额外公开接口或全核同步。
 
 同卡行直接走机内 PUT，跨机行直接回源 rank 的现有 8-QP RoCE 路径。EP16 world16 继续使用其专用 EP16 kernel，EP32 不复制 EP16 固定 16-rank、固定 8 波和固定 32 规约核的布局。
 
