@@ -366,8 +366,13 @@ private:
     {
         if (tokens_ > kEpServerDedupCombineTableRows) return false;
 
-        Sync<HardEvent::V_MTE2>();
+        // The first direct-triple preload has no previous Vector reader.  The
+        // no-dedup path does not seed a V->MTE2 event before entering here, so
+        // waiting unconditionally would deadlock at BS1.  Later tile reuse
+        // still waits for the prior table read/consumer before overwriting it.
+        if (directTableLoaded_) Sync<HardEvent::V_MTE2>();
         DataCopyPad(tableUb_, table_, {1U, tokens_ * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
+        directTableLoaded_ = true;
 
         return true;
     }
@@ -751,6 +756,7 @@ private:
     uint64_t selected_ = 0, window_ = 0, stageBase_ = 0;
     uint64_t relayPayloadBase_ = 0, relayMarkerBase_ = 0, relayDoneBase_ = 0;
     uint32_t relayTag_ = 0, cores_ = 0;
+    bool directTableLoaded_ = false;
     uint32_t relayPeerStride_ = Group;
     GlobalTensor<uint16_t> expert_;
     GlobalTensor<int32_t> table_, types_;
