@@ -1954,8 +1954,8 @@ template <class Layout>
 __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub) {
     if constexpr (!Layout::kSameCardRelay) return;
     using layout_t = typename Layout::layout_t;
-    constexpr uint32_t Group = Layout::kNumRanksPerGroup;
     constexpr uint32_t kMaxTokens = Layout::kNumMaxTokensPerRank;
+    constexpr uint32_t kTopk = Layout::kNumTopk;
     constexpr uint32_t kSendCores = Layout::kNumVecCores / 2U;
     constexpr uint32_t localExperts_ = uint32_t(layout_t::kNumLocalExperts);
     constexpr EpServerDedupDataLayout data_ = layout_t::kData;
