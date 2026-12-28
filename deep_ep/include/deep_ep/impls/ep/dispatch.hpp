@@ -2453,10 +2453,16 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
                                  static_cast<uint32_t>(data_.scaleBytes),
                                  math::align(static_cast<uint32_t>(data_.scaleBytes), 32U));
     }
-    if (dedupMode_)
+    if (dedupMode_) {
         asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(tokenType_ + row),
                              reinterpret_cast<__ubuf__ uint8_t*>(type), 1U, 4U,
                              asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 4U, 32U);
+    } else {
+        // Keep the direct-triple handle complete for packets whose flags are
+        // retained. This branch does not enter the compact direct fast path,
+        // so it must publish the same Direct role explicitly.
+        tokenType_[row] = uint32_t(EpServerDedupTokenType::Direct);
+    }
     asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(destinationIndex_ + uint64_t(row) * 3U),
                          reinterpret_cast<__ubuf__ uint8_t*>(destination), 1U, 12U,
                          asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 12U, 32U);
