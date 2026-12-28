@@ -4,11 +4,13 @@
 
 - Public repo `https://github.com/Zhangyq-1999/DeepEP-Ascend`
 - Branch `agent1/ep32-rsi-round5-full-ep16-port`
-- Commit `5c1ef17`
+- Commit `e3107b9`
 
 Round5B removed the BS1 relay hang, but its check still expected the legacy
 FIRST_HOP source-mask contract. Round5C validates the corrected EP32 2x8
-contract.
+contract. The harness row check now has an explicit `world == 32 && rdma`
+direct-row branch. It no longer falls through to the legacy Group4/FIRST_HOP
+checker when `pair8_plan` is absent.
 
 For world32 RDMA, EP32 2x8 does not emit legacy FIRST_HOP metadata. Every valid
 TopK route remains a direct source-mask bit and keeps its original source weight.
