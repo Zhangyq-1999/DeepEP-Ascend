@@ -709,8 +709,11 @@ def validate_args(args, world):
     if args.num_bytes != 8 << 30:
         raise ValueError("LL ST requires --num-bytes 8589934592 (exactly 8 GiB)")
     if getattr(args, "smooth", "none") != "none":
-        if args.dtype != "bf16" or not args.dispatch_only:
-            raise ValueError("Smooth ST requires --dtype bf16 --dispatch-only")
+        # Smooth INT8 is a Dispatch representation.  The expert fixture
+        # dequantizes it before constructing BF16 expert output, so the full
+        # Dispatch -> Combine path is valid as well.
+        if args.dtype != "bf16":
+            raise ValueError("Smooth ST requires --dtype bf16")
     if world not in (16, 32, 64, 128, 256):
         raise ValueError("LL ST requires EP16/32/64/128/256; EP8 would exercise HT, not LL")
     m = args.num_tokens if args.num_max_tokens_per_rank is None else args.num_max_tokens_per_rank
@@ -737,8 +740,6 @@ def validate_args(args, world):
         raise ValueError("Stage diagnostics require correctness checks")
     if args.clock_align:
         if getattr(args, "clock_align_mode", "stream") == "graph":
-            if not args.dispatch_only:
-                raise ValueError("Graph clock alignment requires --dispatch-only")
             if args.do_cpu_sync != 0:
                 raise ValueError("Graph clock alignment requires --do-cpu-sync 0; host count reads cannot be captured")
             if not 1 <= args.clock_align_replays <= 16:
@@ -931,13 +932,20 @@ def fp8_scales(sources, tokens, hidden, scale_dtype):
     return bits.to(torch.int32).contiguous().view(torch.float32)
 
 
-def expected_combine(routes, rank, hidden, dtype, fp32_scales=False):
+def expected_combine(routes, rank, hidden, dtype, fp32_scales=False, smooth=None):
     import torch
 
     b, k = len(routes[rank]), len(routes[rank][0])
     x = payload([rank] * b, list(range(b)), hidden, dtype).float()
     if fp32_scales:
         x *= fp8_scales([rank] * b, list(range(b)), hidden, "float32").repeat_interleave(128, dim=1)[:, :hidden]
+    if smooth is not None:
+        # The real expert fixture consumes the dequantized Smooth INT8
+        # Dispatch payload.  Build the same BF16 input on CPU before applying
+        # the deterministic expert transform below.
+        coefficients = smooth_table(1, hidden, smooth)
+        quantized, scales = smooth_reference(x, coefficients)
+        x = quantized.float() * scales
     expected = torch.zeros_like(x)
     for token in range(b):
         for slot in range(k):
@@ -1878,23 +1886,33 @@ def replay_with_profile(graph, stream, directory, iterations, operation, prepare
 
 
 def graph_replay_perf(root, iterations, operation):
-    """Extract Dispatch durations and prove the wait -> Dispatch order.
+    """Extract operation durations and prove the wait -> operation order.
 
     Both AOT and JIT task names map to the same logical Dispatch, so the same
-    extraction works for either build; nothing outside the two admitted names
-    is merged into the samples.
+    extraction works for Dispatch.  Combine has one AOT name and one RDMA JIT
+    name.  Nothing outside the admitted names is merged into the samples.
     """
-    rows = profiler_kernel_records(root, (WAIT_PROFILER_ENTRY, *DISPATCH_PROFILER_ENTRIES))
+    if operation == "dispatch":
+        operation_entries = DISPATCH_PROFILER_ENTRIES
+        logical = DISPATCH_LOGICAL_NAME
+    elif operation == "combine":
+        operation_entries = ("combine_server_dedup_kernel", "combine_put_jit")
+        logical = "combine"
+    else:
+        raise ValueError(f"Unsupported graph operation {operation}")
+    aliases = dict(PROFILER_LOGICAL_NAMES)
+    aliases.update({name: logical for name in operation_entries})
+    rows = profiler_kernel_records(root, (WAIT_PROFILER_ENTRY, *operation_entries), logical=aliases)
     waits = [row for row in rows if row["logical"] == WAIT_PROFILER_ENTRY]
-    dispatches = [row for row in rows if row["logical"] == DISPATCH_LOGICAL_NAME]
-    if len(waits) != iterations or len(dispatches) != iterations:
+    operations = [row for row in rows if row["logical"] == logical]
+    if len(waits) != iterations or len(operations) != iterations:
         raise ValueError(
-            f"Graph replay profiler saw {len(waits)} waits and {len(dispatches)} Dispatch tasks; "
+            f"Graph replay profiler saw {len(waits)} waits and {len(operations)} {operation} tasks; "
             f"expected {iterations} each in {root}"
         )
-    if [row["logical"] for row in rows] != [WAIT_PROFILER_ENTRY, DISPATCH_LOGICAL_NAME] * iterations:
-        raise ValueError(f"Graph replay did not alternate wait -> Dispatch in {root}")
-    return [row["duration"] for row in dispatches]
+    if [row["logical"] for row in rows] != [WAIT_PROFILER_ENTRY, logical] * iterations:
+        raise ValueError(f"Graph replay did not alternate wait -> {operation} in {root}")
+    return [row["duration"] for row in operations]
 
 
 def expected_send_counts(entries, world):
@@ -1934,21 +1952,22 @@ def verify_graph_outputs(captured, expected_counts, check, rank, replay_id):
     caller's existing verify_dispatch rules.
     """
     for index, output in enumerate(captured):
-        handle = output[3] if len(output) > 3 else None
-        counts = getattr(handle, "send_counts", None)
-        if counts is None:
-            raise AssertionError(f"Rank {rank} replay {replay_id} node {index} lost its count output")
-        actual = [int(value) for value in counts.cpu().tolist()]
-        if len(actual) != len(expected_counts):
-            raise AssertionError(
-                f"Rank {rank} replay {replay_id} node {index} count width {len(actual)} != {len(expected_counts)}"
-            )
-        if actual != expected_counts:
-            mismatch = next(item for item, (a, b) in enumerate(zip(actual, expected_counts)) if a != b)
-            raise AssertionError(
-                f"Rank {rank} replay {replay_id} node {index} count output differs at {mismatch}: "
-                f"got {actual[mismatch]}, expected {expected_counts[mismatch]}"
-            )
+        if expected_counts is not None:
+            handle = output[3] if len(output) > 3 else None
+            counts = getattr(handle, "send_counts", None)
+            if counts is None:
+                raise AssertionError(f"Rank {rank} replay {replay_id} node {index} lost its count output")
+            actual = [int(value) for value in counts.cpu().tolist()]
+            if len(actual) != len(expected_counts):
+                raise AssertionError(
+                    f"Rank {rank} replay {replay_id} node {index} count width {len(actual)} != {len(expected_counts)}"
+                )
+            if actual != expected_counts:
+                mismatch = next(item for item, (a, b) in enumerate(zip(actual, expected_counts)) if a != b)
+                raise AssertionError(
+                    f"Rank {rank} replay {replay_id} node {index} count output differs at {mismatch}: "
+                    f"got {actual[mismatch]}, expected {expected_counts[mismatch]}"
+                )
         if check is None:
             continue
         try:
@@ -2005,8 +2024,6 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     import torch
     import torch_npu  # noqa: F401
 
-    if operation != "dispatch":
-        raise ValueError("Graph clock alignment covers dispatch only")
     if bool(args.do_cpu_sync):
         raise ValueError("Graph clock alignment cannot capture host count reads")
     if not hasattr(torch.npu, "NPUGraph"):
@@ -2019,8 +2036,6 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     iterations = int(args.num_iters)
     if cores <= 0 or iterations < 1:
         raise ValueError("Graph clock alignment requires active AIV cores and positive iterations")
-    if expected_counts is None and check is not None:
-        raise ValueError("Graph clock alignment needs the expected count output with a payload check")
     device = f"npu:{runtime.device}"
     stream = runtime.stream
     replays = int(args.clock_align_replays)
@@ -2134,7 +2149,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
             with torch.npu.stream(stream):
                 records.fill_(-1)  # a missing write must never look like valid evidence
                 deadlines.copy_(torch.tensor(table, dtype=torch.int64, device=device))
-                if captured:
+                if captured and expected_counts is not None:
                     fill_count_sentinels(captured)
             # Same-stream ordering makes the refreshed table, sentinels and
             # counts visible to the replay without an extra storage flush.
@@ -2191,7 +2206,10 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
         )
         if samples is not None:
             gathered = host_gather(args, samples, f"{operation}.graph.perf.{replay_id}")
-            perf = summarize_kernel(gathered, DISPATCH_LOGICAL_NAME, args.perf_tail)
+            kernel = DISPATCH_LOGICAL_NAME
+            if operation == "combine":
+                kernel = "combine_put_jit" if args.runtime_identity.get("transport") == "rdma" else "combine_server_dedup_kernel"
+            perf = summarize_kernel(gathered, kernel, args.perf_tail)
             perf.update(profiled_replay=replay_id, waits_verified=iterations, record_stride_bytes=stride_words * 8)
 
     stripped = [
@@ -2675,6 +2693,7 @@ def run_case(buffer, args, rank, world, m, mode):
             args.hidden,
             expert_dtype,
             fp32_scales=args.dtype == "fp8" and args.fp8_scale_dtype == "float32",
+            smooth=getattr(args, "smooth", "none") if getattr(args, "smooth", "none") != "none" else None,
         )
         if not args.skip_check
         else None
@@ -2717,17 +2736,34 @@ def run_case(buffer, args, rank, world, m, mode):
     if not args.skip_perf_test or diagnostic_requested(args):
         if rank == 0:
             print(f"[LL ST] timing dispatch/combine: warmup={args.warmup}, iterations={args.num_iters}", flush=True)
-        perf = sample_operation(
-            buffer,
-            dispatch,
-            lambda output: verify_dispatch(output[0], output[3], entries, args, world, m),
-            args,
-            "dispatch",
-            rank,
-            m,
-            mode,
-            progress,
-        )
+        if args.clock_align and getattr(args, "clock_align_mode", "stream") == "graph":
+            progress("dispatch.graph")
+            clock_summary = graph_clock_alignment(
+                buffer,
+                dispatch,
+                args,
+                "dispatch",
+                rank,
+                world,
+                mode,
+                check=None
+                if args.skip_check
+                else (lambda output: verify_dispatch(output[0], output[3], entries, args, world, m)),
+                expected_counts=None if args.skip_check else expected_send_counts(entries, world),
+            )
+            perf = clock_summary.get("performance")
+        else:
+            perf = sample_operation(
+                buffer,
+                dispatch,
+                lambda output: verify_dispatch(output[0], output[3], entries, args, world, m),
+                args,
+                "dispatch",
+                rank,
+                m,
+                mode,
+                progress,
+            )
         if perf is not None:
             result["dispatch"] = perf
         # Prepare fresh matching metadata and expert output outside the combine capture.
@@ -2737,17 +2773,32 @@ def run_case(buffer, args, rank, world, m, mode):
         trace_call(args, "dispatch.event.wait", event.current_stream_wait)
         trace_call(args, "device.synchronize", torch.npu.synchronize)
         expert_output = prepare_experts(recv, counts, rank, args.num_experts, world, expert_dtype)
-        perf = sample_operation(
-            buffer,
-            lambda: combine(expert_output, handle, topk_weights=None),
-            check_timed_combine,
-            args,
-            "combine",
-            rank,
-            m,
-            mode,
-            progress,
-        )
+        if args.clock_align and getattr(args, "clock_align_mode", "stream") == "graph":
+            progress("combine.graph")
+            clock_summary = graph_clock_alignment(
+                buffer,
+                lambda: combine(expert_output, handle, topk_weights=None),
+                args,
+                "combine",
+                rank,
+                world,
+                mode,
+                check=None if args.skip_check else check_timed_combine,
+                expected_counts=None,
+            )
+            perf = clock_summary.get("performance")
+        else:
+            perf = sample_operation(
+                buffer,
+                lambda: combine(expert_output, handle, topk_weights=None),
+                check_timed_combine,
+                args,
+                "combine",
+                rank,
+                m,
+                mode,
+                progress,
+            )
         if perf is not None:
             result["combine"] = perf
     if rank == 0:
