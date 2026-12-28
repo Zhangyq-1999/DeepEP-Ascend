@@ -1,0 +1,7 @@
+R12 (protocol 816465b, runtime fix 29b9769) new empty JIT cache /data00/zyq/r12-jit-cache-1798497346
+Both ubx1 and ubx2 identical:
+dispatch.e5f6d2b7f2fb32d9fdbd86b1ef9ca345/kernel.o sha256 cf848241c38a04f447d1660874b1b6f179cf2a9a37bc7903067b5f6399728dd7
+combine_put.8d25b472a74aafa7403cdca6965bdc0d/kernel.o sha256 df251b42354146ec13fc8dc98182fe84a88e1edb9a91e94f55b7f16cd25ddd6d
+combine_put.8d25b472a74aafa7403cdca6965bdc0d/kernel.asc sha256 a68b30faee6d7f0c0f5db55ce0ffa3611f4694fd014e19b60b8c930220c7d394
+Note: combine_put kernel.o df251b42354146ec13fc8dc98182fe84a88e1edb9a91e94f55b7f16cd25ddd6d equals R10 hash and differs from R11 hash 6cec81210f67c71ad189ef1ba3564b78ce6358ec10f6975890725bdc91126478.
+Cache directory was newly created and empty before run; no old R11 cache was used.
