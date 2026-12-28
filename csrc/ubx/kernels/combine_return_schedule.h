@@ -93,6 +93,14 @@ COMBINE_RETURN_INLINE uint32_t CombineRelayPeerStride(uint32_t rankSize, uint32_
                ? UbxDispatch::kLlPhysicalRanksPerHost
                : group;
 }
+
+// Cross-host same-card relay has eight independent physical lanes on EP32.
+// Keep the remaining sender cores available for FM/Clos and final reduction.
+// EP16 and non-relay worlds retain the generic sender count.
+COMBINE_RETURN_INLINE uint32_t CombineRemoteRelayWorkers(uint32_t rankSize, uint32_t group, uint32_t sendCores)
+{
+    return rankSize == 32U && group == 8U && sendCores >= 8U ? 8U : sendCores;
+}
 COMBINE_RETURN_INLINE uint32_t CombineSameCardTag(uint32_t magic)
 {
     const uint32_t sub = magic & 0x00FFFFFFU;
