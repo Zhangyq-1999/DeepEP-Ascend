@@ -2018,7 +2018,6 @@ __aicore__ inline void sender_send_without_dedup(DispatchContext& ctx, __ubuf__ 
 template <class Layout>
 __aicore__ inline void same_card_send_done(DispatchContext& ctx, __ubuf__ Layout* ub) {
     if constexpr (!Layout::kSameCardRelay) return;
-    constexpr uint32_t Group = Layout::kNumRanksPerGroup;
     const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
     auto* marker = ub->buffers.sender.wire;
     auto* words = reinterpret_cast<__ubuf__ uint32_t*>(marker);
