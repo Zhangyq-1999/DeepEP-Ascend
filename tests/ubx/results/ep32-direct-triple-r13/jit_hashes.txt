@@ -1,0 +1,6 @@
+R13 fresh empty JIT cache /data00/zyq/r13-jit-cache-1798499624 (both ubx1 and ubx2 identical)
+dispatch.e5f6d2b7f2fb32d9fdbd86b1ef9ca345/kernel.o sha256 cf848241c38a04f447d1660874b1b6f179cf2a9a37bc7903067b5f6399728dd7
+dispatch.e5f6d2b7f2fb32d9fdbd86b1ef9ca345/kernel.asc sha256 7321c30b6d4caee92c63e5d824b9ecee08dc5fcf54f81867fce2241f5c0cba86
+combine_put.8d25b472a74aafa7403cdca6965bdc0d/kernel.o sha256 df251b42354146ec13fc8dc98182fe84a88e1edb9a91e94f55b7f16cd25ddd6d
+combine_put.8d25b472a74aafa7403cdca6965bdc0d/kernel.asc sha256 a68b30faee6d7f0c0f5db55ce0ffa3611f4694fd014e19b60b8c930220c7d394
+Note: fresh empty cache path per R13 protocol; hashes equal R12 combine_put because only Python tiling argument changed, no kernel source change; old R12 cache was not reused.

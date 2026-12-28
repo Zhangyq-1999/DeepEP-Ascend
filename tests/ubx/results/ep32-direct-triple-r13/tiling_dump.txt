@@ -1,0 +1,6 @@
+R13 RDMA tiling actual dump (from installed 427e144 wheel on ubx1, torch.npu.set_device(0), deep_ep._native.require_native("probe").low_latency_combine_tiling(32,1,4096,8,640,"bfloat16",512,rdma=True))
+rdma=True  hex=01000000001000008002080b00020008
+fields: bs=1, h=4096, topK=8, experts=640, numMaxTokensPerRank=512, dtype=11 (BFP16), quantMode=0, tilingKey=8 (Group8)
+rdma=False hex=01000000001000008002080b00020000
+fields: bs=1, h=4096, topK=8, experts=640, numMaxTokensPerRank=512, dtype=11, quantMode=0, tilingKey=0
+Conclusion: R13 RDMA path passes tilingKey=8, matching LlGroupForWorld(32)=8 and Group8 kernel; legacy key=0 no longer passed. Device entry tilingKey ABI check therefore matches, yet combine.check.0 still hangs / vector core timeout 507034.

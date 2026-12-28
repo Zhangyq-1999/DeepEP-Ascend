@@ -1,0 +1,6 @@
+   2 /Users/bytedance/Documents/Trae-CN/default/.r13-node0-bs1.log:pc start: 0x120041034000, current: 0x12004103c648
+  26 /Users/bytedance/Documents/Trae-CN/default/.r13-node0-bs1.log:pc start: 0x120041034000, current: 0x12004103c65c
+   2 /Users/bytedance/Documents/Trae-CN/default/.r13-node0-bs1.log:pc start: 0x120041034000, current: 0x12004103c66c
+   2 /Users/bytedance/Documents/Trae-CN/default/.r13-node1-bs1.log:pc start: 0x120041034000, current: 0x12004103c604
+   2 /Users/bytedance/Documents/Trae-CN/default/.r13-node1-bs1.log:pc start: 0x120041034000, current: 0x12004103c638
+  28 /Users/bytedance/Documents/Trae-CN/default/.r13-node1-bs1.log:pc start: 0x120041034000, current: 0x12004103c65c
