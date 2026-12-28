@@ -14,3 +14,7 @@ The direct-return test hung at BS1 because Dispatch still staged EP32 cross-host
 ## 2026-12-28 compile fix ffd580f
 
 The 73b459e rerun reached the intended dispatch path but failed during device JIT because `same_card_relay` tried to read `use_ep32_relay` from the UB layout, where it is not a field. Commit `ffd580f` passes the existing `SenderPhaseState` explicitly to the helper and keeps the relay disabled for EP32. Please rebuild and rerun the same protocol from the updated `agent1/ep32-latest-ep16-migrate` branch. Report the first compile/device error if it still fails.
+
+## 2026-12-28 direct triple migration 0bd3837
+
+The EP32 world32 path now disables the legacy server-dedup FirstHop/Terminal metadata in both Dispatch admission and Combine runtime. It consumes the direct `[source_rank, source_token, topk_slot]` rows already produced by the current EP32 direct contract. EP16 world16 remains on the latest dedicated EP16 path. Code branch `agent1/ep32-latest-ep16-migrate`, commit `0bd3837`, protocol `tests/ubx/PROTOCOL_EP32_LATEST_EP16_DIRECT_RETURN.md`, result branch `agent1/ep32-latest-ep16-migrate-results`. Rebuild both nodes and run the six BS points in one graph session. If BS1 reaches combine, report the first device error or proceed with clean and stage profiling.
