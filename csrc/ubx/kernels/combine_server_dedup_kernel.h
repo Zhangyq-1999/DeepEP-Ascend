@@ -99,7 +99,11 @@ public:
         window_ = UbxDispatch::DispatchServerDedupWindowOffset(magic);
         stageBase_ = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + uint64_t(bs) * topK * resultStride_;
         relayTag_ = CombineSameCardTag(uint32_t(magic));
-        sameCard_ = enableDedup_ && CombineSameCardRelay(uint32_t(args_->rankSize), Group);
+        // EP32 returns every cross-host row directly to its source.  The
+        // EP16 same-card relay is a separate transport optimization and must
+        // not add a second local staging hop to the EP32 Combine path.
+        sameCard_ = enableDedup_ && args_->rankSize == 16U &&
+                    CombineSameCardRelay(uint32_t(args_->rankSize), Group);
         relayPeerStride_ = CombineRelayPeerStride(uint32_t(args_->rankSize), Group);
         if (sameCard_) {
             relayPayloadBase_ = stageBase_ + uint64_t(args_->rankSize) * bs_ * topK_ * resultStride_;
