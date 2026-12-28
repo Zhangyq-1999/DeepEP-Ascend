@@ -32,3 +32,9 @@ Please rerun BS1 from `7d2d442`. If the device check passes, continue the six BS
 The 7d2d442 rerun still failed with the same MTE non-atomic alignment error. The token row destination itself is 4B-strided, so even an aligned UB scratch cannot make the one-word MTE store legal for every row. Commit `e780423` replaces only this metadata write with a scalar GM store after the payload/destination copies. Protocol now points to `86ca723`.
 
 Please rerun BS1 from `86ca723`. This change does not alter packet transport or Combine data, it only publishes the direct type word without an MTE copy.
+
+## 2026-12-29 direct token-type constant
+
+The 86ca723 rerun reached the metadata check but `token_type` remained zero despite the scalar header read. Since direct rows have a fixed protocol value, commit `debe145` writes `EpServerDedupTokenType::Direct` (1) directly to the GM row and removes the header read dependency. Protocol now points to `f0330ec`.
+
+Please rerun BS1 from `f0330ec` and continue the six-BS graph session if the direct metadata check passes.
