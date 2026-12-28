@@ -33,7 +33,8 @@ public:
                                 uint32_t bs, uint32_t h, uint32_t k, uint8_t dtype, uint64_t window,
                                 const EpCombineM45WorkspaceLayout& layout, ReturnBatch* batch,
                                 Prof* prof = nullptr, bool sameCard = false, uint64_t relayPayload = 0U,
-                                uint64_t relayMarker = 0U, uint32_t relayTag = 0U)
+                                uint64_t relayMarker = 0U, uint32_t relayTag = 0U, uint32_t localCore = 0U,
+                                uint32_t activeRecvCores = 0U)
     {
         args_ = args;
         rdmaBatch_ = batch;
@@ -45,7 +46,7 @@ public:
         relayMarker_ = relayMarker;
         relayTag_ = relayTag;
 
-        recvCores_ = EpCombineRecvCoreCount(GetBlockNum());
+        recvCores_ = activeRecvCores ? activeRecvCores : EpCombineRecvCoreCount(GetBlockNum());
         pipe_ = pipe;
         scratch_ = scratch[layout.phaseOffset];
         tokens_ = tokens;
@@ -106,7 +107,7 @@ public:
 
         planned_ = plan_.Prepare(planScratch_, planScratchBytes_, rows_, types_, table2_, tokens_,
                                  uint32_t(args_->rankSize), uint32_t(args_->rank),
-                                 CombineReceiveCoreIndex(GetBlockIdx(), GetBlockNum(), recvCores_), recvCores_);
+                                 localCore_, recvCores_);
         prof_->Mark(UbxCombineProfile::partial_plan_done);
 
         // Hand Vector scratch back to MTE2 before any input lane can overwrite
@@ -272,7 +273,7 @@ private:
     __aicore__ inline uint32_t SelectServer(uint32_t server, uint32_t& owner, bool validateRanks, uint32_t append = 0U)
     {
         uint32_t count = append;
-        const uint32_t localCore = CombineReceiveCoreIndex(GetBlockIdx(), GetBlockNum(), recvCores_);
+        const uint32_t localCore = localCore_;
         const uint32_t vectorBytes = EpCombineAlign(scanRows_ * 4U, 256U);
         const uint32_t maskBytes = EpCombineAlign((scanRows_ + 7U) / 8U, 32U);
         auto table = scan_.ReinterpretCast<int32_t>();

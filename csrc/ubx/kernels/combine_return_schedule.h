@@ -101,6 +101,23 @@ COMBINE_RETURN_INLINE uint32_t CombineRemoteRelayWorkers(uint32_t rankSize, uint
 {
     return rankSize == 32U && group == 8U && sendCores >= 8U ? 8U : sendCores;
 }
+
+// EP32 has enough receive cores to keep member reduction and source-token
+// aggregation live at the same time.  EP16 and all non-Group8 layouts retain
+// the original shared receiver pool and therefore the original ordering.
+COMBINE_RETURN_INLINE uint32_t CombinePartialReceiverCount(uint32_t rankSize, uint32_t group,
+                                                            uint32_t recvCores)
+{
+    return rankSize == 32U && group == 8U && recvCores >= 2U ? recvCores / 2U : recvCores;
+}
+
+COMBINE_RETURN_INLINE uint32_t CombineFinalReceiverCount(uint32_t rankSize, uint32_t group,
+                                                          uint32_t recvCores)
+{
+    return CombinePartialReceiverCount(rankSize, group, recvCores) == recvCores
+               ? recvCores
+               : recvCores - CombinePartialReceiverCount(rankSize, group, recvCores);
+}
 COMBINE_RETURN_INLINE uint32_t CombineSameCardTag(uint32_t magic)
 {
     const uint32_t sub = magic & 0x00FFFFFFU;
