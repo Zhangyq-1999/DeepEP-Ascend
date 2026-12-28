@@ -18,3 +18,7 @@ The 73b459e rerun reached the intended dispatch path but failed during device JI
 ## 2026-12-28 direct triple migration 0bd3837
 
 The EP32 world32 path now disables the legacy server-dedup FirstHop/Terminal metadata in both Dispatch admission and Combine runtime. It consumes the direct `[source_rank, source_token, topk_slot]` rows already produced by the current EP32 direct contract. EP16 world16 remains on the latest dedicated EP16 path. Code branch `agent1/ep32-latest-ep16-migrate`, commit `0bd3837`, protocol `tests/ubx/PROTOCOL_EP32_LATEST_EP16_DIRECT_RETURN.md`, result branch `agent1/ep32-latest-ep16-migrate-results`. Rebuild both nodes and run the six BS points in one graph session. If BS1 reaches combine, report the first device error or proceed with clean and stage profiling.
+
+## 2026-12-28 direct triple rerun reminder
+
+The latest `ffd580f` result passed Dispatch but still stalled at BS1 Combine because it predates the direct-triple runtime change. Please rerun from `0bd3837` on `agent1/ep32-latest-ep16-migrate`. For world32, `low_latency.cpp` now passes `dedup=false` to Dispatch admission and `combine_entry.h` does the same for Combine, so `combine_server_dedup_kernel` should use direct `[source, token, topk]` rows and skip PushMembers/partial relay. Return the first phase if it stalls, then continue the six-BS profile if BS1 passes.
