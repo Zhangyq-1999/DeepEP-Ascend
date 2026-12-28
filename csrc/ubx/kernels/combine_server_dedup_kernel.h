@@ -76,8 +76,15 @@ public:
             return;
         }
         totalRows_ = uint32_t(tokens);
-        const auto plan = WholeTable ? FitPutRows(totalRows_, bs_, h_, topK_, recvCores_, UbBytes)
-                                     : PlanPutRows(totalRows_, bs_, h_, topK_, recvCores_, UbBytes);
+        // The split EP32 Group8 layout has two independent ten-core receive
+        // pools.  Size the shared M4/M5 arena for the active pool instead of
+        // the combined twenty-core role count, otherwise the final half would
+        // request twice its reserved BS/20 metadata at runtime.
+        const uint32_t layoutRecvCores = enableDedup_
+                                             ? CombinePartialReceiverCount(uint32_t(args_->rankSize), Group, recvCores_)
+                                             : recvCores_;
+        const auto plan = WholeTable ? FitPutRows(totalRows_, bs_, h_, topK_, layoutRecvCores, UbBytes)
+                                     : PlanPutRows(totalRows_, bs_, h_, topK_, layoutRecvCores, UbBytes);
         tokens_ = plan.rows;
         lanes_ = plan.lanes;
         workspace_ = plan.receive;
@@ -185,8 +192,6 @@ public:
             } else {
                 // The second half consumes DIRECT and subtotal rows while the
                 // first half is still producing them.
-                if (sameCard_) RelaySameCardReturns(CombineRemoteRelayWorkers(uint32_t(args_->rankSize), Group,
-                                                                                sendCores_));
                 uint32_t retired = AggregateSourceTokens(recvIndex - partialCores, finalCores, 0U);
                 DrainSharedOutputs(retired);
             }
