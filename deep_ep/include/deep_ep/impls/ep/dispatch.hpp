@@ -733,7 +733,9 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
                                               int(kRanksPerGroup) * 2 == int(kNumRanksPerHost)));
     // For EP32 the intra-host group is eight cards, while the relay peer is
     // the same card on the other host, sixteen ranks away.
-    static constexpr bool kEp32TwoByEight = kRdma && kDedup && int(kRanks) == 32 &&
+    // The EP32 direct-triple contract still uses the 2x8 route layout even
+    // when the legacy server-dedup metadata path is disabled in Combine.
+    static constexpr bool kEp32TwoByEight = kRdma && int(kRanks) == 32 &&
                                             int(kRanksPerGroup) == 8;
     static constexpr uint32_t kRelayPeerStride = kEp32TwoByEight ? kNumRanksPerHost : kNumRanksPerGroup;
     static constexpr EpServerDedupDataLayout kRelayData = layout_t::kData;
@@ -1990,6 +1992,21 @@ __aicore__ inline void sender_send_without_dedup(DispatchContext& ctx, __ubuf__ 
     constexpr uint32_t Group = Layout::kNumRanksPerGroup;
     constexpr uint32_t localExperts_ = uint32_t(layout_t::kNumLocalExperts);
     const uint32_t num_tokens_ = ctx.num_tokens;
+
+    if constexpr (Layout::kEp32TwoByEight) {
+        // Direct Combine consumes this mask even though it does not consume
+        // the legacy token-type or FirstHop tables.  Build it beside the
+        // existing flat route scan so masked TopK slots remain explicit.
+        auto* sourceMasks = ub->workspace.phases.sender.source_masks;
+        for (uint32_t token = 0; token < st.work_count; ++token) {
+            uint32_t mask = 0U;
+            for (uint32_t slot = 0; slot < k_; ++slot) {
+                const uint32_t expert = uint32_t(ub->workspace.routes[(st.start + token) * k_ + slot]);
+                if (expert != UINT32_MAX) mask |= 1U << slot;
+            }
+            sourceMasks[token] = mask;
+        }
+    }
 
     const uint32_t total = num_tokens_ * k_, core = ctx.core.index, base = total / sendCores_;
     const uint32_t remainder = total % sendCores_, begin = core * base + (core < remainder ? core : remainder);
