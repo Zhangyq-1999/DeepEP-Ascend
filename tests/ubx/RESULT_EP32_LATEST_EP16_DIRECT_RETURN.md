@@ -129,3 +129,9 @@ Logs: `tests/ubx/results/ep32-latest-ep16-migrate/node0-ffd580f.log.gz`,
 - Source `agent1/ep32-latest-ep16-migrate` `0f95e61095fb801a37a05c37a734e0cc04c0b760` (runtime `d50ed41`; over `6eeea8d`, harness `535f6ba`); rebuilt both nodes rc=0.
 - Launched 23:32:31 CST ubx1+ubx2 16/16, master 28850, shmem 28851, output `/data00/zyq/ep32-latest-ep16j-results-20261228/latest_ep16j_bs1_512`; logs `node{0,1}-0f95e61.log.gz`.
 - BS1: 15:34:58 UTC prepare, 15:34:59 dispatch.check, 15:35:09 UTC all 32 ranks failed dispatch.check with NPU device type 3 code 507035: vector core exception, aivec error code 80, `The MTE non-atomic instruction address is not aligned`, subErrType 0x4; current PC 0x1200410128cc (node0) / 0x120041012738 (node1). Likely newly added `asc_copy_ub2gm_align(tokenType_+row, wire+headerOffset+12U, 1U, 4U)` uses unaligned UB source. No Combine/timing; own processes stopped.
+
+## 2026-12-29 7d2d442 BS1 dispatch.check still vector core MTE unaligned device error 507035 (ubx1 ranks 0-15)
+
+- Source `agent1/ep32-latest-ep16-migrate` `7d2d4420ec45295b54bb18d5a27cdf49f4f648b8` (`fe87a80` aligned token_type staging; over `0f95e61`, harness `535f6ba`), rebuilt both nodes rc=0.
+- Launched 00:32:59 CST after waiting for other tasks to finish naturally, master 28860/shmem 28861, output `/data00/zyq/ep32-latest-ep16k-results-20261228/latest_ep16k_bs1_512`; logs `node{0,1}-7d2d442.log.gz`.
+- BS1: 16:35:22 UTC prepare; 16:35:32 UTC ubx1 ranks 0-15 all failed dispatch.check with NPU device type 3 code 507035, aivec code 80 `The MTE non-atomic instruction address is not aligned` subErrType 0x4, pc start 0x120041007000 current 0x1200410128cc, mte error info 0x24a30 — identical PC to 0f95e61. Node1 ranks 16-31 only logged RoCE init `hiroce5_modify_qp_extend ... attr_mask (3)` and no LL ST events. No Combine/timing; own processes stopped.
