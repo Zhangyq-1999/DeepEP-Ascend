@@ -164,14 +164,32 @@ public:
                 prof_->Mark(UbxCombineProfile::direct_end);
             }
         } else if (enableDedup_) {
-            if (WholeTable || tile == totalRows_) ReturnPartialTokens(0U);
-            else ForEachTile<RowPhase::Partial>(tile);
-            if (sameCard_) {
-                MarkSendDone();
-                RelaySameCardReturns();
+            const uint32_t recvIndex = core_ - sendCores_;
+            const uint32_t partialCores = CombinePartialReceiverCount(uint32_t(args_->rankSize), Group, recvCores_);
+            const uint32_t finalCores = CombineFinalReceiverCount(uint32_t(args_->rankSize), Group, recvCores_);
+            if (partialCores == recvCores_) {
+                if (WholeTable || tile == totalRows_) ReturnPartialTokens(0U, recvIndex, recvCores_);
+                else ForEachTile<RowPhase::Partial>(tile, recvIndex, recvCores_);
+                if (sameCard_) {
+                    MarkSendDone();
+                    RelaySameCardReturns();
+                }
+                uint32_t retired = AggregateSourceTokens(recvIndex, recvCores_, partialTasks_);
+                DrainSharedOutputs(retired);
+            } else if (recvIndex < partialCores) {
+                // The first half owns member reduction and subtotal return.
+                // It never enters final aggregation, so the two compute phases
+                // can overlap on EP32 without sharing the same scan queue.
+                if (WholeTable || tile == totalRows_) ReturnPartialTokens(0U, recvIndex, partialCores);
+                else ForEachTile<RowPhase::Partial>(tile, recvIndex, partialCores);
+            } else {
+                // The second half consumes DIRECT and subtotal rows while the
+                // first half is still producing them.
+                if (sameCard_) RelaySameCardReturns(CombineRemoteRelayWorkers(uint32_t(args_->rankSize), Group,
+                                                                                sendCores_));
+                uint32_t retired = AggregateSourceTokens(recvIndex - partialCores, finalCores, 0U);
+                DrainSharedOutputs(retired);
             }
-            uint32_t retired = AggregateSourceTokens();
-            DrainSharedOutputs(retired);
             prof_->Mark(UbxCombineProfile::drain_end);
         } else {
             AggregateSourceTokensM6();
@@ -186,13 +204,13 @@ private:
     enum class RowPhase { Member, Direct, Partial };
 
     template <RowPhase Phase>
-    __aicore__ inline void ForEachTile(uint32_t tile)
+    __aicore__ inline void ForEachTile(uint32_t tile, uint32_t participant = 0U, uint32_t participants = 0U)
     {
         for (uint32_t first = 0U; first < totalRows_;) {
             tokens_ = totalRows_ - first < tile ? totalRows_ - first : tile;
             const uint64_t row = first;
             if constexpr (Phase == RowPhase::Partial) {
-                ReturnPartialTokens(first);
+                ReturnPartialTokens(first, participant, participants ? participants : recvCores_);
                 if (first + tokens_ < totalRows_) DrainSharedOutputs();
             } else {
                 expert_.SetGlobalBuffer(reinterpret_cast<__gm__ uint16_t*>(expertAddr_) + row * h_);
@@ -221,14 +239,15 @@ private:
         aggregate.DrainM6();
         prof_->Mark(UbxCombineProfile::source_end);
     }
-    __aicore__ inline uint32_t AggregateSourceTokens()
+    __aicore__ inline uint32_t AggregateSourceTokens(uint32_t participant, uint32_t participants,
+                                                     uint32_t partialTasks)
     {
         ServerDedupSourceAggregate<Profile> aggregate;
         prof_->Mark(UbxCombineProfile::source_begin);
         aggregate.Init(arena_.Get<uint8_t>()[workspace_.residentBytes],
                        args_->peerMems[args_->rank] + window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET,
-                       masksAddr_, weightsAddr_, outputAddr_, bs_, h_, topK_, dtype_, core_ - sendCores_, recvCores_,
-                       workspace_, partialTasks_, enableDedup_, prof_);
+                       masksAddr_, weightsAddr_, outputAddr_, bs_, h_, topK_, dtype_, participant, participants,
+                       workspace_, partialTasks, enableDedup_, prof_);
 
         const uint32_t retired = aggregate.Process();
         prof_->Mark(UbxCombineProfile::source_end);
@@ -672,7 +691,7 @@ private:
     }
     // M4→M5交接需保留尚未完成的MTE3输出槽；只等待当前要复用的输入/向量资源。
     // 修改此处同步必须联查Partial与SourceAggregate的槽位生命周期，避免提前覆盖发送数据。
-    __aicore__ inline void ReturnPartialTokens(uint32_t first)
+    __aicore__ inline void ReturnPartialTokens(uint32_t first, uint32_t localCore, uint32_t activeRecvCores)
     {
         prof_->Mark(UbxCombineProfile::partial_begin);
         // Retire local pipeline work before reusing the reduction scratch for this tile.
@@ -687,7 +706,8 @@ private:
                      expertAddr_ + uint64_t(first) * h_ * 2U,
                      tableAddr_ + uint64_t(first) * 12U, relayAddr_ + uint64_t(first) * topK_ * 8U,
                      typesAddr_ + uint64_t(first) * 4U, tokens_, bs_, h_, topK_, dtype_, window_, workspace_,
-                     &returnBatch_, prof_, sameCard_, relayPayloadBase_, relayMarkerBase_, relayTag_);
+                     &returnBatch_, prof_, sameCard_, relayPayloadBase_, relayMarkerBase_, relayTag_, localCore,
+                     activeRecvCores);
 
         partialTasks_ = partial.Process();
         prof_->Mark(UbxCombineProfile::partial_end);
