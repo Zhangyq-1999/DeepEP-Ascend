@@ -145,15 +145,17 @@ public:
                 const uint32_t remoteHost = ownHost ^ 1U;
                 const uint32_t remoteFirst = remoteHost * hostGroup / Group;
                 const uint32_t localFirst = ownHost * hostGroup / Group;
+                const uint32_t relayWorkers = CombineRemoteRelayWorkers(uint32_t(args_->rankSize), Group, sendCores_);
                 // Cross-host sources first: only these rows populate the paired
                 // same-card gateway payload, so the relay barrier only waits for
-                // them. All sender cores enqueue one batch of relay RDMA, then
-                // local direct returns overlap the cross-host transfer.
-                for (uint32_t i = 0U; i < hostGroup / Group; ++i)
-                    ForEachTileServerDirect(tile, remoteFirst + i, core_, sendCores_);
+                // them. Eight dedicated relay workers enqueue the cross-host
+                // batch, while the remaining senders continue local direct work.
+                if (core_ < relayWorkers)
+                    for (uint32_t i = 0U; i < hostGroup / Group; ++i)
+                        ForEachTileServerDirect(tile, remoteFirst + i, core_, relayWorkers);
                 MarkSendDone();
                 prof_->Mark(UbxCombineProfile::direct_end);
-                RelaySameCardReturns();
+                RelaySameCardReturns(relayWorkers);
                 for (uint32_t i = 0U; i < hostGroup / Group; ++i)
                     ForEachTileServerDirect(tile, localFirst + i, core_, sendCores_);
             } else {
@@ -615,6 +617,8 @@ private:
         // Receivers go straight to source aggregation so M5 can poll while
         // sender cores drain the relay queue.
         if (core_ >= sendCores_) return;
+        const uint32_t workers = relayWorkers != 0U ? relayWorkers : sendCores_;
+        if (core_ >= workers) return;
         const uint32_t doneCount = relayPeerStride_ * cores_;
         constexpr uint32_t kSlotWords = CombineSameCardSlotBytes() / 4U;
         auto scanUb = payloadUb_.ReinterpretCast<uint32_t>();
@@ -638,7 +642,6 @@ private:
         }
 
         const uint32_t slots = bs_ * topK_;
-        const uint32_t workers = relayWorkers != 0U ? relayWorkers : sendCores_;
         const uint32_t slotBegin = uint32_t(uint64_t(slots) * core_ / workers);
         const uint32_t slotEnd = uint32_t(uint64_t(slots) * (core_ + 1U) / workers);
         if (slotBegin == slotEnd) return;
