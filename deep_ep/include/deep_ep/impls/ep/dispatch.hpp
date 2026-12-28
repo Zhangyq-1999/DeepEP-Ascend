@@ -1802,7 +1802,6 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
 {
     using layout_t = typename Layout::layout_t;
     constexpr uint32_t kMaxTokens = Layout::kNumMaxTokensPerRank;
-    constexpr uint32_t k_ = Layout::kNumTopk;
     constexpr uint32_t Group = Layout::kNumRanksPerGroup;
     constexpr uint32_t localExperts_ = uint32_t(layout_t::kNumLocalExperts);
     constexpr uint32_t lanes_ = uint32_t(Layout::kSenderLanes);
@@ -1845,7 +1844,7 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
             if (st.use_ep32_relay) {
                 const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
                 const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                             (uint64_t(token) * k_ + firstK) * data_.tokenStride;
+                                             (uint64_t(token) * Layout::kNumTopk + firstK) * data_.tokenStride;
                 st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
             } else {
                 st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
