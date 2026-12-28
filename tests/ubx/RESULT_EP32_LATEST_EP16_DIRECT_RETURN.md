@@ -115,3 +115,11 @@ Logs: `tests/ubx/results/ep32-latest-ep16-migrate/node0-ffd580f.log.gz`,
   Raised in harness `tests/elastic/test_ep_low_latency.py:1139` (`verify_group4_source_metadata`), comparing `handle.source_mask[:num_tokens]` with expected direct-route bitmask from `routes[rank]`.
 - No Combine stage reached; no timing/profiling/precision/cache data. Own run terminated (rc0=143 rc1=143); no own residual processes; unrelated pending task on master 32149 untouched.
 - Raw node logs: `node0-0bd3837.log.gz`, `node1-0bd3837.log.gz` in this directory.
+
+## 2026-12-28 6eeea8d BS1 dispatch.check direct row token_type=0 assertion (all 32 ranks)
+
+- Source `agent1/ep32-latest-ep16-migrate` `6eeea8d5cb51fc8bd97e957563a8f267fe4ca551` (runtime `4dcf596` direct mask construction + `460c49a`; over `0bd3837`, harness `535f6ba`); both wheels rebuilt rc=0.
+- Run 22:59:52 CST ubx1+ubx2 16/16 idle, master 28840, shmem 28841, output `/data00/zyq/ep32-latest-ep16i-results-20261228/latest_ep16i_bs1_512`; logs `node{0,1}-6eeea8d.log.gz`.
+- BS1: 15:02:20 UTC prepare/dispatch.check, 15:02:30 UTC all 32 ranks failed at dispatch.check:
+  `EP32 direct row metadata differs from input routes rank=<r> row=0 type=0 dest=[src,0,k] expert=...`.
+  Previous `source_mask differs from direct route mask` now passes. New assertion at harness `tests/elastic/test_ep_low_latency.py:1200` (`verify_group4_metadata` world32/rdma branch) requires `types[i] == 1`; all ranks report `type=0` (`handle.token_type` not set to 1 in non-dedup direct path). No Combine/timing; run terminated own processes rc0=143 rc1=1.
