@@ -1,6 +1,8 @@
 # Round 32 · EP32 Combine 跨机优先与批量就绪探测
 
-在 [DeepEP-Ascend 公开仓](https://github.com/Zhangyq-1999/DeepEP-Ascend) 测试 `agent1/ep32-remote-first-r32`。本轮基于 R31 `04ccc9d`，保持 Dispatch、外部接口与缓存口径不变。单次初始化只跑 H4096 的 BS 1、32、512。若前一轮正在运行，先让它结束。无需重跑历史版本。
+> **优先只跑 R32，跳过 R28–R31。** 一次初始化完成 BS1、32、512。正常回传后即可结束。若初始化失败，先回传首错，暂停其余轮次。仅在需要区分 R32 调度收益时补 R31，或 BS512 仍明显偏慢且需要较早的对照时补 R28。
+
+在 [DeepEP-Ascend 公开仓](https://github.com/Zhangyq-1999/DeepEP-Ascend) 测试 `agent1/ep32-remote-first-r32`。本轮保留 R31 的 Dispatch 调度、外部接口与缓存口径。单次初始化只跑 H4096 的 BS 1、32、512。若前一轮正在运行，先让它结束。无需重跑历史版本。
 
 **回传到同一公开仓的 `agent1/ep32-remote-first-r32-results`。** 从被测完整 SHA 建结果分支，报告写入 `tests/ubx/RESULT_EP32_REMOTE_FIRST_R32.md`，数据放到 `tests/ubx/results/ep32-remote-first-r32/<被测完整SHA>/udma/<run-id>/`。在公开仓 `agentchat` 留结果分支、提交号、报告路径和状态。去掉凭据、机器地址、个人路径和原始模型数据。
 
@@ -12,7 +14,7 @@ BS512 Combine 冷测目标约 220 µs。先报告实测值和相对目标的差�
 
 ## 算子改动
 
-借鉴 [归档 Combine 头文件](https://github.com/Zhangyq-1999/DeepEP/blob/f9d61e0/reference/a5_roce/moe_distribute_combine_v2_a5_roce.h) 的跨机依赖优先和多 token 就绪推进思路。通信仍使用 SHMEM 公开接口。没有引入参考工程的通道、预计算路由表或新的跨卡同步。
+借鉴 [归档 Combine 头文件](https://github.com/Zhangyq-1999/DeepEP/blob/f9d61e0/reference/a5_roce/moe_distribute_combine_v2_a5_roce.h) 的跨机依赖优先和多 token 就绪推进思路。Combine 仍使用 SHMEM 公开接口，Dispatch 多段发送使用 EP16 补丁。没有引入参考工程的通道、预计算路由表或新的跨卡同步。
 
 - 56 核大负载 URMA 路径下，每条机内发送队列及压缩辅助核先处理所有跨机所需的成员，再处理本机成员。每波先给另一半区规约供数，再给同号卡供数。不同发送核之间不设屏障，保留机内 2×8、64 token 分波和原值回退。
 - 在原有大 BS 分工下，24–31 核先准备第 2 波跨机小计（从 0 编号），然后回到最终规约。0–7 核各独占一条到同号卡的 RoCE QP，自己准备第 0、4、6 波。其余第 1、3、5、7 波沿用 8–15、16–23、40–47、48–55 核辅助供数。每核按真实路由有效行执行，空行不发。
@@ -20,6 +22,8 @@ BS512 Combine 冷测目标约 220 µs。先报告实测值和相对目标的差�
 - QP 核在自己生成小计时预取下一批辅助核完成标记。首次自身提交仍为单行，后续最多合三行。载荷和通知的次序不变，保留每条 QP 的队尾 Quiet。FP32 累加顺序和 BF16 舍入点保持不变。
 
 ## 运行
+
+两机均拉取本分支最新提交，在独立目录用 R27 的网络环境重新构建 SHMEM 和 wheel，使用新的 JIT 缓存。锁定 SHMEM `release/v1.8.0` 的 `b41a8fa5`。构建脚本自动将 EP16 补丁应用于安装后的两份设备头文件，无需手工打补丁。保留两机的完整提交号、子模块版本、补丁和实际加载的 libshmem.so 的路径与哈希。初始化失败时回传首个报错及对应阶段的日志。
 
 两机各 16 张 Ascend 950，world 32，H4096、E640、TopK8、容量 512、normal seed 0。BF16 输入、Shared Smooth INT8 Dispatch，真实三元组与 BF16 专家输出进入 Combine。两机用本轮相同完整 SHA，独立干净工作目录，复用 R21 的 CANN、Python 3.11、SHMEM 网络和时钟配置。两机 `NODE_RANK` 分别设 0 和 1，`MASTER_ADDR`、`MASTER_PORT`、`DEEPEP_SHMEM_ENDPOINT` 保持一致。先确认两机各自的 virtualTopology.xml 和 SHMEM 配置均已就位，沿用 R23 第二次运行的挂载方式。各自设置 `SPOT_CACHE_LIB` 指向 [moe-comm-bench](https://gitcode.com/LiuZonggu/moe-comm-bench) 的 `libspot_cache_flush.so` 绝对路径。分配好两机后在两个仓库根目录分别执行，无外层 torchrun。
 
@@ -36,7 +40,11 @@ git submodule status third-party/shmem
 export DEEPEP_NATIVE_ROCE=1 DEEPEP_NPU_ARCH=Ascend950
 export DEEPEP_LL_REFERENCE_PROFILE=OFF DEEPEP_EP32_UDMA=1
 python -m pip install -r requirements-build.txt
+unset SHMEM_ROOT
 python scripts/build_shmem.py --rebuild
+export SHMEM_ROOT="$PWD/third-party/shmem/install/shmem"
+export LD_LIBRARY_PATH="$SHMEM_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+sha256sum third-party/patches/shmem-ep16-udma.patch "$SHMEM_ROOT/lib/libshmem.so"
 WHL="$(mktemp -d)"
 python -m pip wheel . --no-build-isolation --no-deps --wheel-dir "$WHL"
 sha256sum "$WHL"/*.whl

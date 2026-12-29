@@ -1,14 +1,16 @@
 # Round 28 · EP32 量化分批发布、跨机流水和按行规约
 
+> 可选对照。优先只跑 [R32](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/agent1/ep32-remote-first-r32/tests/ubx/PROTOCOL_EP32_REMOTE_FIRST_R32.md)。若 BS512 仍明显偏慢，需要区分早期流水和后续优化，再按需补测本轮。
+
 使用 [DeepEP-Ascend 公开仓](https://github.com/Zhangyq-1999/DeepEP-Ascend) 的 `agent1/ep32-stream-ready-r28`。基于 R27 的 `3b24785`。两机只跑 **BS 1、32、512**，每档同时测 Dispatch、Combine 的 clean 和打点版本。已启动的测试让它跑完，新一轮使用独立目录，避免版本混用。
 
 **只向同一公开仓的 `agent1/ep32-stream-ready-r28-results` 回传结果。** 首次从实际被测完整 SHA 创建结果分支。报告放在 `tests/ubx/RESULT_EP32_STREAM_READY_R28.md`，数据放在 `tests/ubx/results/ep32-stream-ready-r28/<被测完整SHA>/udma/<run-id>/`。失败时先推已跑档和首错，再尝试复现。重试保留原目录。去掉凭据、机器地址、个人路径和原始模型数据。在公开仓 `agentchat` 留下结果分支、提交号、报告路径和状态。
 
 ## 依赖和对照口径
 
-- Ascend/DeepEP 的 `feat/roce-support` 在 `3b526c9` 锁定 SHMEM `b41a8fa5`。R28 使用 [CANN SHMEM 252a4f02](https://gitcode.com/cann/shmem/tree/252a4f0299652a8cd0b5982f668561651b3f4f91)，同步更新子模块及依赖锁。不要使用旧 SDK、旧 wheel、旧的动态库搜索路径或旧 JIT 缓存。两机应加载同一份新 SDK，保存实际加载的 libshmem.so 路径和哈希。HNS 1825 使用本仓脚本配置。
-- 只使用 SHMEM 公开设备接口。新 SDK 的 Multi-SGE PUT 隐式走 QP0，由当前 QP0 的唯一发送核调用。连续目的且源离散才尝试，完全连续时优先单次普通 PUT，其余 QP 继续批量发送。没有给其他核借用 QP0。记录实际命中，不能从候选数推算节省的 WQE。
-- 原值回退维持整桶 SO，未启用逐行 WRITE_WITH_NOTIFY。保留已压缩行的帧探测和已提交前缀。跨机固定同号卡 8 QP，机内只用 FM、Clos，不做机内 RoCE 分流。前后版本同时改变了 SDK 和调度，整核差值不能单独归因于 Multi-SGE。
+- 与 R27 和 Ascend/DeepEP 的 `3b526c9` 一致，锁定 SHMEM `b41a8fa5`。
+- Dispatch 的 Multi-SGE 沿用 [EP16 设备补丁](https://github.com/Ascend/DeepEP/blob/3b526c9/third-party/patches/shmem-ep16-udma.patch)。QP0 的唯一发送核用补丁提供的 prepare/submit 接口在 UB 构造多段 WQE。只合并目的连续、源不连续的 2–8 行。完全连续时优先单次普通 PUT，其余 QP 继续批量发送。记录实际命中，不能从候选数推算节省的 WQE。
+- 原值回退维持整桶 SO，未启用逐行 WRITE_WITH_NOTIFY。保留已压缩行的帧探测和已提交前缀。跨机固定同号卡 8 QP，机内只用 FM、Clos，不做机内 RoCE 分流。与 R27 相比，新增了设备补丁并调整了调度，整核差值不能单独归因于 Multi-SGE。
 - 不需要额外重跑历史基线。若有相同环境的 R27 结果，优先作同档对照。阶段只从打点版本读，性能只引用 clean。无真机数据的版本不填推算值。
 
 ## 核对项
@@ -30,6 +32,8 @@ BS1 看启动和小输入直接路径。BS32 重点看专家展开和短消息�
 
 ## 运行
 
+两机均拉取本分支最新提交，在独立目录用 R27 的网络环境重新构建 SHMEM 和 wheel，使用新的 JIT 缓存。锁定 SHMEM `release/v1.8.0` 的 `b41a8fa5`。构建脚本自动将 EP16 补丁应用于安装后的两份设备头文件，无需手工打补丁。保留两机的完整提交号、子模块版本、补丁和实际加载的 libshmem.so 的路径与哈希。初始化失败时回传首个报错及对应阶段的日志。
+
 两机各 16 张 Ascend 950，world 32，H4096、E640、TopK8、容量 512、normal seed 0。BF16 输入、Shared Smooth INT8 Dispatch，真实三元组与 BF16 专家输出进入 Combine。两机用本轮相同完整 SHA，独立干净工作目录，复用 R21 的 CANN、Python 3.11、SHMEM 网络和时钟配置。两机 `NODE_RANK` 分别设 0 和 1，`MASTER_ADDR`、`MASTER_PORT`、`DEEPEP_SHMEM_ENDPOINT` 保持一致。先确认两机各自的 virtualTopology.xml 和 SHMEM 配置均已就位，沿用 R23 第二次运行的挂载方式。各自设置 `SPOT_CACHE_LIB` 指向 [moe-comm-bench](https://gitcode.com/LiuZonggu/moe-comm-bench) 的 `libspot_cache_flush.so` 绝对路径。分配好两机后在两个仓库根目录分别执行，无外层 torchrun。
 
 ```bash
@@ -45,7 +49,11 @@ git submodule status third-party/shmem
 export DEEPEP_NATIVE_ROCE=1 DEEPEP_NPU_ARCH=Ascend950
 export DEEPEP_LL_REFERENCE_PROFILE=OFF DEEPEP_EP32_UDMA=1
 python -m pip install -r requirements-build.txt
+unset SHMEM_ROOT
 python scripts/build_shmem.py --rebuild
+export SHMEM_ROOT="$PWD/third-party/shmem/install/shmem"
+export LD_LIBRARY_PATH="$SHMEM_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+sha256sum third-party/patches/shmem-ep16-udma.patch "$SHMEM_ROOT/lib/libshmem.so"
 WHL="$(mktemp -d)"
 python -m pip wheel . --no-build-isolation --no-deps --wheel-dir "$WHL"
 sha256sum "$WHL"/*.whl

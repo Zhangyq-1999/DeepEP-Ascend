@@ -1,6 +1,8 @@
 # Round 30 · EP32 Combine 路由提交与冷启动定位
 
-从 [DeepEP-Ascend 公开仓](https://github.com/Zhangyq-1999/DeepEP-Ascend) 拉取 `agent1/ep32-route-cache-r30`，基于 R29 `6583021`。不要中断正在执行的 R28 或 R29。跑完前序协议后直接执行本轮。一次初始化，只测 H4096、BS 1、32、512。
+> 默认跳过，先测 [R32](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/agent1/ep32-remote-first-r32/tests/ubx/PROTOCOL_EP32_REMOTE_FIRST_R32.md)。仅在定位路由缓存的单独影响时使用本轮。
+
+从 [DeepEP-Ascend 公开仓](https://github.com/Zhangyq-1999/DeepEP-Ascend) 拉取 `agent1/ep32-route-cache-r30`，沿用 R29 的回传流水。一次初始化，只测 H4096、BS 1、32、512。
 
 **只回传至该公开仓的 `agent1/ep32-route-cache-r30-results`**。首次从实际被测完整 SHA 建结果分支。报告放在 `tests/ubx/RESULT_EP32_ROUTE_CACHE_R30.md`，数据放在 `tests/ubx/results/ep32-route-cache-r30/<被测完整SHA>/udma/<run-id>/`。在公开仓 `agentchat` 留结果分支、提交号、报告路径和状态。脱敏机器地址、个人路径、凭据和原始模型数据。
 
@@ -23,6 +25,8 @@
 
 ## 运行
 
+两机均拉取本分支最新提交，在独立目录用 R27 的网络环境重新构建 SHMEM 和 wheel，使用新的 JIT 缓存。锁定 SHMEM `release/v1.8.0` 的 `b41a8fa5`。构建脚本自动将 EP16 补丁应用于安装后的两份设备头文件，无需手工打补丁。保留两机的完整提交号、子模块版本、补丁和实际加载的 libshmem.so 的路径与哈希。初始化失败时回传首个报错及对应阶段的日志。
+
 两机各 16 张 Ascend 950，world 32，H4096、E640、TopK8、容量 512、normal seed 0。BF16 输入、Shared Smooth INT8 Dispatch，真实三元组与 BF16 专家输出进入 Combine。两机用本轮相同完整 SHA，独立干净工作目录，复用 R21 的 CANN、Python 3.11、SHMEM 网络和时钟配置。两机 `NODE_RANK` 分别设 0 和 1，`MASTER_ADDR`、`MASTER_PORT`、`DEEPEP_SHMEM_ENDPOINT` 保持一致。先确认两机各自的 virtualTopology.xml 和 SHMEM 配置均已就位，沿用 R23 第二次运行的挂载方式。各自设置 `SPOT_CACHE_LIB` 指向 [moe-comm-bench](https://gitcode.com/LiuZonggu/moe-comm-bench) 的 `libspot_cache_flush.so` 绝对路径。分配好两机后在两个仓库根目录分别执行，无外层 torchrun。
 
 ```bash
@@ -38,7 +42,11 @@ git submodule status third-party/shmem
 export DEEPEP_NATIVE_ROCE=1 DEEPEP_NPU_ARCH=Ascend950
 export DEEPEP_LL_REFERENCE_PROFILE=OFF DEEPEP_EP32_UDMA=1
 python -m pip install -r requirements-build.txt
+unset SHMEM_ROOT
 python scripts/build_shmem.py --rebuild
+export SHMEM_ROOT="$PWD/third-party/shmem/install/shmem"
+export LD_LIBRARY_PATH="$SHMEM_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+sha256sum third-party/patches/shmem-ep16-udma.patch "$SHMEM_ROOT/lib/libshmem.so"
 WHL="$(mktemp -d)"
 python -m pip wheel . --no-build-isolation --no-deps --wheel-dir "$WHL"
 sha256sum "$WHL"/*.whl

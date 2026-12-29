@@ -259,26 +259,30 @@ struct Fanout {
 #endif
     }
 
-    // The public scatter/gather overload uses QP 0. Only its owner can
-    // issue it. Descriptors live in the padding of the local stripe ticket.
+    // Keep the same QP0 owner and eight-row limit as the original gather.
+    // The EP16 SDK extension translates dst and owns queue credits and wrap.
     __aicore__ inline void Gather(uint32_t peer, __gm__ uint8_t* dst, __gm__ uint8_t* src,
                                   __ubuf__ const uint32_t* list, uint32_t count)
     {
 #ifdef DEEPEP_EP32_STAGES
         const uint64_t start = ctx.profile->Clock();
 #endif
+        constexpr uint32_t header = ACLSHMEMX_UDMA_PREPARED_HEADER_BYTES;
+        constexpr uint32_t entry = ACLSHMEMX_UDMA_PREPARED_SGE_BYTES;
+        constexpr uint32_t block = ACLSHMEMX_UDMA_PREPARED_BB_BYTES;
+        static_assert(batch <= 8U && header == 48U && entry == 16U && block == 64U);
         auto* scratch = ub->buffers.sender.hidden[1];
-        // SHMEM consumes these descriptors on the calling scalar core
-        // before returning. Keep them local to that core, not in the payload.
-        auto* segments = reinterpret_cast<__gm__ aclshmemx_sge_t*>(
-            ctx.view.local_ptr() + ctx.window_offset + plan.mirror - qps * 512U + 256U);
+        aclshmemx_udma_qp_context_t queue;
+        aclshmemx_udma_qp_prepare_put(queue, scratch, dst, peer, ctx.core.index);
+        auto* words = reinterpret_cast<__ubuf__ uint64_t*>(scratch);
+        words[1] = (words[1] & ~(255ULL << 24U)) | (uint64_t(count) << 24U);
+        auto* segments = reinterpret_cast<__ubuf__ uint64_t*>(scratch + header);
         for (uint32_t j = 0; j < count; ++j) {
-            segments[j].addr = reinterpret_cast<uint64_t>(src + (list[j] & 511U) * stride);
-            segments[j].len = stride;
-            segments[j].reserved = 0U;
+            segments[2U * j] = stride;
+            segments[2U * j + 1U] = reinterpret_cast<uint64_t>(src + (list[j] & 511U) * stride);
         }
-        aclshmemx_udma_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_RO>(
-            dst, segments, scratch, count, peer, EVENT_ID5);
+        const uint32_t blocks = (header + count * entry + block - 1U) / block;
+        aclshmemx_udma_qp_submit_put_batch(queue, scratch, blocks, EVENT_ID5, true, 0U);
         used |= 1U << peer;
 #ifdef DEEPEP_EP32_STAGES
         if (!first) first = start;
