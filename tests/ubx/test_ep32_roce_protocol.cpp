@@ -147,6 +147,13 @@ static void scheduling() {
     }
 }
 int main() {
+    for (uint32_t epoch : {1U, 2U, 3U, 0x7fffffffU, 0xffffffffU}) {
+        for (uint32_t format : {0U, 1U, 2U, 3U, 131073U}) {
+            const uint64_t signal = MemberSignal(epoch, format);
+            assert(uint32_t(signal) == epoch && uint32_t(signal >> 32U) == format);
+            assert(uint32_t(signal) != uint32_t(MemberSignal(epoch - 2U, format)));
+        }
+    }
     scheduling();
     for(unsigned b: {0U,1U,7U,8U,9U,31U,32U,128U,256U,448U,512U,1024U}) {
         unsigned last=0;

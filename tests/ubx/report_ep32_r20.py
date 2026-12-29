@@ -47,6 +47,8 @@ def core_rows(path, operation, batch, tail):
             counts += ["udma_batches", "udma_expert_rows", "udma_mirror_runs", "directory_prefetches"]
         else:
             marks += ["helper_begin", "helper_end"]
+            if "udma_quiet_begin" in fields:
+                marks += ["udma_quiet_begin", "udma_quiet_end"]
             ticks += ["helper_wait_ticks", "stage_fence_ticks", "reuse_ticks"]
             counts += ["local_rows", "encoder_rows", "expert_read_bytes", "local_mte_bytes", "helper_rows"]
     samples = trace["samples"]
@@ -68,6 +70,12 @@ def core_rows(path, operation, batch, tail):
                        start_us=(row[begin] - origin) / cycles, end_us=(row[end] - origin) / cycles)
             for key in marks:
                 out[key + "_us"] = (row[key] - origin) / cycles if row[key] else ""
+            if not dispatch and "udma_quiet_begin" in fields:
+                for i in range(8):
+                    arrival = f"member_seen{i}_us"
+                    out[f"member_submit{i}_us"] = out[arrival] if role == "scatter" else ""
+                    if role == "scatter":
+                        out[arrival] = ""
             for key in ticks:
                 out[key + "_us"] = row[key] / cycles
             for key in counts:
@@ -91,7 +99,7 @@ def report(root, summary_csv="r20_summary.csv"):
     data = json.loads((root / "summary.json").read_text())
     if data["world_size"] != 32 or data["status"] != "completed":
         raise ValueError("Expected a complete EP32 run")
-    summary = []
+    summary, iterations, cache = [], [], []
     for op in ("dispatch", "combine"):
         def rows():
             for result in data["results"]:
@@ -100,13 +108,28 @@ def report(root, summary_csv="r20_summary.csv"):
                 base = root / f"case_{result['case_id']:05d}" / result["route"] / "clock_graph" / op
                 if result["correctness"] != "passed":
                     raise ValueError(f"Missing accuracy check for BS{bs}")
-                for kind, perf in (("clean", clean), ("stages", staged)):
+                modes = [("clean", clean), ("stages", staged)]
+                if op == "combine" and "combine_unflushed" in result:
+                    modes.append(("unflushed", result["combine_unflushed"]))
+                timings = {}
+                for kind, perf in modes:
                     if len(perf["ranks"]) != 32 or any(len(r["kernel_us"]) != 10 for r in perf["ranks"]):
                         raise ValueError("Expected ten samples on each of 32 ranks")
-                    means = [mean(r["kernel_us"][-5:]) for r in perf["ranks"]]
+                    samples = [r["kernel_us"] for r in perf["ranks"]]
+                    for i, values in enumerate(zip(*samples)):
+                        iterations.append(dict(bs=bs, operation=op, mode=kind, iteration=i, selected=int(i >= 5),
+                                               mean_us=mean(values), fastest_us=min(values), slowest_us=max(values)))
+                    means = [mean(times[-5:]) for times in samples]
+                    timings[kind] = mean(means)
                     summary.append(dict(bs=bs, operation=op, mode=kind, mean_us=mean(means),
                                         fastest_us=min(means), slowest_us=max(means),
                                         spread_us=max(means)-min(means)))
+                if "unflushed" in timings:
+                    cold, hot = timings["clean"], timings["unflushed"]
+                    delta = cold - hot
+                    flagged = (delta > 5 and delta > 0.2 * hot) or (bs in (1, 32) and delta > 3)
+                    cache.append(dict(bs=bs, cold_us=cold, unflushed_us=hot, delta_us=delta,
+                                      delta_pct=100 * delta / hot, investigate=int(flagged)))
                 for rank in range(32):
                     path = base / f"rank_{rank:03d}"
                     if not all((directory / "cache.json").is_file() for directory in (path, path / "stages")):
@@ -114,6 +137,9 @@ def report(root, summary_csv="r20_summary.csv"):
                     yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
         write_rows(root / f"{op}_cores.csv", rows())
     write_rows(root / summary_csv, summary)
+    write_rows(root / "iterations.csv", iterations)
+    if cache:
+        write_rows(root / "combine_cache.csv", cache)
 
 
 if __name__ == "__main__":

@@ -90,6 +90,12 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
+// The first aligned word of a member slot is produced by either MTE or
+// WRITE_WITH_NOTIFY. Generation zero is reserved by the launch sequence.
+constexpr __aicore__ __forceinline__ uint64_t MemberSignal(uint32_t epoch, uint32_t format)
+{
+    return uint64_t(epoch) | (uint64_t(format) << 32U);
+}
 constexpr __aicore__ __forceinline__ uint32_t RowBytes(bool packed)
 {
     return packed ? shortBytes : bf16Hidden * 2U;
