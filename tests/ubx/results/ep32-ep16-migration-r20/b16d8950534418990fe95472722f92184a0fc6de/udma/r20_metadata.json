@@ -1,0 +1,126 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_EP16_MIGRATION_R20.md",
+  "result_branch": "agent1/ep32-ep16-full-migrate-r19-results",
+  "code_branch": "agent1/ep32-ep16-full-migrate-r19",
+  "commit": "b16d8950534418990fe95472722f92184a0fc6de",
+  "previous_commit": "1a06d9cf28fc0fdf0eb6966cb50f2be0f1ae46a2",
+  "status": "completed_all_cases_passed",
+  "started_utc": "2026-12-29T04:12:46Z (watcher launch, CST 12:12:46)",
+  "cases_json_mtime_utc": "2026-12-29T04:13:22Z",
+  "summary_json_mtime_utc": "2026-12-29T04:30:44Z",
+  "r20_summary_csv_mtime_utc": "2026-12-29T04:27:02Z",
+  "nodes": {
+    "ubx1": {
+      "role": "node0 (ranks 000-015)",
+      "git_dirty_tracked": 0,
+      "build_rc": 0,
+      "build_log": "<WORK>/build_r20_b16d895_node0.log",
+      "run_log": "<WORK>/r20_run_node0.log",
+      "wheel_sha256_regenerated_after_run": "765a87a8c2b1868af4953a5919b8ab88a9a0e7dd519b9f91e0d7db278e6d9014",
+      "installed_libraries_from_loaded_rank_000": {
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "f51aa8ad065d762a8ced02ac1c3ac625cae3d0c87752e5368456a12842085d0d",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/libshmem.so": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "bc98f158318252421f332e64b2344d23a82631587da988aad9f956d758c102ef"
+      }
+    },
+    "ubx2": {
+      "role": "node1 (ranks 016-031)",
+      "git_dirty_tracked": 0,
+      "build_rc": 0,
+      "build_log": "<WORK>/build_r20_b16d895_node1.log",
+      "run_log": "<WORK>/r20_run_node1.log",
+      "wheel_sha256_regenerated_after_run": "e7c0390a57c635c0b809aba7a5cab457bb1175ff9c20308247c0a85a148902aa",
+      "installed_libraries_from_loaded_rank_016": {
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "1c46f44363e7f9e40bf12037798982bfb0038430e9df68f70f245d699c636fd5",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/libshmem.so": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "bc98f158318252421f332e64b2344d23a82631587da988aad9f956d758c102ef"
+      }
+    }
+  },
+  "environment": {
+    "hardware": "2x Ascend 950 UBX, 16 NPU per node, EP32 (2 nodes x 16)",
+    "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "python": "Python 3.11 (<WORK>/ep32-round5-venv/bin/python)",
+    "package": "ascend-deepep 0.1.0.dev5",
+    "build_env": {
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "SHMEM_ROOT": "<WORK>/ep32-r20-src/third-party/shmem/install/shmem"
+    },
+    "run_env": {
+      "DEEPEP_NATIVE_ROCE": "1",
+      "DEEPEP_LL_BACKEND": "rdma",
+      "DEEPEP_EP32_UDMA": "1",
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "HCCL_SOCKET_IFNAME": "eth1",
+      "GLOO_SOCKET_IFNAME": "eth1",
+      "MASTER_PORT": "32472",
+      "DEEPEP_SHMEM_ENDPOINT": "tcp://<IP0>:32473",
+      "NODE_RANK": "0 / 1",
+      "ASCEND_RT_VISIBLE_DEVICES": "0-15",
+      "EP_JIT_CACHE_DIR": "<WORK>/r20-jit-cache-20261229b",
+      "DJ_JIT_CACHE_DIR": "<WORK>/r20-jit-cache-20261229b",
+      "TMPDIR": "<WORK>/r20-tmp-20261229b",
+      "SPOT_CACHE_LIB": "<WORK>/ep32-l2-libs/libspot_cache_flush.so",
+      "ulimit_Sn": "65536"
+    },
+    "shmem_submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_libsha256": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+    "spot_cache_libsha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250"
+  },
+  "commands": {
+    "clean_build_both_nodes": "cd <WORK>/ep32-r20-src && DEEPEP_NPU_ARCH=Ascend950 DEEPEP_LL_REFERENCE_PROFILE=OFF SHMEM_ROOT=<WORK>/ep32-r20-src/third-party/shmem/install/shmem <WORK>/ep32-round5-venv/bin/python -m pip install . --no-build-isolation --no-deps --no-cache-dir --force-reinstall",
+    "plan": "PYTHON=<WORK>/ep32-round5-venv/bin/python MASTER_ADDR=<IP0> MASTER_PORT=32472 DEEPEP_SHMEM_ENDPOINT=tcp://<IP0>:32473 NODE_RANK=0 bash tests/ubx/run_ep32_r20.sh --plan (rc=0)",
+    "run": "containers: bash <WORK>/run_r20_node.sh <0|1> (exec timeout -k 30 3000 bash tests/ubx/run_ep32_r20.sh)",
+    "report": "python tests/ubx/report_ep32_r20.py <WORK>/ep32-r20-src/benchmark-runs/12290413_ngd7s_nd_merged (rc=0)"
+  },
+  "run": {
+    "run_id": "12290413_ngd7s_nd",
+    "run_directory_ubx1": "<WORK>/ep32-r20-src/benchmark-runs/12290413_ngd7s_nd",
+    "merged_directory_ubx1": "<WORK>/ep32-r20-src/benchmark-runs/12290413_ngd7s_nd_merged",
+    "bs_list": [
+      1,
+      32,
+      128,
+      256,
+      448,
+      512
+    ],
+    "route": "normal",
+    "M": 512,
+    "H": 4096,
+    "num_experts": 640,
+    "num_topk": 8,
+    "dtype": "bf16",
+    "smooth": "shared",
+    "init_count": 1,
+    "warmup": 5,
+    "graph_rounds": 10,
+    "tail_rounds": 5,
+    "result_note": "all 6 cases completed with correctness=passed; see r20_summary.csv / summary.json / CSVs; both nodes exited normally and NPUs released"
+  },
+  "evidence": {
+    "r20_summary.csv": "clean vs stages summary all BS/ops",
+    "dispatch_cores.csv": "per-rank/per-core dispatch profiling rows (tail 5 rounds)",
+    "combine_cores.csv": "per-rank/per-core combine profiling rows (tail 5 rounds)",
+    "summary.json": "full harness summary with per-rank kernel_us samples",
+    "summary.csv": "original run summary",
+    "cases.json": "R20 plan",
+    "rank_means.csv": "flattened per-rank mean/spread table all BS/ops/modes",
+    "accuracy/": "per-case result.json with correctness=passed and comparison metadata",
+    "cache/": "per-rank cache.json files all cases/ops",
+    "raw_timeline_rank000_031.tar.gz": "sanitized rank 000-031 raw clock_alignment.json, replay_00.json, stages/stages_00.json, cache.json, result.json, progress_rank files (profiler replay_00 binary payload dirs excluded due size)",
+    "build/run logs": "sanitized gzip logs for both nodes",
+    "jit_manifest_*.txt": "two-end JIT cache sha256 manifests (20 files each)",
+    "plan_ep32_r20.txt": "plan output",
+    "validation_checks.json": "automated protocol checks"
+  },
+  "limitations": {
+    "numeric_accuracy_error_details": "R20 harness persists only correctness=passed + comparison metadata; no node-wise numeric max error or failed sample list was emitted because all checks passed.",
+    "unflushed_cache_control": "R20 protocol specifies cold-cache flushed graph timing only; no unflushed control / L2 regression gate is defined or emitted by R20 harness.",
+    "wheel_original_file": "pip install used an ephemeral wheel not retained; installed _C.so/library hashes are captured from loaded_rank_000/016; wheels were rebuilt after the run from the same commit for sha256 recording (hashes in metadata)."
+  }
+}
