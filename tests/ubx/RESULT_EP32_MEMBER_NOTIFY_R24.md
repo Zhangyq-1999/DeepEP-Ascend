@@ -19,3 +19,20 @@
   - `attempt1_metadata.json`：环境、命令、时间线与诊断
 - 节点原始路径：ubx1 `/data00/zyq/r24_run_node0.log`、`/data00/zyq/ep32-r24-src/benchmark-runs/12290735_h_tktmt4/`；ubx2 对称 `/data00/zyq/r24_run_node1.log`。
 - 待办：attempt2 复跑（全新 run_id、更高 master port/SHMEM endpoint、全新 JIT cache），观察是否为外部中断或 WWN 内核设备侧问题。
+
+
+## 补充：BS256 Dispatch profile 已有数据（从 attempt1 op_summary 提取）
+
+attempt1 的 `dispatch.graph` 剖析实际已产出两机 32 个 rank 的 `op_summary_*.csv`，由此可提取 BS256 Dispatch 性能（前文“no perf data”仅指无正式汇总文件）。方法：取 `Op Name` 含 `dispatch_jit` 的 `Task Duration(us)`，每卡 10 轮取后 5 轮均值，再对 32 卡取均值。
+
+| 指标 | 数值 |
+|---|---:|
+| BS256 Dispatch mean（32 rank tail5，us） | 156.302 |
+| 最快/最慢卡均值（us） | 154.725 / 159.799 |
+| 卡间均值差（us） | 5.073 |
+
+逐轮 32 卡均值（us）：169.080 / 157.816 / 156.242 / 155.794 / 156.293 / 156.497 / 156.090 / 155.704 / 156.836 / 156.383；后 5 轮均值 156.302。
+
+同口径对照：R21 156.33us、R23 132.47us。R24 Dispatch 沿用 R21 路径，与 R21 基本持平，比 R23 慢约 23.8us；仅 BS256 单档、非正式 `summary.csv` 结果，不能替代完整 R24 验收。
+
+证据：`dispatch_profile/dispatch_profile_summary.csv`、`dispatch_profile/dispatch_iterations.csv`、`dispatch_profile/dispatch_op_summary_ranks_000-015.tar.gz`、`dispatch_profile/dispatch_op_summary_ranks_016-031.tar.gz`（保留 rank 目录结构，脱敏）。
