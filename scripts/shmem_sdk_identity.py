@@ -1,6 +1,7 @@
 """Build identity admission for locked SHMEM SDKs with explicit capability and source identity."""
 
 from pathlib import Path
+import hashlib
 import json
 import re
 import shlex
@@ -44,7 +45,7 @@ def compiled_hns_1825_pi_on_chip(build_root):
 def validate_build_identity(build, require_rdma=False):
     required = {"cann_version", "cann_timestamp", "target", "source_patches"}
     if (not isinstance(build, dict) or not required.issubset(build)
-            or set(build) - required - {"rdma_backend", "hns_1825_pi_on_chip"}
+            or set(build) - required - {"rdma_backend", "hns_1825_pi_on_chip", "udma_patch_sha256"}
             or not isinstance(build.get("source_patches"), list)
             or build.get("target") != "Ascend950"
             or not all(isinstance(build.get(k), str) and build[k] for k in required - {"source_patches"})
@@ -55,6 +56,10 @@ def validate_build_identity(build, require_rdma=False):
                  or build["hns_1825_pi_on_chip"] not in (0, 1)))
             or ("hns_1825_pi_on_chip" in build and build.get("rdma_backend") != "HNS_1825")):
         raise RuntimeError("Require a current native SHMEM SDK build identity; stop SDK users and rebuild explicitly with --rebuild")
+    if "udma_patch_sha256" in build:
+        patch = Path(__file__).resolve().parents[1] / "third-party/patches/shmem-ep16-udma.patch"
+        if build["udma_patch_sha256"] != hashlib.sha256(patch.read_bytes()).hexdigest():
+            raise RuntimeError("SHMEM SDK udma_patch_sha256 must match shmem-ep16-udma.patch")
 
 
 def recorded_hns_1825_pi_on_chip(sdk_root):
