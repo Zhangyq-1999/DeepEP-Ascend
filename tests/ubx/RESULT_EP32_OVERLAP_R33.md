@@ -1,13 +1,76 @@
 # EP32 Overlap R33 真机结果
 
+## 最新协议隔离复测 `461c909798bf8bd7c4ad331ef2b656b95847e0f9`（运行 `ep32-overlap-r33-461c-20261230T0316Z`）
+
+### 版本与状态
+
+- 被测公开仓分支 `agent1/ep32-overlap-r33`，提交 `461c909798bf8bd7c4ad331ef2b656b95847e0f9`（修复 dispatch 包复用 + 独立算子检查 + 隔离 wheel 启动器），两机各自独立干净目录 `/data00/zyq/ep32-r33-461c-src`
+- SHMEM 提交 `b41a8fa560b03ddfd9001052cd6002c6a28de809`（`release/v1.8.0`），EP16 UDMA 补丁 SHA256 `2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289`；本轮按协议在干净目录重新构建
+- 实测 `libshmem.so` SHA256 `f98904012c0754e3cad2b989c3e9d203459c99fe7249858f513f02c5db7579f4`（两机一致，且与 wheel 内 `.libs/libshmem.so` 及 32 rank `loaded_rank_*.json` 记录一致）
+- wheel SHA256：node0 `0883ae8edf26f58d5f8a0f0d147c075a11249ccbe6fc389c430885b7ef063f93`，node1 `23023d1c65ef04e2e8a84d6a52b11f7c2087fc9136cbcb2be001d01a11eb5f89`（同源码两机分别构建）
+- 隔离启动：`tests/ubx/run_ep32_r20.sh 1 32 512`，每机 `EP32_WHEEL` 在独立 `mktemp` 目录安装并隔离 JIT 缓存；32/32 `loaded_rank_*.json` 均指向各自隔离目录 `.../r33-461c-tmp/.../node0|node1/ep32-dc.*/pkg/deep_ep`，加载 wheel SHA 与本机构建一致，9 个 EP32 header 哈希在全部 32 rank 一致并与 `result.json` 的 `comparison.ep32_headers` 一致
+- 运行编号 `ep32-overlap-r33-461c-20261230T0316Z`；`MASTER_PORT=33761`，SHMEM endpoint 端口 33762，两机启动间隔 1s；全新 JIT/端口/结果目录
+- world size 32（2 × 16 卡），H4096，E640，TopK8，capacity 512，BF16，Shared Smooth INT8 Dispatch，normal seed 0
+- 严格按协议顺序 BS 1、32、512，各测 clean 与 stages；两机退出码 0/0；整体状态 `completed`
+
+### 判定
+
+- **Dispatch：BS1、BS32、BS512 三档精度均通过**（`operator_status.dispatch = passed`），此前 `1e9b16b`/`68a30a8` 的 BS1 dispatch 探针失败已修复；三档性能有效。
+- **Combine：BS1、BS32、BS512 三档精度均通过**（`operator_status.combine = passed`），输入为真实 Dispatch handle（`combine_input = "dispatch"`），D+C 口径成立。
+- **联合 D+C：** 三档均产出（`dc_total.csv`）。
+- **时钟对齐：** 3 档 × clean/stages × Dispatch/Combine × 32 rank 共 384 份 `clock_alignment.json` 全部通过（`records_complete=true, all_cores_waited=true, no_early_release=true, replays_verified=1, count_outputs_checked=10`），replay reanchor 残差 0 ≤ 限值 1。
+- **协议性能门槛：** Dispatch BS512 达标（173.026 < 203.713 µs，−30.687 µs）；Dispatch BS1（+8.635 µs）、BS32（+11.056 µs）未达标；Combine BS1/BS32/BS512 三档均未达标（+23.158 / +20.681 / +91.793 µs）。
+- **与 f5c891c 共享 venv 复测（`...1855Z`）对比：** 本轮隔离启动结果三档各值差异均在 ±1 µs 内（BS1 −0.359/+0.099 µs，BS32 −0.925/+0.195 µs，BS512 +0.590/+0.390 µs，D/C clean），说明前次数值可复现；按最新协议，本节为 R33 最终结论。
+
+### 性能（µs，10 轮取后 5 轮，全 32 卡均值；D+C 为 clean 均值之和）
+
+| BS | Dispatch clean | Dispatch stages | Combine clean | Combine stages | D+C | R32 Dispatch | R32 Combine | R32 D+C | ΔDispatch | ΔCombine | ΔD+C |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 40.097 | 42.101 | 53.482 | 61.162 | 93.579 | 41.404 | 63.337 | 104.741 | −1.307 (−3.2%) | −9.855 (−15.6%) | −11.162 (−10.7%) |
+| 32 | 47.473 | 49.533 | 60.022 | 67.046 | 107.495 | 58.176 | 81.144 | 139.320 | −10.703 (−18.4%) | −21.122 (−26.0%) | −31.825 (−22.8%) |
+| 512 | 173.026 | 182.224 | 316.692 | 332.760 | 489.718 | 171.073 | 366.541 | 537.614 | +1.953 (+1.1%) | −49.849 (−13.6%) | −47.896 (−8.9%) |
+
+最快/最慢卡（最慢−最快，µs）：
+
+| BS | Dispatch clean | Dispatch stages | Combine clean | Combine stages |
+|---:|---|---|---|---|
+| 1 | 39.271 (r4) / 41.428 (r24)，2.158 | 40.692 (r10) / 44.278 (r18)，3.586 | 46.107 (r6) / 60.159 (r14)，14.052 | 56.051 (r14) / 64.662 (r27)，8.611 |
+| 32 | 46.208 (r2) / 51.284 (r25)，5.076 | 48.442 (r27) / 55.341 (r14)，6.899 | 56.920 (r0) / 64.959 (r31)，8.039 | 64.040 (r0) / 70.531 (r14)，6.491 |
+| 512 | 169.337 (r12) / 178.403 (r20)，9.065 | 179.701 (r8) / 185.352 (r30)，5.650 | 308.786 (r26) / 326.982 (r8)，18.196 | 325.344 (r26) / 338.906 (r8)，13.562 |
+
+注：括号内为最快/最慢 rank 及最慢−最快差值，口径见 `r33_summary.csv`/`summary.json`。
+
+### 打点定位要点（`dispatch_tail.csv` / `combine_tail.csv` / `roce_posts.csv` / `roce_supply.csv`）
+
+- **Dispatch fold 计划发射：** `fold_issue_max_us` 均值 BS1 1.03（0.97–1.30）、BS32 1.00（0.86–1.28）、BS512 0.79（0.60–1.49），计划生成发射累计时间很小。
+- **Dispatch BS1/BS32：** BS1 `prepack_end_us` 6.93、`route_first_post_us` 4.57、`paired_route_seen_us` 20.08、`pair_count_forward_us` 25.46、`receive_count_end_us` 29.73、`receive_buffers_ready_us` 35.56、`rx_last_output_us` 38.44；`active_qps=1`、`quantized_rows=1`、`local_route_bytes=704`。BS32 `prepack_end_us` 7.38、`route_first_post_us` 4.68、`paired_route_seen_us` 20.44、`pair_count_forward_us` 25.37（早于 `receive_count_end_us` 29.66 约 4.3 µs）、`receive_buffers_ready_us` 37.39、`rx_last_output_us` 45.14；`active_qps=8`、`quantized_rows=32`、`local_route_bytes=6656`。
+- **Dispatch BS512 三段传输仍在：** `rdma_phase0/1/2_post_us` 均值 15.03 / 17.54 / 19.48 µs，顺序单调；`prepack_end_us` 17.40、`route_first_post_us` 10.15、`paired_route_seen_us` 33.18、`pair_count_forward_us` 38.14、`receive_count_end_us` 41.81；`paired_first_arrive_us` 33.62、`paired_last_arrive_us` 138.36、`receive_buffers_ready_us` 72.58、`paired_mirror_post_us` 138.90、`mirror_last_arrive_us` 150.46、`rx_last_output_us` 166.22；`active_qps=8`、`quantized_rows=512`、`local_route_bytes=0`。
+- **Combine `route_exchanges=0`：** 全部 3 档 × 160 个 rank-iter 均为 0；`helper_rows=0`、`posted_helper_rows=0`、`early_rows=0`。`active_qps`/`return_qps`：BS1=1/1，BS32 均值 31.97/31.97，BS512=32/32；`owner_rows` 均值 1 / 31.97 / 511.19，`return_bytes` 均值 6144 / 196480 / 3144320。
+- **Combine BS512 跨机小计首末与接收观测：** `subtotal_post0_us` 均值 162.34（min 124.62 / max 226.07）、`subtotal_post7_us` 均值 299.80（282.86 / 314.38）；`first_return_us` 均值 51.06、`last_return_us` 均值 299.80、`last_observed_us` 均值 314.78（比末次提交晚约 15.0 µs）、`last_quiet_us` 均值 324.47、`final_last_us` 均值 315.53、`output_done_us` 均值 315.71。最慢 rank-iter `end_us`：BS1 58.317（r24 it6）、BS32 64.076（r30 it5）、BS512 337.377（r8 it8），last_role 均为 `remote_reduce`。
+- **供数模型（`roce_supply.csv`，单卡 25 GB/s 假设）：** BS1 gap 与断供均为 0；BS32 `max_card_post_gap_us` 均值 3.29（max 8.51），160 个 rank-iter 断供合计 585.5 µs、单次最大 6.01 µs、无 `clipped_runs`；BS512 gap 均值 9.74（max 26.22），断供合计 19858.1 µs、单次最大 25.89 µs、无 `clipped_runs`。该模型不含报文开销与真实 SQ 深度，仅作为供数缺口信号。
+
+### 产物与解析
+
+- 归档：`tests/ubx/results/ep32-overlap-r33/461c909798bf8bd7c4ad331ef2b656b95847e0f9/udma/ep32-overlap-r33-461c-20261230T0316Z/`
+- 包含 `cases.json`、`summary.json`、`summary.csv`、`ranks.csv`、`r33_summary.csv`、`iterations.csv`、`dc_total.csv`、`dispatch_tail.csv`、`combine_tail.csv`、`dispatch_cores.csv.gz`、`combine_cores.csv.gz`、`roce_posts.csv.gz`、`roce_supply.csv.gz`、各 BS 的 `result.json`/`dispatch_result.json`/`combine_result.json`、`environment.json`、`evidence_ranks.tar.gz`（32 rank `loaded_rank_*.json`、96 份 progress jsonl、dispatch/combine 各 rank 的 `cache.json`、`clock_alignment.json`、`stages/cache.json`、`stages/clock_alignment.json`、`stages/stages_00.json`，共 1088 成员）。
+- `report_ep32_r20.py` 基于合并后的 32 rank 目录一次通过（`--summary-csv r33_summary.csv`，退出码 0），全部 CSV 产出完整，无 isolated combine 的 RoCE trace 报错。
+
+### 环境与命令
+
+- CANN `/usr/local/Ascend/cann-9.2.T101`，venv `/data00/zyq/ep32-round5-venv`，Python 3.11.18，torch 2.7.1+cpu，torch_npu 2.7.1.post11.dev20261111，ascend-deepep 0.1.0.dev5。
+- 构建：两机分别在 `/data00/zyq/ep32-r33-461c-src` 重新构建 SHMEM 与 wheel（no-cache, no-build-isolation, no-deps），并产生各自 SHA256；运行前清空 `SHMEM_ROOT` 后重新导出，`TMPDIR` 指向本 run 的独立空目录。
+- 运行参数同协议：`--backend rdma --group-backend tcpstore --num-nodes 2 --num-processes 16 --num-tokens 1 32 512 --num-max-tokens-per-rank 512 --num-bytes 8589934592 --hidden 4096 --num-experts 640 --num-topk 8 --dtype bf16 --smooth shared --route normal --seed 0 --do-cpu-sync 0 --do-handle-copy 0 --warmup 5 --num-iters 10 --perf-tail 5 --clock-align --clock-align-mode graph --clock-align-lead-us 2000000 --clock-align-interval-us 50000 --clock-align-replays 1 --ep32-cache-lib <libspot_cache_flush.so> --ep32-stages`（由 `run_ep32_r20.sh` 注入并隔离）。
+- 本轮开始前两机 NPU 曾被其他容器任务占用，按规则只读等待至 16/16 空闲后启动；运行结束两机退出码均为 0，设备日志保留在各机 `/data00/zyq/r33_461c_run_node{0,1}.log`。
+
+---
 > [!IMPORTANT]
 > **更正（协议分支已前进到 `461c9097`）：** 远端协议分支在本报告推送后新增提交
 > `461c909798bf8bd7c4ad331ef2b656b95847e0f9`，引入独立 wheel 启动器并指出 f5c891c 期间 worker
 > 实际映射的是共享 venv 中旧 R27 库。核对本报告 `...1855Z` 的 `loaded_rank_000.json`，其加载路径为
 > `/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/`（共享 venv，未走隔离目录），
 > 与本轮协议要求的隔离启动不符。因此下方 f5c891c 的 `...1855Z` 通过结果**同样不能作为 R33 算子结论**，
-> 仅保留为历史记录；R33 需按最新提交 `461c9097` 用隔离 wheel 重测。当前两机 NPU 被其他容器任务占用，
-> 待用户确认/空闲后执行。
+> 仅保留为历史记录；R33 需按最新提交 `461c9097` 用隔离 wheel 重测。现已按 `461c9097` 完成隔离 wheel 复测（见下方最新章节），
+> f5c891c 及更早记录仅作历史保留。
 
 ## 通过复测 `f5c891cc10c7eaa40de53523850ebb7d61d5e595`（全新 JIT/端口，运行 `ep32-overlap-r33-f5c-20261229T1855Z`）
 
