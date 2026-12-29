@@ -1,0 +1,195 @@
+{
+ "protocol": "tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md",
+ "result_branch": "agent1/ep32-urma-prefetch-r21-results",
+ "code_branch": "agent1/ep32-urma-prefetch-r21",
+ "commit": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+ "attempt": 10,
+ "status": "partial_interrupted_pushed_immediately",
+ "started_utc": "2026-12-29T05:13:00Z (CST 13:13:00 watcher launch)",
+ "cases_json_mtime_utc": "2026-12-29T05:13Z",
+ "last_progress_utc": "2026-12-29T05:23:15Z case_00005 dispatch.graph (both nodes)",
+ "last_log_utc": "2026-12-29T05:23:32Z (profiler parse messages; no [R21_END]/WRAP_RC)",
+ "interruption": "Watcher and both node test processes disappeared after BS512 dispatch.graph profiling started; logs contain no Python traceback, no [R21_END], no WRAP_RC. Local watcher status file was later overwritten with \"2026-12-29 13:25 paused_by_user; watcher stopped; test stopped\"; agent1 did not kill the test. No new run had been launched at that time.",
+ "run_id": "12290513_vc28r1zo",
+ "run_directory_node0": "<WORK>/ep32-r21-src/benchmark-runs/12290513_vc28r1zo",
+ "run_directory_node1": "<WORK>/ep32-r21-src/benchmark-runs/12290513_vc28r1zo",
+ "completed_cases": [
+  {
+   "case_id": 0,
+   "bs": 1,
+   "correctness": "passed",
+   "modes": [
+    "dispatch",
+    "dispatch_stages",
+    "combine",
+    "combine_stages"
+   ]
+  },
+  {
+   "case_id": 1,
+   "bs": 32,
+   "correctness": "passed",
+   "modes": [
+    "dispatch",
+    "dispatch_stages",
+    "combine",
+    "combine_stages"
+   ]
+  },
+  {
+   "case_id": 2,
+   "bs": 128,
+   "correctness": "passed",
+   "modes": [
+    "dispatch",
+    "dispatch_stages",
+    "combine",
+    "combine_stages"
+   ]
+  },
+  {
+   "case_id": 3,
+   "bs": 256,
+   "correctness": "passed",
+   "modes": [
+    "dispatch",
+    "dispatch_stages",
+    "combine",
+    "combine_stages"
+   ]
+  },
+  {
+   "case_id": 4,
+   "bs": 448,
+   "correctness": "passed",
+   "modes": [
+    "dispatch",
+    "dispatch_stages",
+    "combine",
+    "combine_stages"
+   ]
+  }
+ ],
+ "incomplete_case": {
+  "case_id": 5,
+  "bs": 512,
+  "progress_phases_both_nodes": [
+   "prepare",
+   "dispatch.check",
+   "combine.check.0",
+   "combine.check.1",
+   "dispatch.graph"
+  ],
+  "artifacts_present": "all 32 ranks dispatch cache.json + clock_alignment.json + replay_00.json; no result.json, no stages/stages_00.json, no combine directory, no summary.json, no summary.csv"
+ },
+ "nodes": {
+  "node0": {
+   "role": "node0 (ranks 000-015)",
+   "wheel_sha256_in_build_log": "4e9e6430fc714d4acbd2e6dff2b378ff157adaaa59fa572ef14267519870ae4d",
+   "installed_libraries_from_loaded_rank_000": {
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "14915af35d6313a1aff596695fe70bd7ea2dbc613331219f7e9e8dae430eef4f",
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/libshmem.so": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "bc98f158318252421f332e64b2344d23a82631587da988aad9f956d758c102ef"
+   },
+   "run_log": "attempt10_node0.log.gz",
+   "build_log": "build_node0.log.gz",
+   "plan_log": "plan_ep32_r21_node0.txt"
+  },
+  "node1": {
+   "role": "node1 (ranks 016-031)",
+   "wheel_sha256_in_build_log": "4a6a20b0213f1eb619924b24509d251db29e6d6a4be49690b580f1578f3f585f",
+   "installed_libraries_from_loaded_rank_016": {
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "780c664e6a3dcbc9aa894cbee831fef4b33ae5d8dd897b7ec75667e311dd41d6",
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/libshmem.so": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+    "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "bc98f158318252421f332e64b2344d23a82631587da988aad9f956d758c102ef"
+   },
+   "run_log": "attempt10_node1.log.gz",
+   "build_log": "build_node1.log.gz",
+   "plan_log": "plan_ep32_r21_node1.txt"
+  }
+ },
+ "environment": {
+  "hardware": "2x Ascend 950 UBX, 16 NPU per node, EP32 (2 nodes x 16)",
+  "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+  "python": "Python 3.11 <WORK>/ep32-round5-venv/bin/python; package ascend-deepep 0.1.0.dev5",
+  "shmem_submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "shmem_libsha256": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+  "spot_cache_libsha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250",
+  "jit_cache_dir": "<WORK>/r21-jit-cache-20261229f",
+  "jit_manifest_files": [
+   "jit_manifest_node0.txt",
+   "jit_manifest_node1.txt"
+  ],
+  "run_env": {
+   "DEEPEP_NATIVE_ROCE": "1",
+   "DEEPEP_LL_BACKEND": "rdma",
+   "DEEPEP_EP32_UDMA": "1",
+   "DEEPEP_NPU_ARCH": "Ascend950",
+   "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+   "HCCL_SOCKET_IFNAME": "eth1",
+   "GLOO_SOCKET_IFNAME": "eth1",
+   "MASTER_PORT": "32872",
+   "DEEPEP_SHMEM_ENDPOINT": "tcp://<IP>:32873",
+   "NODE_RANK": "0 / 1",
+   "ASCEND_RT_VISIBLE_DEVICES": "0-15",
+   "EP_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229f",
+   "DJ_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229f",
+   "TMPDIR": "<WORK>/r21-tmp-20261229f",
+   "SPOT_CACHE_LIB": "<WORK>/ep32-l2-libs/libspot_cache_flush.so",
+   "ulimit_Sn": "65536"
+  }
+ },
+ "run": {
+  "bs_list_planned": [
+   1,
+   32,
+   128,
+   256,
+   448,
+   512
+  ],
+  "bs_list_completed": [
+   1,
+   32,
+   128,
+   256,
+   448
+  ],
+  "route": "normal",
+  "M": 512,
+  "H": 4096,
+  "num_experts": 640,
+  "num_topk": 8,
+  "dtype": "bf16",
+  "smooth": "shared",
+  "seed": 0,
+  "init_count": 1,
+  "warmup": 5,
+  "graph_rounds": 10,
+  "tail_rounds": 5,
+  "result_note": "partial only: 5/6 BS complete with correctness=passed; BS512 only dispatch.graph profiling started; no final summary.json/summary.csv/r21_summary.csv produced by harness for this interrupted run"
+ },
+ "evidence": {
+  "attempt10_results_5cases.jsonl": "exact 5 per-case result JSON lines from node0 log (BS 1/32/128/256/448)",
+  "attempt10_partial_summary.csv": "derived partial summary (clean/stages mean/fastest/slowest/spread) from the 5 result JSON lines",
+  "attempt10_rank_means.csv": "derived per-rank tail-5 means and distribution stats for 5 BS x dispatch/combine x clean/stages",
+  "attempt10_dispatch_cores.csv / attempt10_combine_cores.csv": "derived core timelines from stages_00.json for the 5 completed cases (tail 5 rounds)",
+  "accuracy/case_*_result.json": "5 completed case result.json with comparison metadata (route sha, clock alignment, env)",
+  "accuracy_summary_partial.json": "correctness/waits/profiled_replay summary for completed cases",
+  "validation_checks_partial.json": "machine-readable partial validation checks and missing items",
+  "attempt10_raw_timeline_ranks000_015.tar.gz / ranks016_031.tar.gz": "sanitized per-rank raw clock_alignment.json, replay_00.json, stages/stages_00.json, cache.json, progress_rank jsonl; profiler replay_00 binary payload dirs excluded (left on nodes in original run dir)",
+  "attempt10_node0.log.gz / node1.log.gz": "sanitized full run logs",
+  "build_node0.log.gz / build_node1.log.gz / plan_ep32_r21_node*.txt / jit_manifest_node*.txt": "build/plan/JIT evidence"
+ },
+ "missing_or_unavailable": [
+  "BS512 final result.json/summary data and correctness=passed record (run interrupted while case_00005 was in dispatch.graph profiling)",
+  "BS512 combine artifacts (no combine directory or result)",
+  "BS512 stages/stages_00.json and clean combine/dispatch timing summary (no case5 result JSON lines)",
+  "harness summary.json, official r21_summary.csv, report_ep32_r20.py generated official dispatch_cores.csv/combine_cores.csv (script requires completed world_size=32 summary.json)",
+  "numeric max error / first mismatch sample details not emitted by harness because all completed cases passed correctness=passed; only correctness field and comparison metadata persisted",
+  "L2 regression gate / unflushed diagnostic control: R21 protocol does not define an unflushed control in this round; cache.json records flushed configuration",
+  "profiler replay_00 raw binary output directories excluded from pushed archives due size; retained in original run directory on both nodes"
+ ]
+}
