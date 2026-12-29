@@ -1133,13 +1133,14 @@ def ep32_fold_pitch(capacity):
 def verify_ep32_folds(words, capacity, rank, routes, experts):
     """Independently decode the four FoldLane regions in the correctness pass."""
     pitch = ep32_fold_pitch(capacity)
+    headers = words[:32:8]
     gates = struct.unpack("<8I", struct.pack("<8f", *((k + 1) / 32 for k in range(8))))
     for role in range(4):
         source = rank ^ (role * 8)
         n = len(routes[source])
         if words[role * 8] != n + 1:
             raise AssertionError(f"EP32 fold length rank={rank} source={source} role={role} "
-                                 f"actual={words[role * 8] - 1} expected={n}")
+                                 f"headers={headers} actual={words[role * 8] - 1} expected={n}")
         for t, ids in enumerate(routes[source]):
             lane, row = (t % 8, t // 8) if n <= 32 else (t // 8 % 8, t // 64 * 8 + t % 8)
             start = 32 + (role * min(capacity, 8) + lane) * pitch + row * 10
@@ -1156,7 +1157,8 @@ def verify_ep32_folds(words, capacity, rank, routes, experts):
                 continue
             if actual != expected:
                 raise AssertionError(f"EP32 fold rank={rank} source={source} role={role} token={t} "
-                                     f"lane={lane} row={row} words={actual} expected={expected}")
+                                     f"lane={lane} row={row} byte={4 * start} headers={headers} "
+                                     f"words={actual} expected={expected}")
 
 
 def verify_group4_source_metadata(handle, args, world, rank, routes):

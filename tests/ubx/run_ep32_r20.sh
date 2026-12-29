@@ -15,6 +15,7 @@ else
     : "${MASTER_ADDR:?set rank-zero address}" "${MASTER_PORT:?set TCPStore port}"
     : "${NODE_RANK:?0 or 1}" "${DEEPEP_SHMEM_ENDPOINT:?set SHMEM endpoint}"
     : "${SPOT_CACHE_LIB:?set absolute path to moe-comm-bench libspot_cache_flush.so}"
+    "${PYTHON:-python3}" tests/ubx/check_ep32_install.py >&2
     [[ -r "$SPOT_CACHE_LIB" ]] || { echo "Missing cache library: $SPOT_CACHE_LIB" >&2; exit 2; }
 fi
 [[ "$DEEPEP_EP32_UDMA" =~ ^[01]$ && "$NODE_RANK" =~ ^[01]$ ]] || exit 2
