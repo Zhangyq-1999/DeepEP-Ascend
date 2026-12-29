@@ -417,6 +417,18 @@ public:
 #endif
         if (!defer) SubmitPending();
     }
+    // Submit a packet that has already been materialized in symmetric GM. This
+    // is used by the EP32 token-dedup relay after the sender has quantized and
+    // packed its complete local token slice.
+    __aicore__ inline void EnqueueGm(uint32_t peer, uint64_t offset, __gm__ uint8_t* source)
+    {
+        if (count_ == capacity_) Retire(false);
+        Check(args_, peer, offset, bytes_);
+        Put(args_, peer, RemoteAddress(args_, peer, offset), source, bytes_,
+            workspaceBase_ + uint64_t(count_) * kWorkspaceBytes);
+        peerMask_[peer / 32U] |= 1U << (peer % 32U);
+        ++count_;
+    }
     __aicore__ inline void SubmitPending()
     {
         if (!staged_) return;

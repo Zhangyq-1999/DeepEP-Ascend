@@ -17,7 +17,7 @@
 - EP32 intra-host traffic remains FM/Clos. Cross-host return uses the existing same-card relay and one writer per physical QP.
 - Relay done markers cover sender and partial-reducer producers. Final-only receiver cores do not participate in the relay completion scan.
 - Dispatch retains the existing EP16-derived two-stage Smooth INT8 quantize/pack pipeline and Group8 `rank ^ 16` cross-host relay. No intra-host RDMA diversion is enabled.
-- Group8 Dispatch sends one cross-host relay payload per token with a compact expert/q/topk route list. The paired card expands that list into destination rows. Same-host routes remain separate FM/Clos tasks.
+- Group8 Dispatch first quantizes and packs the local cross-host token slice into symmetric GM, then submits one RDMA payload per token. Each payload carries a compact expert/q/topk route list. The paired card expands that list into destination rows. Same-host routes remain separate FM/Clos tasks.
 
 The EP16 fixed codec, fixed wave mailbox and short-row wire coalescing remain separate experiments because EP32 uses world32 direct triples and a different fixed packet layout.
 
@@ -54,6 +54,7 @@ Return clean and stage profile for every BS.
 - subtotal return, DIRECT arrival and final source-token aggregation end
 - actual bytes and effective bandwidth from first submission to last observed arrival
 - cross-host relay payload count versus expanded expert-row count, token dedup ratio and destination expansion count
+- time from first token quantization to first RDMA submission, and time from last quantization to last RDMA submission
 - fastest/slowest rank and spread
 - L2 flush, activation prefetch, ICache flush and clock alignment time separately
 - precision, empty route, mask, duplicate TopK, full capacity, unequal BS and repeated SQ/receive-buffer wrap

@@ -11,7 +11,7 @@ R19 follows the comparison with EP16 `perf/ep16-combine-triples` at `8949092c`.
 | EP16 two-row FP32 reduction | R18 implementation remains enabled for partial and final aggregation. |
 | Public transport submission | R18 removed the generic path's private WQE builder. |
 | Relay completion ownership | EP32 relay completion now waits for sender and partial-reducer producers only. Final-only receiver cores are excluded from the marker scan. |
-| Cross-host token payload dedup | Group8 Dispatch now packs one cross-host relay payload per token with a compact expert/q/topk list. The paired card expands the list into destination expert rows. Same-host routes remain individual FM/Clos tasks. |
+| Cross-host token payload dedup | Group8 Dispatch now quantizes and packs one cross-host relay payload per token into symmetric GM, then submits the complete local token slice through the RDMA batch. The paired card expands the compact expert/q/topk list into destination expert rows. Same-host routes remain individual FM/Clos tasks. |
 
 ## Dispatch audit
 

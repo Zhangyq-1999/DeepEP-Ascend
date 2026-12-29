@@ -628,6 +628,7 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayout {
         alignas(kNumUbAlignmentBytes) float smooth_products[kSmoothTableWords];
         alignas(kNumUbAlignmentBytes) uint8_t smooth_token[kSmoothTokenBytes];
         alignas(kNumUbAlignmentBytes) float smooth_max[8];
+        alignas(kNumUbAlignmentBytes) uint32_t relay_tokens[kNumPerCoreTokens];
     };
     // Receiver stage. Probe tables live in the receiver buffer overlay so a
     // sender core never reserves them.
@@ -1535,6 +1536,7 @@ struct SenderPhaseState {
     uint32_t input_sequence = 0U, cached_tail_entries = 0U;
     bool has_scratch = false, full_mesh_first_hop = false, use_ep32_relay = false;
     uint32_t work_count = 0U, start = 0U, count = 0U, packets = 0U, direct_count = 0U;
+    uint32_t relay_count = 0U;
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     profile::DeviceProfile* packet_profile = nullptr;
 #endif
@@ -1788,8 +1790,12 @@ __aicore__ inline void sender_send_packet(DispatchContext& ctx, __ubuf__ Layout*
                 if (st.use_ep32_relay) {
                     const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
                     const uint64_t relayOffset = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                                 (uint64_t(token) * Layout::kNumTopk + firstK) * data_.tokenStride;
-                    st.rdma_batch.Enqueue(pair, relayOffset, out, lanes_ > 1U);
+                                                 uint64_t(token) * data_.tokenStride;
+                    asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(ctx.view.local_ptr() + relayOffset),
+                                         reinterpret_cast<__ubuf__ uint8_t*>(out), 1U, uint32_t(data_.tokenStride),
+                                         asc_store_l2_cache_mode::NOTALLOC_CLEAN, uint32_t(data_.tokenStride),
+                                         math::align(uint32_t(data_.tokenStride), 32U));
+                    st.relay_tokens[st.relay_count++] = token;
                 } else {
                     st.rdma_batch.Enqueue(destination, offset, out, lanes_ > 1U);
                 }
@@ -1948,6 +1954,22 @@ __aicore__ inline void sender_send_with_dedup(DispatchContext& ctx, __ubuf__ Lay
                                               sender_get_expert_count(ub, expert, (start_ + token) * k_ + k), 0U);
             sourceWeights_[token * k_ + k] = routeWeights_[token * k_ + k];
         }
+    }
+}
+
+template <class Layout>
+__aicore__ inline void sender_flush_ep32_relay(DispatchContext& ctx, SenderPhaseState& st) {
+    if constexpr (Layout::kEp32TwoByEight) {
+        if (!st.use_ep32_relay || !st.relay_count) return;
+        using data_layout = typename Layout::layout_t;
+        constexpr uint32_t stride = uint32_t(data_layout::kData.tokenStride);
+        const uint32_t pair = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
+        for (uint32_t i = 0U; i < st.relay_count; ++i) {
+            const uint64_t offset = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                    uint64_t(st.relay_tokens[i]) * stride;
+            st.rdma_batch.EnqueueGm(pair, offset, ctx.view.local_ptr() + offset);
+        }
+        st.relay_count = 0U;
     }
 }
 
@@ -2185,6 +2207,7 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
         sender_send_with_dedup<Layout, XType>(ctx, ub, st);
     else
         sender_send_without_dedup<Layout, XType>(ctx, ub, st);
+    sender_flush_ep32_relay<Layout>(ctx, st);
     st.rdma_batch.SubmitPending();
     if (profile) profile->Mark<39>();  // w39: send_packets_issue_end
     SenderInputOperations<Layout, XType> operations{ctx, ub, st};
