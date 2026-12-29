@@ -11,10 +11,11 @@ R19 follows the comparison with EP16 `perf/ep16-combine-triples` at `8949092c`.
 | EP16 two-row FP32 reduction | R18 implementation remains enabled for partial and final aggregation. |
 | Public transport submission | R18 removed the generic path's private WQE builder. |
 | Relay completion ownership | EP32 relay completion now waits for sender and partial-reducer producers only. Final-only receiver cores are excluded from the marker scan. |
+| Cross-host token payload dedup | Group8 Dispatch now packs one cross-host relay payload per token with a compact expert/q/topk list. The paired card expands the list into destination expert rows. Same-host routes remain individual FM/Clos tasks. |
 
 ## Dispatch audit
 
-The current EP32 Dispatch already performs Smooth INT8 quantization in the sender UB before packet packing, uses two input stages, and routes cross-host traffic through `rank ^ 16` same-card relay for Group8. Intra-host cross-group traffic uses the local FM/Clos path because `remote_write()` is false for same-host peers. The Dispatch relay uses one RDMA batch owner per sender core, which supplies at least eight independent QP owners on the EP32 Group8 path.
+The current EP32 Dispatch performs Smooth INT8 quantization in the sender UB before packet packing, uses two input stages, routes cross-host traffic through `rank ^ 16` same-card relay for Group8, and now sends one relay payload per token with its remote route list. Intra-host cross-group traffic uses the local FM/Clos path because `remote_write()` is false for same-host peers. The Dispatch relay uses one RDMA batch owner per sender core, which supplies at least eight independent QP owners on the EP32 Group8 path.
 
 The remaining Dispatch limitation is that quantization is pipelined per token and packet. It does not yet materialize a complete rank-sized quantized buffer before sending. Making that change would increase UB/HBM staging and needs a separate device profile, so R19 keeps the proven two-stage quantize/pack overlap.
 
