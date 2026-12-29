@@ -1,7 +1,7 @@
 # Agent1 EP32 R18 EP16 migration audit and code
 
 - Code branch: `agent1/ep32-ep16-full-migrate-r18`
-- Commit: `a772b5a`
+- Commit: `1c41ecf`
 - Protocol: `tests/ubx/PROTOCOL_EP32_EP16_MIGRATION_R18.md`
 - Audit: `tests/ubx/EP32_EP16_MIGRATION_AUDIT_R18.md`
 - Result branch: `agent1/ep32-ep16-full-migrate-r18-results`
