@@ -14,16 +14,14 @@ inline constexpr aclshmemx_udma_op_config_t deferRo{0U, 0U, 0U, ACLSHMEMX_UDMA_O
 template <uint32_t Step, uint32_t Index, uint32_t Local, uint32_t Capacity>
 __simt_vf__ __launch_bounds__(32) inline void CompactRoutes(__ubuf__ const uint32_t* headers,
         __ubuf__ uint32_t* list, __ubuf__ uint32_t* counts, uint32_t group, uint32_t source,
-        uint32_t start, uint32_t n, uint32_t valid)
+        uint32_t start, uint32_t n)
 {
     const uint32_t lane = threadIdx.x;
-    const bool mirror = lane < n && (headers[lane * Step + 4U] & (1U << (group ^ 1U)));
-    const uint32_t active = asc_ballot(mirror);
     uint32_t running = 0U;
     for (uint32_t base = 0; base < 64U; base += 32U) {
         const uint32_t row = (base + lane) >> 3U, k = lane & 7U;
         auto* hdr = headers + row * Step;
-        const bool present = row < n && ((valid >> row) & 1U) && k < hdr[5];
+        const bool present = row < n && k < hdr[5];
         const uint32_t entry = present ? hdr[Index + k * 2U] : 0U;
         const uint32_t expert = entry & 65535U, peer = expert / Local;
         const bool keep = present && (peer >> 3U) == group;
@@ -43,7 +41,6 @@ __simt_vf__ __launch_bounds__(32) inline void CompactRoutes(__ubuf__ const uint3
         running += __popc(mask);
     }
     if (lane < 8U) counts[lane] = running;
-    if (lane == 0U) counts[8] = active;
 }
 
 // Build the route image while the first quantization input is in flight.
@@ -110,17 +107,17 @@ struct Fanout {
     static constexpr uint32_t localExperts = L::kNumLocalExperts;
     static constexpr uint32_t batch = 8U;
     static constexpr uint32_t depth = 8U;
-    static constexpr uint32_t descriptors = 64U * 8U * sizeof(uint32_t) + 96U;
+    static constexpr uint32_t descriptors = 64U * 8U * sizeof(uint32_t) + 32U;
     static constexpr uint32_t indexOffset = data.relayReadIndexWireOffset - data.headerWireOffset;
     static constexpr uint32_t metaBytes = DispatchDedupAlign(indexOffset + Layout::kNumTopk * 8U, 32U);
     static constexpr bool supported = Layout::kNumTopk == 8U && Layout::kNumVecCores >= 40 && Layout::kSenderLanes >= 2 &&
-        data.packedPayloadBytes >= descriptors + 2U * depth * metaBytes && plan.end + 2U * qps * 512U <= data.relayOffset + data.relayBytes;
+        data.packedPayloadBytes >= descriptors + 2U * depth * metaBytes;
 
     Context& ctx;
     __ubuf__ Layout* ub;
     uint32_t used = 0U;
 #ifdef DEEPEP_EP32_STAGES
-    uint64_t first = 0, last = 0, loadWait = 0, issue = 0, markerWait = 0;
+    uint64_t first = 0, last = 0, loadWait = 0, issue = 0;
     uint32_t fm = 0, clos = 0, mirrors = 0, self = 0, submits = 0, runs = 0, prefetch = 0, requests = 0;
 #endif
 
@@ -172,44 +169,27 @@ struct Fanout {
 #endif
     }
 
-    // Adjacent active rows share a request. Publish the bitmap on the same
-    // ordered SQ, from a separate per-stripe TX record which survives Quiet.
+    // Reuse the immutable paired TX/RX stripe and its existing ready record.
+    // The receiver expands only matching routes from each original header.
     __aicore__ inline void Mirror(__gm__ uint8_t* src, uint64_t image, uint64_t done,
-                                  uint32_t count, uint32_t start, uint64_t active)
+                                  uint32_t qp, bool paired, Stripe stripe)
     {
         const uint32_t peer = ctx.view.rank ^ 8U;
         const uint64_t base = ctx.window_offset;
+        const uint64_t off = uint64_t(stripe.begin) * stride;
+        const uint32_t rows = stripe.end - stripe.begin;
         auto* local = ctx.view.local_ptr() + base;
-        const uint64_t tx = done + 2U * qps * 512U;
-        auto* word = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.sender.hidden[0] + descriptors - 32U);
-        word[0] = ctx.magic;
-        word[1] = count;
-        word[2] = ~ctx.magic;
-        word[3] = uint32_t(active);
-        word[4] = uint32_t(active >> 32U);
-        asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
-        asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-        asc_copy_ub2gm_align(local + tx, reinterpret_cast<__ubuf__ uint8_t*>(word), 1U, 32U,
-                             asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-        asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
+        auto* ready = local + (paired ? plan.done + uint64_t(qp) * 512U
+                                      : plan.mirror - uint64_t(qps - qp) * 512U);
         aclshmemx_submit_state_t state{};
-        uint32_t pending = 0U;
-        auto* dst = comm::RemoteAddress(ctx.view, peer, base + image);
-        while (active) {
-            const uint32_t bit = uint32_t(__builtin_ctzll(active));
-            const uint64_t rest = active >> bit;
-            const uint32_t n = rest == ~uint64_t(0U) ? 64U : uint32_t(__builtin_ctzll(~rest));
-            const uint32_t off = (start + bit) * stride;
-            Submit(peer, dst + off, src + off, n * stride, state, ++pending == batch);
-            pending &= batch - 1U;
-            active &= active + (uint64_t(1U) << bit);
+        Submit(peer, comm::RemoteAddress(ctx.view, peer, base + image + off),
+               src + off, rows * stride, state, false);
+        Submit(peer, comm::RemoteAddress(ctx.view, peer, base + done), ready, 32U, state, true, true);
 #ifdef DEEPEP_EP32_STAGES
-            ++runs;
-            mirrors += n;
+        ctx.profile->Detail(paired ? 63U : 30U, last);
+        ++runs;
+        mirrors += rows;
 #endif
-        }
-        asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
-        Submit(peer, comm::RemoteAddress(ctx.view, peer, base + done), local + tx, 32U, state, true, true);
     }
 
     __aicore__ inline void Load(__gm__ uint8_t* src, uint32_t pos, uint32_t n, uint32_t lane)
@@ -222,8 +202,8 @@ struct Fanout {
         asc_sync_notify(PIPE_MTE2, PIPE_V, event_t(lane));
     }
 
-    __aicore__ inline void Expand(uint32_t role, uint32_t source, uint32_t count, Stripe stripe,
-                                  uint64_t input, uint64_t image, uint64_t done, uint64_t valid)
+    __aicore__ inline void Expand(uint32_t role, uint32_t source, uint32_t qp, Stripe stripe,
+                                  uint64_t input, uint64_t image, uint64_t done)
     {
         const uint32_t rank = ctx.view.rank;
         auto* local = ctx.view.local_ptr() + ctx.window_offset;
@@ -231,40 +211,16 @@ struct Fanout {
         auto* arena = ub->buffers.sender.hidden[0];
         auto* list = reinterpret_cast<__ubuf__ uint32_t*>(arena);
         auto* sizes = list + 8U * 64U;
-        auto* mark = arena + descriptors - 32U;
-        auto* words = reinterpret_cast<__ubuf__ uint32_t*>(mark);
-        const bool secondary = (role & 1U) != 0U;
         uint32_t lane = 0U, busy = 0U, selfSlot = 0U;
-        if (!secondary) Load(src, stripe.begin, math::min<uint32_t>(depth, stripe.end - stripe.begin), lane);
+        Load(src, stripe.begin, math::min<uint32_t>(depth, stripe.end - stripe.begin), lane);
+        if (!(role & 1U)) Mirror(src, image, done, qp, role == 2U, stripe);
         for (uint32_t pos = stripe.begin; pos < stripe.end; pos += depth, lane ^= 1U) {
             const uint32_t n = math::min<uint32_t>(depth, stripe.end - pos);
             const uint32_t next = pos + n, other = lane ^ 1U;
-            const uint64_t tile = done + ((pos - stripe.begin) / depth) * 32U;
 #ifdef DEEPEP_EP32_STAGES
-            uint64_t begin = ctx.profile->Clock();
+            const uint64_t begin = ctx.profile->Clock();
 #endif
-            if (secondary) {
-                // First tile's header was read to discover the source length.
-                if (tile != done) {
-                    do {
-                        asc_copy_gm2ub_align(mark, local + tile, 1U, 32U, 0U, 0U, false,
-                                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-                        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-                        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-                    } while (words[0] != ctx.magic || words[2] != ~ctx.magic);
-                    valid = words[3];
-                }
-#ifdef DEEPEP_EP32_STAGES
-                if (tile != done) {
-                    const uint64_t ready = ctx.profile->Clock();
-                    markerWait += ready - begin;
-                    begin = ready;
-                }
-                if (role == 3U && next == stripe.end) ctx.profile->Detail(106U, begin);
-#endif
-                if (!valid) continue;
-                Load(src, pos, n, lane);
-            } else if (next < stripe.end) {
+            if (next < stripe.end) {
                 Load(src, next, math::min<uint32_t>(depth, stripe.end - next), other);
 #ifdef DEEPEP_EP32_STAGES
                 ++prefetch;
@@ -273,19 +229,11 @@ struct Fanout {
             asc_sync_wait(PIPE_MTE2, PIPE_V, event_t(lane));
             auto* hdr = reinterpret_cast<__ubuf__ const uint32_t*>(arena + descriptors + lane * depth * metaBytes);
             asc_vf_call<CompactRoutes<metaBytes / 4U, indexOffset / 4U, localExperts, capacity>>(
-                dim3(32), hdr, list, sizes, rank >> 3U, source, pos, n, secondary ? uint32_t(valid) : 255U);
+                dim3(32), hdr, list, sizes, rank >> 3U, source, pos, n);
             asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
             asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
 #ifdef DEEPEP_EP32_STAGES
             loadWait += ctx.profile->Clock() - begin;
-#endif
-            if (!secondary) Mirror(src, image, tile, count, pos, sizes[8]);
-#ifdef DEEPEP_EP32_STAGES
-            if (role == 2U && (pos == stripe.begin || next == stripe.end)) {
-                const uint64_t posted = ctx.profile->Clock();
-                if (pos == stripe.begin) ctx.profile->Detail(63U, posted);
-                if (next == stripe.end) ctx.profile->Detail(30U, posted);
-            }
 #endif
             // Skip empty bins. Serve a single batch before revisiting any
             // busy peer, keeping the compacted slot order within the queue.
@@ -344,7 +292,6 @@ struct Fanout {
         }
 #ifdef DEEPEP_EP32_STAGES
         // Sender-only aliases of receive records. Never extend the native layout.
-        ctx.profile->Detail(31U, markerWait);
         ctx.profile->Detail(37U, requests);
         ctx.profile->Detail(96U, first);
         ctx.profile->Detail(97U, last);

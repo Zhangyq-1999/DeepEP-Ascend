@@ -58,8 +58,7 @@ def core_rows(path, operation, batch, tail):
             counts += ["local_rows", "encoder_rows", "expert_read_bytes", "local_mte_bytes", "helper_rows"]
     overlap = "scatter_read_end_or_prefix_steps" in fields
     if dispatch and "stripe_poll_begin" in fields:
-        marks += ["stripe_poll_begin", "paired_first_tile", "paired_last_tile", "mirror_remote_tail_arrive"]
-        ticks.append("marker_wait_ticks")
+        marks += ["stripe_poll_begin", "paired_mirror_post", "local_mirror_post"]
         counts += ["stripe_probes", "udma_requests"]
     samples = trace["samples"]
     if len(samples) < tail:
@@ -80,10 +79,9 @@ def core_rows(path, operation, batch, tail):
                 # These are neither queue timestamps nor traffic counters.
                 for name in fields[96:108]:
                     row[name] = 0
-            if dispatch and "mirror_remote_tail_arrive" in fields:
+            if dispatch and "paired_mirror_post" in fields:
                 sender = role != "receive"
-                row["paired_last_tile"] = row[fields[30]] if sender else 0
-                row["marker_wait_ticks"] = row[fields[31]] if sender else 0
+                row["local_mirror_post"] = row[fields[30]] if sender else 0
                 row["udma_requests"] = row[fields[37]] if sender else 0
             out = dict(bs=batch, rank=trace["rank"], iteration=iteration, core=core, role=role,
                        last_core=int(row[end] == last), entry_cycle=row[begin],
@@ -194,7 +192,7 @@ def dispatch_tails(path):
             out = dict(bs=bs, rank=rank, iteration=iteration, last_core=last["core"],
                        mirror_last=int(last in mirror), end_us=last["end_us"],
                        paired_seen_us=latest(paired, "paired_stripe_arrive_us"),
-                       first_tile_post_us=latest(paired, "paired_first_tile_us"),
+                       local_mirror_post_us=latest(rows, "local_mirror_post_us"),
                        prepack_end_us=latest(rows, "prepack_end_us"),
                        quantized_rows=sum(int(r["quantized_rows"]) for r in rows),
                        prepack_workers=sum(int(r["quantized_rows"]) > 0 for r in rows),
@@ -202,10 +200,9 @@ def dispatch_tails(path):
                        last_rdma_post_us=latest(rows, "rdma_last_post_us"),
                        receive_count_end_us=latest(receivers, "recv_count_end_us"),
                        receive_buffers_ready_us=latest(receivers, "receive_buffers_ready_us"),
-                       last_tile_post_us=latest(paired, "paired_last_tile_us"),
+                       paired_mirror_post_us=latest(paired, "paired_mirror_post_us"),
                        paired_submit_us=latest(paired, "udma_last_submit_us"),
                        mirror_seen_us=latest(mirror, "mirror_remote_arrive_us"),
-                       mirror_tail_seen_us=latest(mirror, "mirror_remote_tail_arrive_us"),
                        mirror_submit_us=latest(mirror, "udma_last_submit_us"),
                        mirror_quiet_us=latest(mirror, "udma_quiet_end_us"),
                        mirror_end_us=latest(mirror, "end_us"), receive_end_us=latest(receivers, "end_us"))
@@ -217,7 +214,7 @@ def dispatch_tails(path):
             else:
                 out["after_submit_exposed_us"] = ""
             for label, group in (("paired", paired), ("mirror", mirror)):
-                for name in ("marker_wait_ticks_us", "directory_wait_ticks_us", "udma_issue_ticks_us"):
+                for name in ("directory_wait_ticks_us", "udma_issue_ticks_us"):
                     out[f"{label}_{name}"] = latest(group, name)
                 for name in ("udma_requests", "udma_batches"):
                     out[f"{label}_{name}"] = sum(int(r[name]) for r in group if r.get(name))

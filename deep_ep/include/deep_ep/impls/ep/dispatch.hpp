@@ -2281,7 +2281,6 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
                 asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
             } while (words[0] != ctx.magic || words[2] != ~ctx.magic);
             count = words[1];
-            if (mirror) valid = uint64_t(words[3]) | (uint64_t(words[4]) << 32U);
         }
 #ifdef DEEPEP_EP32_STAGES
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
@@ -2291,11 +2290,12 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         if constexpr (decltype(fanout)::supported) {
             // Source length arrives in the stripe marker, including uneven batches.
             if (count >= 32U) {
-                fanout.Expand(role, source, count, stripe, input, image, done, valid);
+                fanout.Expand(role, source, qp, stripe, input, image, done);
                 continue;
             }
         }
 #endif
+        if (mirror) valid = uint64_t(words[3]) | (uint64_t(words[4]) << 32U);
         for (uint32_t start = stripe.begin; start < stripe.end; start += Layout::kSenderLanes) {
             const uint32_t batch = math::min<uint32_t>(Layout::kSenderLanes, stripe.end - start);
             if (mirror && !(valid & (((1ULL << batch) - 1ULL) << (start - stripe.begin)))) continue;

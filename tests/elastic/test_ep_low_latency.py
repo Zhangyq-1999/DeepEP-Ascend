@@ -2052,10 +2052,9 @@ def dispatch_stage_layout(native):
     reference = native.low_latency_reference_profile_layout()
     fields = list(reference["words"])
     fields[22:24] = ["stripe_poll_begin", "stripe_probes"]
-    fields[30:32] = ["receive_prefix_or_paired_last_tile", "receive_tasks_or_marker_wait_ticks"]
+    fields[30] = "receive_prefix_or_local_mirror_post"
     fields[37] = "receive_tasks_or_udma_requests"
-    fields[63] = "paired_first_tile"
-    fields[106] = "mirror_remote_tail_arrive"
+    fields[63] = "paired_mirror_post"
     fields[96:106] = [
         "udma_first_submit", "udma_last_submit", "udma_batches", "udma_expert_rows", "udma_mirror_runs",
         "udma_issue_ticks", "directory_wait_ticks", "directory_prefetches", "udma_quiet_begin", "udma_quiet_end",
