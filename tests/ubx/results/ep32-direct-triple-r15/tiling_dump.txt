@@ -1,0 +1,2 @@
+rdma True hex 01000000001000008002080b00020008 {"bs": 1, "h": 4096, "topK": 8, "experts": 640, "numMaxTokensPerRank": 512, "dtype": 11, "quantMode": 0, "tilingKey": 8}
+rdma False hex 01000000001000008002080b00020000 {"bs": 1, "h": 4096, "topK": 8, "experts": 640, "numMaxTokensPerRank": 512, "dtype": 11, "quantMode": 0, "tilingKey": 0}
