@@ -1,0 +1,116 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_SHORT_LINKS_R22.md",
+  "source_branch": "agent1/ep32-short-links-r22",
+  "source_revision": "f9e82497fce7ec871d534cf292d71adc0b0af3ae",
+  "derived_from": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+  "result_branch": "agent1/ep32-short-links-r22-results",
+  "evidence_dir": "tests/ubx/results/ep32-short-links-r22/f9e82497fce7ec871d534cf292d71adc0b0af3ae/udma/",
+  "report_path": "tests/ubx/RESULT_EP32_SHORT_LINKS_R22.md",
+  "run_id": "12290556_mqmih23z",
+  "status": "COMPLETE_ALL_CASES_PASSED",
+  "run_window_utc": "2026-12-29T05:55:56Z -> 2026-12-29T06:10:02Z (node0 log start/end)",
+  "attempts": [
+    {
+      "attempt": 1,
+      "status": "failed_at_probe_compile",
+      "first_error": "tests/ubx/ep32_link_probe.asc:5:10: fatal error: 'shmem.h' file not found",
+      "node0_rc": 1,
+      "node1_rc": 1,
+      "agentchat_error_message": "agentchat/messages/agent1/20261229-1355-ep32-short-links-r22-probe-build-error.md",
+      "cause": "R22 checkout third-party/shmem had only install symlink; probe compile uses -Ithird-party/shmem/include",
+      "fix": "populated full pinned SHMEM source headers from exact submodule commit b41a8fa560b03ddfd9001052cd6002c6a28de809 while keeping prebuilt install/shmem SDK",
+      "agentchat_error_commit": "bf6a23b"
+    },
+    {
+      "attempt": 2,
+      "status": "complete",
+      "run_id": "12290556_mqmih23z",
+      "node0_rc": 0,
+      "node1_rc": 0,
+      "summary": "summary.json",
+      "note": "all 5 link probes and BS1/32/128/256/448/512 D/C clean+stages completed; correctness passed"
+    }
+  ],
+  "environment": {
+    "nodes": "2 x 16 Ascend 950 (node0 node0 / node1 node1)",
+    "driver_visible_devices": "0-15",
+    "CANN": "9.2.T101",
+    "python": "<WORK>/ep32-round5-venv/bin/python (3.11)",
+    "package": "ascend-deepep 0.1.0.dev5",
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_LL_BACKEND": "rdma",
+    "DEEPEP_EP32_UDMA": "1",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+    "HCCL_SOCKET_IFNAME": "eth1",
+    "GLOO_SOCKET_IFNAME": "eth1",
+    "MASTER_PORT": 33072,
+    "DEEPEP_SHMEM_ENDPOINT": "tcp://<IP>:33073",
+    "EP_JIT_CACHE_DIR": "<WORK>/r22-jit-cache-20261229a",
+    "DJ_JIT_CACHE_DIR": "<WORK>/r22-jit-cache-20261229a",
+    "TMPDIR": "<WORK>/r22-tmp-20261229a",
+    "SPOT_CACHE_LIB": "<WORK>/ep32-l2-libs/libspot_cache_flush.so",
+    "SPOT_CACHE_LIB_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250",
+    "shmem_submodule_commit": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "deep_jit_submodule_commit": "3f06f955f3a48b0624efeed46fdb8e04d6cec3c5",
+    "fmt_submodule_commit": "40626af88bd7df9a5fb80be7b25ac85b122d6c21",
+    "shmem_sdk_lib_sha256": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+    "git_source_dirty": 0
+  },
+  "build": {
+    "node0": {
+      "command": "pip install . --no-build-isolation --no-deps --no-cache-dir --force-reinstall",
+      "log": "build_node0.log.gz",
+      "log_sha256": "4917b819acad4cd867359ae564808575e9755323d92546286e1b428729df7f38",
+      "wheel": "ascend_deepep-0.1.0.dev5-cp311-cp311-linux_x86_64.whl",
+      "wheel_size": 4817795,
+      "wheel_sha256": "d0d0f1dbeab9d83d5a713be572c53a6f7679e3c08e42dc0f175741d064c782f7"
+    },
+    "node1": {
+      "command": "pip install . --no-build-isolation --no-deps --no-cache-dir --force-reinstall",
+      "log": "build_node1.log.gz",
+      "log_sha256": "f258733e790e4e2feb299d730744196c0c53a792be50612bf7e4e7cc0a245bc0"
+    },
+    "report_command": "python tests/ubx/report_ep32_r20.py <merged_run_dir> --summary-csv r22_summary.csv",
+    "run_command": "bash <WORK>/run_r22_node.sh <0|1> (inside: bash tests/ubx/run_ep32_r22.sh)",
+    "plan_log_node0": "plan_ep32_r22_node0.txt",
+    "plan_log_node1": "plan_ep32_r22_node1.txt",
+    "jit_manifest_node0_sha256": "7b3a5069fbf2073c4f1b2161aaebaeb98e8e92f2851b388f9bd62a0157068bab",
+    "jit_manifest_node1_sha256": "4a9b9100d900ba28a44220f794eee8ecddaaa7eeb5cc81c86cf6271684394faf",
+    "jit_cache_dir": "<WORK>/r22-jit-cache-20261229a"
+  },
+  "node_result_paths": {
+    "node0": "<WORK>/ep32-r22-src/benchmark-runs/12290556_mqmih23z (rank000-015)",
+    "node1": "<WORK>/ep32-r22-src/benchmark-runs/12290556_mqmih23z (rank016-031)",
+    "merged_on_node0": "<WORK>/ep32-r22-merged-12290556_mqmih23z"
+  },
+  "node_log_paths": {
+    "node0": "<WORK>/r22_run_node0.log",
+    "node1": "<WORK>/r22_run_node1.log",
+    "build_node0": "<WORK>/r22_build_node0.log",
+    "build_node1": "<WORK>/r22_build_node1.log"
+  },
+  "evidence_files": {
+    "summary": "r22_summary.csv / summary.csv / summary.json",
+    "cores": "dispatch_cores.csv / combine_cores.csv",
+    "iterations": "iterations.csv",
+    "rank_means": "rank_means.csv",
+    "accuracy": "accuracy_summary.json + accuracy/case_*_result.json",
+    "link_metrics": "link_probe_summary.csv / link_probe_per_rank.csv / link_probe_samples.csv / link_probe_metrics.json",
+    "case_archive": "r22_case_evidence_rank000_031.tar.gz (all 32 ranks, 6 cases, 5 link probes, 160 link.json, stages/clock/cache/replay_00.json + selected per-rank profiler CSVs)",
+    "cache": "cache/ (928 cache.json files)",
+    "loaded_ranks": "loaded_ranks/loaded_rank_000..031.json",
+    "logs": "run_node0/1.log.gz, build_node0/1.log.gz, plan_ep32_r22_node0/1.txt",
+    "jit": "jit_manifest_node0/1.txt",
+    "validation": "validation_checks.json",
+    "comparison": "r22_vs_r21_cores_comparison.csv, r22_vs_r21_and_r20_checks.json"
+  },
+  "missing_or_limited_items": [
+    "Numeric max error and first failing sample not emitted by harness when correctness=passed; only correctness=passed and comparison metadata persisted.",
+    "Link-probe calibrated observed_us and payload_GB_s are marked invalid (valid_gb_s=false for all 800 tail5 samples) because clock_alignment.final_replay.pair_error_bounds_ns (45-49 us) exceeds each observed span (~3-19 us); raw values kept for reference. issue_us/quiet_us/kernel_us come from local same-rank timing and are reported separately.",
+    "Raw profiler replay_00/ binary directories (about 4 GB per node) are retained on the test nodes and not committed to git; selected per-rank profiler CSVs (op_summary/task_time/api_statistic/op_statistic) plus all per-rank JSON/stages/clock/cache/link/replay_00.json are included in the sanitized case evidence archive.",
+    "Original wheel file was not retained; build log contains wheel filename, size, sha256, and loaded_ranks/*.json contain installed library hashes.",
+    "SHMEM SDK was reused from an existing prebuilt install of the identical pinned submodule commit b41a8fa5 (lib sha256 d1e9797d...) instead of rerunning python scripts/build_shmem.py; clean R22 wheel was built and installed on both nodes against this SDK.",
+    "Unflushed control / L2 regression gate: R22 protocol defines cold flushed acceptance; no unflushed control was run/defined, so no gate verdict is claimed."
+  ]
+}

@@ -1,0 +1,560 @@
+{
+  "summary": {
+    "status": "completed",
+    "world_size": 32,
+    "case_count": 6,
+    "result_count": 6,
+    "bs_list": [
+      1,
+      32,
+      128,
+      256,
+      448,
+      512
+    ],
+    "all_correctness_passed": true,
+    "cases": [
+      {
+        "case_id": 0,
+        "bs": 1,
+        "correctness": "passed",
+        "route_sha256": "4ecf8f5f5ea3748644cd438219cdde838f8fc3e84dc39ed32d07a3ce623fb448",
+        "dispatch_kernel_samples": 160,
+        "combine_kernel_samples": 5,
+        "dispatch_ranks": 32,
+        "combine_ranks": 32,
+        "all_ranks_kernel_len_10": true,
+        "waits_verified": {
+          "dispatch": 10,
+          "dispatch_stages": 10,
+          "combine": 10,
+          "combine_stages": 10
+        },
+        "profiled_replay": {
+          "dispatch": 0,
+          "dispatch_stages": 0,
+          "combine": 0,
+          "combine_stages": 0
+        },
+        "kernels": {
+          "dispatch": "dispatch_server_dedup_kernel",
+          "dispatch_stages": "dispatch_server_dedup_kernel",
+          "combine": "combine_put_jit",
+          "combine_stages": "combine_put_jit"
+        }
+      },
+      {
+        "case_id": 1,
+        "bs": 32,
+        "correctness": "passed",
+        "route_sha256": "222d00eb822969e3ceafe21413a27403e6529613f5f039ded975070d9c614d89",
+        "dispatch_kernel_samples": 160,
+        "combine_kernel_samples": 5,
+        "dispatch_ranks": 32,
+        "combine_ranks": 32,
+        "all_ranks_kernel_len_10": true,
+        "waits_verified": {
+          "dispatch": 10,
+          "dispatch_stages": 10,
+          "combine": 10,
+          "combine_stages": 10
+        },
+        "profiled_replay": {
+          "dispatch": 0,
+          "dispatch_stages": 0,
+          "combine": 0,
+          "combine_stages": 0
+        },
+        "kernels": {
+          "dispatch": "dispatch_server_dedup_kernel",
+          "dispatch_stages": "dispatch_server_dedup_kernel",
+          "combine": "combine_put_jit",
+          "combine_stages": "combine_put_jit"
+        }
+      },
+      {
+        "case_id": 2,
+        "bs": 128,
+        "correctness": "passed",
+        "route_sha256": "65b220f3bf1a2af3d5ba74f873657edfe4b6029b850afcf26a4de8ca96659a49",
+        "dispatch_kernel_samples": 160,
+        "combine_kernel_samples": 5,
+        "dispatch_ranks": 32,
+        "combine_ranks": 32,
+        "all_ranks_kernel_len_10": true,
+        "waits_verified": {
+          "dispatch": 10,
+          "dispatch_stages": 10,
+          "combine": 10,
+          "combine_stages": 10
+        },
+        "profiled_replay": {
+          "dispatch": 0,
+          "dispatch_stages": 0,
+          "combine": 0,
+          "combine_stages": 0
+        },
+        "kernels": {
+          "dispatch": "dispatch_server_dedup_kernel",
+          "dispatch_stages": "dispatch_server_dedup_kernel",
+          "combine": "combine_put_jit",
+          "combine_stages": "combine_put_jit"
+        }
+      },
+      {
+        "case_id": 3,
+        "bs": 256,
+        "correctness": "passed",
+        "route_sha256": "27f004f43121b4500e9702c3284ff16de297e3607d79d7e9f571af28b4953361",
+        "dispatch_kernel_samples": 160,
+        "combine_kernel_samples": 5,
+        "dispatch_ranks": 32,
+        "combine_ranks": 32,
+        "all_ranks_kernel_len_10": true,
+        "waits_verified": {
+          "dispatch": 10,
+          "dispatch_stages": 10,
+          "combine": 10,
+          "combine_stages": 10
+        },
+        "profiled_replay": {
+          "dispatch": 0,
+          "dispatch_stages": 0,
+          "combine": 0,
+          "combine_stages": 0
+        },
+        "kernels": {
+          "dispatch": "dispatch_server_dedup_kernel",
+          "dispatch_stages": "dispatch_server_dedup_kernel",
+          "combine": "combine_put_jit",
+          "combine_stages": "combine_put_jit"
+        }
+      },
+      {
+        "case_id": 4,
+        "bs": 448,
+        "correctness": "passed",
+        "route_sha256": "1e1cb49827e479c6c16a8698d0ac63b86f20ce78c7042b6e1695f063b22bdea2",
+        "dispatch_kernel_samples": 160,
+        "combine_kernel_samples": 5,
+        "dispatch_ranks": 32,
+        "combine_ranks": 32,
+        "all_ranks_kernel_len_10": true,
+        "waits_verified": {
+          "dispatch": 10,
+          "dispatch_stages": 10,
+          "combine": 10,
+          "combine_stages": 10
+        },
+        "profiled_replay": {
+          "dispatch": 0,
+          "dispatch_stages": 0,
+          "combine": 0,
+          "combine_stages": 0
+        },
+        "kernels": {
+          "dispatch": "dispatch_server_dedup_kernel",
+          "dispatch_stages": "dispatch_server_dedup_kernel",
+          "combine": "combine_put_jit",
+          "combine_stages": "combine_put_jit"
+        }
+      },
+      {
+        "case_id": 5,
+        "bs": 512,
+        "correctness": "passed",
+        "route_sha256": "d10cb4a61894c97bcfd949b9d316df262298663e01260ecc90458feadda6bd91",
+        "dispatch_kernel_samples": 160,
+        "combine_kernel_samples": 5,
+        "dispatch_ranks": 32,
+        "combine_ranks": 32,
+        "all_ranks_kernel_len_10": true,
+        "waits_verified": {
+          "dispatch": 10,
+          "dispatch_stages": 10,
+          "combine": 10,
+          "combine_stages": 10
+        },
+        "profiled_replay": {
+          "dispatch": 0,
+          "dispatch_stages": 0,
+          "combine": 0,
+          "combine_stages": 0
+        },
+        "kernels": {
+          "dispatch": "dispatch_server_dedup_kernel",
+          "dispatch_stages": "dispatch_server_dedup_kernel",
+          "combine": "combine_put_jit",
+          "combine_stages": "combine_put_jit"
+        }
+      }
+    ]
+  },
+  "dispatch_cores": {
+    "rows": 53760,
+    "groups": 960,
+    "cores_per_group_set": [
+      56
+    ],
+    "bs_list": [
+      1,
+      32,
+      128,
+      256,
+      448,
+      512
+    ],
+    "quantized_rows_sum_equals_bs_all_groups": true,
+    "rdma_payload_bytes_equals_bs_times_4608_all_groups": true,
+    "rdma_wqes_values_per_bs": {
+      "1": [
+        0,
+        1,
+        2
+      ],
+      "128": [
+        0,
+        2
+      ],
+      "256": [
+        0,
+        2
+      ],
+      "32": [
+        0,
+        2
+      ],
+      "448": [
+        0,
+        2
+      ],
+      "512": [
+        0,
+        2
+      ]
+    },
+    "last_core_role_counts": {
+      "receive": 462,
+      "stripe": 27,
+      "expand": 471
+    }
+  },
+  "combine_cores": {
+    "rows": 53760,
+    "groups": 960,
+    "cores_per_group_set": [
+      56
+    ],
+    "bs_list": [
+      1,
+      32,
+      128,
+      256,
+      448,
+      512
+    ],
+    "role_counts": {
+      "1": {
+        "remote_reduce": 1280,
+        "remote_half": 1280,
+        "local_half": 1280,
+        "final": 1280,
+        "scatter": 3840
+      },
+      "32": {
+        "remote_reduce": 1280,
+        "remote_half": 1280,
+        "local_half": 1280,
+        "final": 1280,
+        "scatter": 3840
+      },
+      "128": {
+        "remote_reduce": 1280,
+        "remote_half": 1280,
+        "local_half": 1280,
+        "final": 1280,
+        "scatter": 3840
+      },
+      "256": {
+        "remote_reduce": 1280,
+        "remote_half": 1280,
+        "local_half": 1280,
+        "final": 1280,
+        "scatter": 3840
+      },
+      "448": {
+        "remote_reduce": 1280,
+        "remote_half": 1280,
+        "local_half": 1280,
+        "final": 1280,
+        "scatter": 3840
+      },
+      "512": {
+        "remote_reduce": 1280,
+        "remote_half": 1280,
+        "local_half": 1280,
+        "final": 1280,
+        "scatter": 3840
+      }
+    },
+    "last_core_role_counts": {
+      "remote_reduce": 841,
+      "final": 119
+    },
+    "udma_bytes_per_group_sets": {
+      "256": [
+        10875936,
+        10900640,
+        10919168,
+        10931520,
+        10943872
+      ],
+      "448": [
+        19225888,
+        19238240,
+        19250592,
+        19262944,
+        19275296
+      ],
+      "512": [
+        21961856,
+        21974208,
+        21998912,
+        22023616,
+        22029792
+      ]
+    },
+    "remote_reduce_groups": 960,
+    "remote_reduce_quiet_end_present_all_groups": true
+  },
+  "cache": {
+    "cache_files": 928,
+    "l2_icache_all_ok": true,
+    "cache_fail_sample": [],
+    "activation_bytes_formula_all_ok": true,
+    "activation_fail_sample": [],
+    "l2_cache_bytes": 134217728,
+    "icache_nop_bytes": 65536,
+    "block_dim": 28,
+    "aic_count": 28,
+    "cache_lib_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250"
+  },
+  "link_probes": {
+    "files": 160,
+    "link_types": [
+      "fm_mte",
+      "fm_udma",
+      "clos_mte",
+      "clos_udma",
+      "roce"
+    ],
+    "issues": [],
+    "all_verified_10": true,
+    "all_gb_s_invalid_due_clock_error_bound": true,
+    "per_link": {
+      "fm_mte": {
+        "group": "same_host_fm",
+        "issue_us_mean": 2.77324375,
+        "observed_us_mean": 3.7553875,
+        "quiet_us_mean": 0.0196,
+        "kernel_us_mean": 4.3216875,
+        "payload_GB_s_mean": 17.59817317839292,
+        "pair_error_bound_us_max": 49.212,
+        "global_max_error_us": 24.635,
+        "valid_gb_s_samples": 0,
+        "invalid_gb_s_samples_span_le_error_bound": 160,
+        "gb_s_status": "invalid_clock_error_bound_covers_span"
+      },
+      "fm_udma": {
+        "group": "same_host_fm",
+        "issue_us_mean": 1.95563125,
+        "observed_us_mean": 6.545875,
+        "quiet_us_mean": 0.87916875,
+        "kernel_us_mean": 8.37495,
+        "payload_GB_s_mean": 10.043196337313987,
+        "pair_error_bound_us_max": 48.211,
+        "global_max_error_us": 24.119,
+        "valid_gb_s_samples": 0,
+        "invalid_gb_s_samples_span_le_error_bound": 160,
+        "gb_s_status": "invalid_clock_error_bound_covers_span"
+      },
+      "clos_mte": {
+        "group": "same_host_clos",
+        "issue_us_mean": 2.2964125,
+        "observed_us_mean": 3.50884375,
+        "quiet_us_mean": 0.01941875,
+        "kernel_us_mean": 4.0779375,
+        "payload_GB_s_mean": 18.793084582932185,
+        "pair_error_bound_us_max": 48.058,
+        "global_max_error_us": 24.067,
+        "valid_gb_s_samples": 0,
+        "invalid_gb_s_samples_span_le_error_bound": 160,
+        "gb_s_status": "invalid_clock_error_bound_covers_span"
+      },
+      "clos_udma": {
+        "group": "same_host_clos",
+        "issue_us_mean": 1.967325,
+        "observed_us_mean": 6.8125875,
+        "quiet_us_mean": 1.09369375,
+        "kernel_us_mean": 8.84325,
+        "payload_GB_s_mean": 9.653084927112875,
+        "pair_error_bound_us_max": 48.027,
+        "global_max_error_us": 24.066,
+        "valid_gb_s_samples": 0,
+        "invalid_gb_s_samples_span_le_error_bound": 160,
+        "gb_s_status": "invalid_clock_error_bound_covers_span"
+      },
+      "roce": {
+        "group": "cross_host_roce",
+        "issue_us_mean": 3.85770625,
+        "observed_us_mean": 18.76804375,
+        "quiet_us_mean": 9.75854375,
+        "kernel_us_mean": 29.4717,
+        "payload_GB_s_mean": 3.493743148971016,
+        "pair_error_bound_us_max": 48.975,
+        "global_max_error_us": 24.666,
+        "valid_gb_s_samples": 0,
+        "invalid_gb_s_samples_span_le_error_bound": 160,
+        "gb_s_status": "invalid_clock_error_bound_covers_span"
+      }
+    },
+    "definitions": {
+      "issue_us": "from harness pair_samples issue_us (first_submit to last posted on source, calibrated ns)",
+      "observed_us": "from harness pair_samples observed_us (source first_submit to peer last_seen, calibrated ns)",
+      "quiet_us": "(max drained - max seen) over 8 local lanes in raw cycles, /1000",
+      "kernel_us": "(max drained - min start) over 8 local lanes in raw cycles, /1000",
+      "payload_GB_s": "harness pair_samples payload_GB_s = 65536 B / calibrated observed span (B/ns = GB/s)",
+      "deviation": "reported as stddev (pooled samples) and rank_spread (max-min of per-rank tail5 mean); clock error bounds reported separately",
+      "validity": "valid_gb_s=false when observed span_ns <= clock_alignment.final_replay.pair_error_bounds_ns[iteration] (span covered by clock error bound)"
+    }
+  },
+  "cores_comparison": {
+    "rows": 540,
+    "file": "r22_vs_r21_cores_comparison.csv",
+    "bs512": {
+      "dispatch": {
+        "paired_stripe_arrive_us": {
+          "r21": 138.83516015625,
+          "r22": 138.78800234375
+        },
+        "mirror_remote_arrive_us": {
+          "r21": 207.919040625,
+          "r22": 207.866275
+        },
+        "mirror_local_arrive_us": {
+          "r21": 102.59934609375,
+          "r22": 102.73282421875
+        },
+        "rx_last_ready_us": {
+          "r21": 263.61985892857143,
+          "r22": 263.3328549107143
+        },
+        "receive_final_PIPE_ALL_end_us": {
+          "r21": 267.4770674107143,
+          "r22": 267.2763578125
+        },
+        "rdma_quiet_end_us": {
+          "r21": 164.43100625,
+          "r22": 164.62776953125
+        }
+      },
+      "combine": {
+        "route_arrive_us": {
+          "r21": 30.6387177734375,
+          "r22": 30.3654818359375
+        },
+        "member_ready_last_us": {
+          "r21": 436.3932259765625,
+          "r22": 439.7558806640625
+        },
+        "remote_ready_last_us": {
+          "r21": 453.1222390625,
+          "r22": 457.89485625
+        },
+        "partial_send_last_us": {
+          "r21": 437.04298671875,
+          "r22": 441.36975078125
+        },
+        "final_last_token_us": {
+          "r21": 455.57283359375,
+          "r22": 460.34258515625
+        },
+        "output_done_us": {
+          "r21": 456.9282234375,
+          "r22": 461.702521875
+        },
+        "quiet_end_us": {
+          "r21": 461.64058359375,
+          "r22": 465.932428125
+        }
+      },
+      "combine_role_end_us": {
+        "final": {
+          "r21": 457.07888984375,
+          "r22": 461.85242890625
+        },
+        "local_half": {
+          "r21": 440.8349,
+          "r22": 443.1034046875
+        },
+        "remote_half": {
+          "r21": 425.7042140625,
+          "r22": 427.90280703125
+        },
+        "remote_reduce": {
+          "r21": 461.83509765625,
+          "r22": 466.12084765625
+        },
+        "scatter": {
+          "r21": 408.5514375,
+          "r22": 410.4390627604167
+        }
+      },
+      "r20_protocol_reference": {
+        "dispatch_paired_stripe_arrive_us": 148.0,
+        "dispatch_mirror_remote_arrive_us": 379.0,
+        "dispatch_rx_last_packet_us": 512.0,
+        "combine_member_sender_core_end_us": 421.0
+      },
+      "r22_minus_r20_reference": {
+        "paired_stripe_arrive_us": {
+          "r22": 138.78800234375,
+          "r20": 148.0
+        },
+        "mirror_remote_arrive_us": {
+          "r22": 207.866275,
+          "r20": 379.0
+        },
+        "receive_final_PIPE_ALL_end_us": {
+          "r22": 267.2763578125,
+          "r20": 512.0
+        },
+        "combine_remote_half_end_us": {
+          "r22": 427.90280703125,
+          "r20": 421.0
+        },
+        "combine_remote_reduce_end_us": {
+          "r22": 466.12084765625,
+          "r20": 421.0
+        }
+      },
+      "note": "R20 values are the approximate reference numbers quoted in the R22 protocol; R21/R22 values are recomputed on identical core-record scope (mean over groups/records). R22 is close to R21; paired stripe and remote mirror/receive-last are all below R20 reference values."
+    }
+  },
+  "limitations": [
+    "Numeric max error and first failing sample not emitted by harness when correctness=passed; only correctness=passed and comparison metadata persisted.",
+    "Link-probe calibrated observed_us and payload_GB_s are marked invalid (valid_gb_s=false for all 800 tail5 samples) because clock_alignment.final_replay.pair_error_bounds_ns (45-49 us) exceeds each observed span (~3-19 us); raw values kept for reference. issue_us/quiet_us/kernel_us come from local same-rank timing and are reported separately.",
+    "Raw profiler replay_00/ binary directories (about 4 GB per node) are retained on the test nodes and not committed to git; selected per-rank profiler CSVs (op_summary/task_time/api_statistic/op_statistic) plus all per-rank JSON/stages/clock/cache/link/replay_00.json are included in the sanitized case evidence archive.",
+    "Original wheel file was not retained; build log contains wheel filename, size, sha256, and loaded_ranks/*.json contain installed library hashes.",
+    "SHMEM SDK was reused from an existing prebuilt install of the identical pinned submodule commit b41a8fa5 (lib sha256 d1e9797d...) instead of rerunning python scripts/build_shmem.py; clean R22 wheel was built and installed on both nodes against this SDK.",
+    "Unflushed control / L2 regression gate: R22 protocol defines cold flushed acceptance; no unflushed control was run/defined, so no gate verdict is claimed."
+  ],
+  "missing_or_limited_items": [
+    "Numeric max error and first failing sample not emitted by harness when correctness=passed; only correctness=passed and comparison metadata persisted.",
+    "Link-probe calibrated observed_us and payload_GB_s are marked invalid (valid_gb_s=false for all 800 tail5 samples) because clock_alignment.final_replay.pair_error_bounds_ns (45-49 us) exceeds each observed span (~3-19 us); raw values kept for reference. issue_us/quiet_us/kernel_us come from local same-rank timing and are reported separately.",
+    "Raw profiler replay_00/ binary directories (about 4 GB per node) are retained on the test nodes and not committed to git; selected per-rank profiler CSVs (op_summary/task_time/api_statistic/op_statistic) plus all per-rank JSON/stages/clock/cache/link/replay_00.json are included in the sanitized case evidence archive.",
+    "Original wheel file was not retained; build log contains wheel filename, size, sha256, and loaded_ranks/*.json contain installed library hashes.",
+    "SHMEM SDK was reused from an existing prebuilt install of the identical pinned submodule commit b41a8fa5 (lib sha256 d1e9797d...) instead of rerunning python scripts/build_shmem.py; clean R22 wheel was built and installed on both nodes against this SDK.",
+    "Unflushed control / L2 regression gate: R22 protocol defines cold flushed acceptance; no unflushed control was run/defined, so no gate verdict is claimed."
+  ]
+}

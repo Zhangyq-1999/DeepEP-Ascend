@@ -1,0 +1,29 @@
+{
+  "l2": {
+    "mode": "l2_fill_flush",
+    "steps": [
+      "aic_512B_read",
+      "d2d_copy",
+      "cmo_prefetch"
+    ],
+    "l2_cache_bytes": 134217728,
+    "buffer_bytes": 134227968,
+    "buffer_num": 3,
+    "aic_count": 28,
+    "read_granularity_bytes": 512,
+    "library": "<WORK>/ep32-l2-libs/libspot_cache_flush.so",
+    "library_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250"
+  },
+  "activation_bytes": 8388608,
+  "prefetch": "aclrtCmoAsync",
+  "icache": {
+    "mode": "nop_64k_icache_flush",
+    "library": "<WORK>/ep32-l2-libs/libspot_cache_flush.so",
+    "library_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250",
+    "nop_instructions": 16384,
+    "nop_bytes": 65536,
+    "task_type": "MIX_AIC_1_2",
+    "block_dim": 28,
+    "l2_cache_bytes": 134217728
+  }
+}

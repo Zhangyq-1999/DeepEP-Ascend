@@ -1,0 +1,441 @@
+{
+  "r21_vs_r22": {
+    "dispatch": {
+      "1": {
+        "stripe_ready_us": 6.12323984375,
+        "paired_stripe_arrive_us": 21.75703125,
+        "mirror_remote_arrive_us": 23.99849296875,
+        "mirror_local_arrive_us": 12.33728671875,
+        "rdma_first_issue_us": 6.13665078125,
+        "rdma_last_post_us": 8.86578984375,
+        "rdma_quiet_begin_us": 13.40344609375,
+        "rdma_quiet_end_us": 30.90642421875,
+        "rx_last_ready_us": 30.74894140625,
+        "receive_final_PIPE_ALL_end_us": 32.28891171875,
+        "receive_packet_poll_accum_cycles_us": 0.65490078125,
+        "receive_load_consume_submit_accum_cycles_us": 0.15742120535714285,
+        "udma_issue_ticks_us": 0.0,
+        "directory_wait_ticks_us": 0.0
+      },
+      "32": {
+        "stripe_ready_us": 9.29727265625,
+        "paired_stripe_arrive_us": 30.96943984375,
+        "mirror_remote_arrive_us": 46.400459375,
+        "mirror_local_arrive_us": 30.75716796875,
+        "rdma_first_issue_us": 9.3118046875,
+        "rdma_last_post_us": 12.9755515625,
+        "rdma_quiet_begin_us": 38.60173515625,
+        "rdma_quiet_end_us": 41.5147421875,
+        "rx_last_ready_us": 54.26287678571428,
+        "receive_final_PIPE_ALL_end_us": 55.2725375,
+        "receive_packet_poll_accum_cycles_us": 10.759288616071428,
+        "receive_load_consume_submit_accum_cycles_us": 2.718695424107143,
+        "udma_issue_ticks_us": 0.0,
+        "directory_wait_ticks_us": 0.0
+      },
+      "128": {
+        "stripe_ready_us": 13.21745390625,
+        "paired_stripe_arrive_us": 54.0834359375,
+        "mirror_remote_arrive_us": 112.54545625,
+        "mirror_local_arrive_us": 78.88065703125,
+        "rdma_first_issue_us": 13.23315546875,
+        "rdma_last_post_us": 16.93955703125,
+        "rdma_quiet_begin_us": 111.2569890625,
+        "rdma_quiet_end_us": 113.6656578125,
+        "rx_last_ready_us": 147.22039464285714,
+        "receive_final_PIPE_ALL_end_us": 148.64333013392857,
+        "receive_packet_poll_accum_cycles_us": 46.9664265625,
+        "receive_load_consume_submit_accum_cycles_us": 10.298507589285714,
+        "udma_issue_ticks_us": 0.0,
+        "directory_wait_ticks_us": 0.0
+      },
+      "256": {
+        "stripe_ready_us": 17.9963,
+        "paired_stripe_arrive_us": 81.9951171875,
+        "mirror_remote_arrive_us": 124.00371796875,
+        "mirror_local_arrive_us": 65.78455390625,
+        "rdma_first_issue_us": 18.01361484375,
+        "rdma_last_post_us": 21.63972578125,
+        "rdma_quiet_begin_us": 100.83068046875,
+        "rdma_quiet_end_us": 103.05441328125,
+        "rx_last_ready_us": 156.72138526785713,
+        "receive_final_PIPE_ALL_end_us": 158.93518392857143,
+        "udma_first_submit_us": 86.09339322916667,
+        "udma_last_submit_us": 117.56714453125,
+        "udma_quiet_begin_us": 117.74346588541667,
+        "udma_quiet_end_us": 130.2134390625,
+        "receive_packet_poll_accum_cycles_us": 41.85245479910714,
+        "receive_load_consume_submit_accum_cycles_us": 17.304466629464287,
+        "udma_issue_ticks_us": 7.0593040178571425,
+        "directory_wait_ticks_us": 0.17436383928571428
+      },
+      "448": {
+        "stripe_ready_us": 24.8776171875,
+        "paired_stripe_arrive_us": 125.37330234375,
+        "mirror_remote_arrive_us": 187.80757578125,
+        "mirror_local_arrive_us": 93.12580078125,
+        "rdma_first_issue_us": 24.8951828125,
+        "rdma_last_post_us": 28.53856796875,
+        "rdma_quiet_begin_us": 146.54197734375,
+        "rdma_quiet_end_us": 148.7483390625,
+        "rx_last_ready_us": 237.55907098214286,
+        "receive_final_PIPE_ALL_end_us": 240.9834575892857,
+        "udma_first_submit_us": 124.07714427083333,
+        "udma_last_submit_us": 178.69477942708335,
+        "udma_quiet_begin_us": 178.86953645833333,
+        "udma_quiet_end_us": 194.2568390625,
+        "receive_packet_poll_accum_cycles_us": 65.49156160714286,
+        "receive_load_consume_submit_accum_cycles_us": 29.02311729910714,
+        "udma_issue_ticks_us": 9.913214955357143,
+        "directory_wait_ticks_us": 0.20427611607142857
+      },
+      "512": {
+        "stripe_ready_us": 27.78765625,
+        "paired_stripe_arrive_us": 138.78800234375,
+        "mirror_remote_arrive_us": 207.866275,
+        "mirror_local_arrive_us": 102.73282421875,
+        "rdma_first_issue_us": 27.80525,
+        "rdma_last_post_us": 31.47668671875,
+        "rdma_quiet_begin_us": 162.41704375,
+        "rdma_quiet_end_us": 164.62776953125,
+        "rx_last_ready_us": 263.3328549107143,
+        "receive_final_PIPE_ALL_end_us": 267.2763578125,
+        "udma_first_submit_us": 136.22765625,
+        "udma_last_submit_us": 198.34674739583335,
+        "udma_quiet_begin_us": 198.52256744791666,
+        "udma_quiet_end_us": 214.92697786458334,
+        "receive_packet_poll_accum_cycles_us": 73.06640691964286,
+        "receive_load_consume_submit_accum_cycles_us": 32.77552845982143,
+        "udma_issue_ticks_us": 10.753403348214286,
+        "directory_wait_ticks_us": 0.21484520089285714
+      }
+    },
+    "combine": {
+      "1": {
+        "route_post_us": 5.92025078125,
+        "route_arrive_us": 14.026921484375,
+        "first_wqe_us": 5.7622296875,
+        "last_wqe_us": 9.39309609375,
+        "fm_first_us": 6.031261176470588,
+        "fm_last_us": 6.038508235294118,
+        "clos_first_us": 6.544474242424243,
+        "clos_last_us": 6.551740909090909,
+        "partial_begin_us": 17.691813020833333,
+        "partial_end_us": 18.790961197916666,
+        "quiet_begin_us": 22.2297875,
+        "quiet_end_us": 30.8669671875,
+        "source_begin_us": 3.2616953125,
+        "output_done_us": 9.08997109375,
+        "member_ready_first_us": 17.50608548387097,
+        "member_ready_last_us": 18.589046774193548,
+        "remote_ready_first_us": 47.8211625,
+        "remote_ready_last_us": 47.83220625,
+        "partial_send_first_us": 35.3560625,
+        "partial_send_last_us": 35.44210625,
+        "final_first_token_us": 48.539274999999996,
+        "final_last_token_us": 48.54715,
+        "route_wait_ticks_us": 6.180033816964285,
+        "encode_ticks_us": 0.0,
+        "member_poll_ticks_us": 0.09213772321428572,
+        "half_wait_ticks_us": 0.18582098214285714,
+        "final_poll_ticks_us": 0.5510344866071428,
+        "udma_quiet_ticks_us": 0.0,
+        "udma_issue_ticks_us": 0.0,
+        "helper_wait_ticks_us": 0.0,
+        "stage_fence_ticks_us": 0.0,
+        "reuse_ticks_us": 0.0
+      },
+      "32": {
+        "route_post_us": 7.0711,
+        "route_arrive_us": 16.0775982421875,
+        "first_wqe_us": 6.52186328125,
+        "last_wqe_us": 35.16450625,
+        "fm_first_us": 9.925659713168187,
+        "fm_last_us": 19.879447196870927,
+        "clos_first_us": 9.095702864583334,
+        "clos_last_us": 21.262695572916666,
+        "partial_begin_us": 20.181531770833335,
+        "partial_end_us": 36.795703645833335,
+        "quiet_begin_us": 42.53674140625,
+        "quiet_end_us": 57.8697953125,
+        "source_begin_us": 4.53746171875,
+        "output_done_us": 43.3243546875,
+        "member_ready_first_us": 24.519196875,
+        "member_ready_last_us": 58.997282812499996,
+        "remote_ready_first_us": 55.0993546875,
+        "remote_ready_last_us": 79.8322765625,
+        "partial_send_first_us": 41.3020890625,
+        "partial_send_last_us": 64.6887828125,
+        "final_first_token_us": 55.5624546875,
+        "final_last_token_us": 82.0452328125,
+        "route_wait_ticks_us": 7.0493439732142855,
+        "encode_ticks_us": 0.01737265625,
+        "member_poll_ticks_us": 3.361953125,
+        "half_wait_ticks_us": 1.5243989955357142,
+        "final_poll_ticks_us": 2.765931919642857,
+        "udma_quiet_ticks_us": 0.0,
+        "udma_issue_ticks_us": 0.0,
+        "helper_wait_ticks_us": 0.0,
+        "stage_fence_ticks_us": 0.0,
+        "reuse_ticks_us": 0.0
+      },
+      "128": {
+        "route_post_us": 10.859546875,
+        "route_arrive_us": 20.769985546875,
+        "first_wqe_us": 8.99809453125,
+        "last_wqe_us": 102.9744375,
+        "fm_first_us": 11.895617447916667,
+        "fm_last_us": 68.55272109375,
+        "clos_first_us": 10.503561458333333,
+        "clos_last_us": 70.51139973958334,
+        "partial_begin_us": 25.795390364583334,
+        "partial_end_us": 96.36229088541667,
+        "quiet_begin_us": 103.2203734375,
+        "quiet_end_us": 127.5537328125,
+        "source_begin_us": 7.42834375,
+        "output_done_us": 122.65682578125,
+        "member_ready_first_us": 32.0833494140625,
+        "member_ready_last_us": 99.374794921875,
+        "remote_ready_first_us": 59.4685578125,
+        "remote_ready_last_us": 118.836003125,
+        "partial_send_first_us": 45.0861078125,
+        "partial_send_last_us": 103.10540625,
+        "final_first_token_us": 59.8159828125,
+        "final_last_token_us": 121.28445703125,
+        "route_wait_ticks_us": 8.858706584821428,
+        "encode_ticks_us": 1.7137657366071428,
+        "member_poll_ticks_us": 14.985932142857143,
+        "half_wait_ticks_us": 5.630612611607143,
+        "final_poll_ticks_us": 5.589588392857143,
+        "udma_quiet_ticks_us": 0.0,
+        "udma_issue_ticks_us": 0.0,
+        "helper_wait_ticks_us": 0.0,
+        "stage_fence_ticks_us": 0.0,
+        "reuse_ticks_us": 0.0
+      },
+      "256": {
+        "route_post_us": 13.67050390625,
+        "route_arrive_us": 24.00114609375,
+        "first_wqe_us": 11.7598671875,
+        "last_wqe_us": 227.0889203125,
+        "fm_first_us": 13.564666927083334,
+        "fm_last_us": 68.83820286458334,
+        "clos_first_us": 12.870405729166666,
+        "clos_last_us": 69.33210338541667,
+        "partial_begin_us": 29.195934375,
+        "partial_end_us": 224.0651171875,
+        "quiet_begin_us": 227.33784375,
+        "quiet_end_us": 251.68369140625,
+        "source_begin_us": 10.18155625,
+        "output_done_us": 246.6140390625,
+        "member_ready_first_us": 45.3081685546875,
+        "member_ready_last_us": 226.0239984375,
+        "remote_ready_first_us": 80.3334359375,
+        "remote_ready_last_us": 242.86273515625,
+        "partial_send_first_us": 57.93671796875,
+        "partial_send_last_us": 227.22030078125,
+        "final_first_token_us": 80.6328625,
+        "final_last_token_us": 245.244253125,
+        "udma_first_submit_us": 10.49530546875,
+        "udma_last_submit_us": 70.64575364583334,
+        "helper_begin_us": 1.54041875,
+        "helper_end_us": 5.9420059895833335,
+        "route_wait_ticks_us": 8.521513616071429,
+        "encode_ticks_us": 3.9508684151785713,
+        "member_poll_ticks_us": 53.78932689732143,
+        "half_wait_ticks_us": 16.99969453125,
+        "final_poll_ticks_us": 7.47960546875,
+        "udma_quiet_ticks_us": 58.02491395089286,
+        "udma_issue_ticks_us": 15.167507254464287,
+        "helper_wait_ticks_us": 0.16057377232142858,
+        "stage_fence_ticks_us": 1.4935935267857143,
+        "reuse_ticks_us": 0.01778002232142857
+      },
+      "448": {
+        "route_post_us": 18.091871875,
+        "route_arrive_us": 28.717514453125,
+        "first_wqe_us": 16.14034921875,
+        "last_wqe_us": 385.58572578125,
+        "fm_first_us": 15.192016145833334,
+        "fm_last_us": 111.77819895833333,
+        "clos_first_us": 14.54902109375,
+        "clos_last_us": 112.37223385416667,
+        "partial_begin_us": 34.025426822916664,
+        "partial_end_us": 382.2090708333333,
+        "quiet_begin_us": 385.83017265625,
+        "quiet_end_us": 410.2025453125,
+        "source_begin_us": 14.62979453125,
+        "output_done_us": 405.7365296875,
+        "member_ready_first_us": 48.9180333984375,
+        "member_ready_last_us": 384.4042365234375,
+        "remote_ready_first_us": 83.49708046875,
+        "remote_ready_last_us": 401.90155703125,
+        "partial_send_first_us": 60.57151796875,
+        "partial_send_last_us": 385.717790625,
+        "final_first_token_us": 83.85593984375,
+        "final_last_token_us": 404.38778671875,
+        "udma_first_submit_us": 12.20248203125,
+        "udma_last_submit_us": 113.48409296875,
+        "helper_begin_us": 1.5737533854166668,
+        "helper_end_us": 7.4897078125,
+        "route_wait_ticks_us": 9.847439285714286,
+        "encode_ticks_us": 6.818460825892857,
+        "member_poll_ticks_us": 94.11179140625,
+        "half_wait_ticks_us": 30.924606808035715,
+        "final_poll_ticks_us": 12.875039620535714,
+        "udma_quiet_ticks_us": 104.70643225446429,
+        "udma_issue_ticks_us": 24.546452901785713,
+        "helper_wait_ticks_us": 0.1620609375,
+        "stage_fence_ticks_us": 2.75813828125,
+        "reuse_ticks_us": 0.032369419642857146
+      },
+      "512": {
+        "route_post_us": 19.60887890625,
+        "route_arrive_us": 30.3654818359375,
+        "first_wqe_us": 17.676659375,
+        "last_wqe_us": 441.242753125,
+        "fm_first_us": 15.746247135416667,
+        "fm_last_us": 126.33088359375,
+        "clos_first_us": 15.087343229166667,
+        "clos_last_us": 126.88752786458333,
+        "partial_begin_us": 35.67272916666667,
+        "partial_end_us": 437.35488645833334,
+        "quiet_begin_us": 441.48504921875,
+        "quiet_end_us": 465.932428125,
+        "source_begin_us": 16.29403125,
+        "output_done_us": 461.702521875,
+        "member_ready_first_us": 50.6904685546875,
+        "member_ready_last_us": 439.7558806640625,
+        "remote_ready_first_us": 85.87845546875,
+        "remote_ready_last_us": 457.89485625,
+        "partial_send_first_us": 61.6962875,
+        "partial_send_last_us": 441.36975078125,
+        "final_first_token_us": 86.1102046875,
+        "final_last_token_us": 460.34258515625,
+        "udma_first_submit_us": 12.727542708333333,
+        "udma_last_submit_us": 127.93856744791667,
+        "helper_begin_us": 1.58330234375,
+        "helper_end_us": 7.518849739583334,
+        "route_wait_ticks_us": 10.520839620535714,
+        "encode_ticks_us": 7.6975498883928575,
+        "member_poll_ticks_us": 108.45452154017858,
+        "half_wait_ticks_us": 35.77205145089286,
+        "final_poll_ticks_us": 15.041286049107143,
+        "udma_quiet_ticks_us": 120.66074564732143,
+        "udma_issue_ticks_us": 27.705113727678572,
+        "helper_wait_ticks_us": 0.1646263392857143,
+        "stage_fence_ticks_us": 3.243998549107143,
+        "reuse_ticks_us": 0.037228683035714284
+      }
+    }
+  },
+  "bs512": {
+    "dispatch": {
+      "paired_stripe_arrive_us": {
+        "r21": 138.83516015625,
+        "r22": 138.78800234375
+      },
+      "mirror_remote_arrive_us": {
+        "r21": 207.919040625,
+        "r22": 207.866275
+      },
+      "mirror_local_arrive_us": {
+        "r21": 102.59934609375,
+        "r22": 102.73282421875
+      },
+      "rx_last_ready_us": {
+        "r21": 263.61985892857143,
+        "r22": 263.3328549107143
+      },
+      "receive_final_PIPE_ALL_end_us": {
+        "r21": 267.4770674107143,
+        "r22": 267.2763578125
+      },
+      "rdma_quiet_end_us": {
+        "r21": 164.43100625,
+        "r22": 164.62776953125
+      }
+    },
+    "combine": {
+      "route_arrive_us": {
+        "r21": 30.6387177734375,
+        "r22": 30.3654818359375
+      },
+      "member_ready_last_us": {
+        "r21": 436.3932259765625,
+        "r22": 439.7558806640625
+      },
+      "remote_ready_last_us": {
+        "r21": 453.1222390625,
+        "r22": 457.89485625
+      },
+      "partial_send_last_us": {
+        "r21": 437.04298671875,
+        "r22": 441.36975078125
+      },
+      "final_last_token_us": {
+        "r21": 455.57283359375,
+        "r22": 460.34258515625
+      },
+      "output_done_us": {
+        "r21": 456.9282234375,
+        "r22": 461.702521875
+      },
+      "quiet_end_us": {
+        "r21": 461.64058359375,
+        "r22": 465.932428125
+      }
+    },
+    "combine_role_end_us": {
+      "final": {
+        "r21": 457.07888984375,
+        "r22": 461.85242890625
+      },
+      "local_half": {
+        "r21": 440.8349,
+        "r22": 443.1034046875
+      },
+      "remote_half": {
+        "r21": 425.7042140625,
+        "r22": 427.90280703125
+      },
+      "remote_reduce": {
+        "r21": 461.83509765625,
+        "r22": 466.12084765625
+      },
+      "scatter": {
+        "r21": 408.5514375,
+        "r22": 410.4390627604167
+      }
+    },
+    "r20_protocol_reference": {
+      "dispatch_paired_stripe_arrive_us": 148.0,
+      "dispatch_mirror_remote_arrive_us": 379.0,
+      "dispatch_rx_last_packet_us": 512.0,
+      "combine_member_sender_core_end_us": 421.0
+    },
+    "r22_minus_r20_reference": {
+      "paired_stripe_arrive_us": {
+        "r22": 138.78800234375,
+        "r20": 148.0
+      },
+      "mirror_remote_arrive_us": {
+        "r22": 207.866275,
+        "r20": 379.0
+      },
+      "receive_final_PIPE_ALL_end_us": {
+        "r22": 267.2763578125,
+        "r20": 512.0
+      },
+      "combine_remote_half_end_us": {
+        "r22": 427.90280703125,
+        "r20": 421.0
+      },
+      "combine_remote_reduce_end_us": {
+        "r22": 466.12084765625,
+        "r20": 421.0
+      }
+    },
+    "note": "R20 values are the approximate reference numbers quoted in the R22 protocol; R21/R22 values are recomputed on identical core-record scope (mean over groups/records). R22 is close to R21; paired stripe and remote mirror/receive-last are all below R20 reference values."
+  }
+}
