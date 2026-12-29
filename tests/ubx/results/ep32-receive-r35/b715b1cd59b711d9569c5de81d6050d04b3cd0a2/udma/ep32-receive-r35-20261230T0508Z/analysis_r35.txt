@@ -1,0 +1,435 @@
+=== 1. SUMMARY + TARGETS ===
+BS1   dispatch clean mean=40.1106 target=31.4620 delta=+8.6486 FAIL spread=4.6442 fast=38.5312 slow=43.1754 | stages mean=42.4206 | vsR34=+0.1305
+BS1   combine  clean mean=51.3026 target=30.3240 delta=+20.9786 FAIL spread=7.5842 fast=46.2374 slow=53.8216 | stages mean=60.8039 | vsR34=-0.9385
+BS1   D+C clean=91.4132 fast_sum=88.4370 slow_sum=95.4822
+BS32  dispatch clean mean=46.0421 target=36.4170 delta=+9.6251 FAIL spread=2.5872 fast=44.8072 slow=47.3944 | stages mean=48.8515 | vsR34=-2.0796
+BS32  combine  clean mean=59.3062 target=39.3410 delta=+19.9652 FAIL spread=6.4196 fast=56.3932 slow=62.8128 | stages mean=67.5163 | vsR34=-0.1735
+BS32  D+C clean=105.3482 fast_sum=102.0592 slow_sum=109.6766
+BS512 dispatch clean mean=172.8553 target=203.7130 delta=-30.8577 PASS spread=8.5836 fast=168.9760 slow=177.5596 | stages mean=182.7932 | vsR34=-0.3220
+BS512 combine  clean mean=280.3566 target=224.8990 delta=+55.4576 FAIL spread=16.9744 fast=271.3972 slow=288.3716 | stages mean=291.4027 | vsR34=-16.0219
+BS512 D+C clean=453.2119 fast_sum=443.7844 slow_sum=463.4364
+=== 2. LOADED RANK / CLOCK ===
+loaded_rank files: 32
+wheel by node: {'node0': ['fda61e4ad77567616768f3e6abc132560189fb4fa9f7f8e437d331811ce2ad35'], 'node1': ['8682569aaaa0a6ebca4b89ace283b01006d638d686235b105dbbe8c328f9594f']}
+libshmem by node: {'node0': ['17865ddcb18d17a3038178b9b660f644c2b5e03af916d67a9fef3947520297a2'], 'node1': ['17865ddcb18d17a3038178b9b660f644c2b5e03af916d67a9fef3947520297a2']}
+all import paths under run-isolated tmp: True
+jit headers identical across ranks: True sets: 1 ranks: 32
+    csrc/kernels/ep/dispatch.hpp 098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b
+    csrc/ubx/kernels/combine_entry.h 9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964
+    csrc/ubx/kernels/combine_ep32.h c06414c8dc73886856b063bf3b21efdcaf99453e2a3fc93ab7070a6689ed9854
+    csrc/ubx/kernels/combine_ep32_codec.h ed22e2d0ceea595f39d6e4c898f3bf620cf48346fc2cedc66bae1a3b023aba12
+    csrc/ubx/launch.hpp 9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815
+    deep_ep/include/deep_ep/comm/device_profile.hpp 7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169
+    deep_ep/include/deep_ep/impls/ep/dispatch.hpp 65c95ce71ecbfe2e90efe158d0eb1b4af44bb156ee42b57992a5a4997ee7ab75
+    deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp b1415ca277bba4891b98da74eafb839f298a0858d2a2aab199e2eea96da36852
+    deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp 63fe83963843ce65f6668425d23ee604afd9335265ef8d47072352ae62ca5e7d
+clock_alignment accepted: 192 / 192
+=== 3. DISPATCH TAIL (iters>=5) ===
+rows 480 iters [5, 6, 7, 8, 9]
+-- BS 1 n= 160
+   quantized_rows               n=160 mean=    1.000 min=    1.000 max=    1.000
+   active_qps                   n=160 mean=    1.000 min=    1.000 max=    1.000
+   local_route_bytes            n=160 mean=  704.000 min=  704.000 max=  704.000
+   fold_issue_max_us            n=160 mean=    1.133 min=    0.908 max=    1.383
+   pair_count_forward_us        n=160 mean=   25.080 min=   21.657 max=   30.684
+   receive_count_end_us         n=160 mean=   29.526 min=   26.553 max=   33.695
+   receive_buffers_ready_us     n=160 mean=   35.496 min=   31.771 max=   69.462
+   prefix_loaded_us             n=160 mean=   34.791 min=   31.364 max=   68.896
+   prefix_ready_us              n=160 mean=   33.797 min=   30.165 max=   67.347
+   prefix_join_end_us           n=160 mean=   31.618 min=   28.165 max=   65.337
+   tasks_built_us               n=160 mean=   35.388 min=   31.639 max=   69.364
+   max_task_build_us            n=160 mean=    0.854 min=    0.484 max=    1.556
+   rx_last_output_us            n=160 mean=   38.820 min=   35.260 max=   73.182
+   end_us                       n=160 mean=   39.473 min=   35.935 max=   73.691
+   direct_fanout_end_us         n=160 mean=   30.345 min=   26.208 max=   34.356
+   stripe_ready_us              n=160 mean=    7.465 min=    6.553 max=    8.363
+   last_rdma_post_us            n=160 mean=   10.686 min=    9.726 max=   11.866
+   prepack_end_us               n=160 mean=    6.549 min=    5.548 max=    7.607
+-- BS 32 n= 160
+   quantized_rows               n=160 mean=   32.000 min=   32.000 max=   32.000
+   active_qps                   n=160 mean=    8.000 min=    8.000 max=    8.000
+   local_route_bytes            n=160 mean= 6656.000 min= 6656.000 max= 6656.000
+   fold_issue_max_us            n=160 mean=    1.038 min=    0.795 max=    1.277
+   pair_count_forward_us        n=160 mean=   25.233 min=   22.622 max=   29.376
+   receive_count_end_us         n=160 mean=   29.476 min=   27.012 max=   33.739
+   receive_buffers_ready_us     n=160 mean=   35.989 min=   32.531 max=   39.968
+   prefix_loaded_us             n=160 mean=   34.688 min=   31.546 max=   38.578
+   prefix_ready_us              n=160 mean=   33.715 min=   30.964 max=   37.639
+   prefix_join_end_us           n=160 mean=   31.422 min=   28.340 max=   35.328
+   tasks_built_us               n=160 mean=   35.740 min=   32.486 max=   39.716
+   max_task_build_us            n=160 mean=    1.358 min=    1.036 max=    2.033
+   rx_last_output_us            n=160 mean=   44.019 min=   41.335 max=   48.083
+   end_us                       n=160 mean=   45.846 min=   43.066 max=   49.021
+   direct_fanout_end_us         n=160 mean=   41.759 min=   37.893 max=   45.469
+   stripe_ready_us              n=160 mean=    7.592 min=    7.077 max=    8.160
+   last_rdma_post_us            n=160 mean=   10.927 min=   10.277 max=   11.773
+   prepack_end_us               n=160 mean=    6.870 min=    6.379 max=    7.428
+-- BS 512 n= 160
+   quantized_rows               n=160 mean=  512.000 min=  512.000 max=  512.000
+   active_qps                   n=160 mean=    8.000 min=    8.000 max=    8.000
+   local_route_bytes            n=160 mean=    0.000 min=    0.000 max=    0.000
+   fold_issue_max_us            n=160 mean=    0.996 min=    0.746 max=    1.577
+   pair_count_forward_us        n=160 mean=   36.677 min=   32.384 max=   42.350
+   receive_count_end_us         n=160 mean=   41.386 min=   37.307 max=   47.681
+   receive_buffers_ready_us     n=160 mean=   48.569 min=   44.075 max=   54.987
+   prefix_loaded_us             n=160 mean=   46.849 min=   42.497 max=   53.284
+   prefix_ready_us              n=160 mean=   45.868 min=   41.283 max=   52.194
+   prefix_join_end_us           n=160 mean=   43.525 min=   38.976 max=   49.987
+   tasks_built_us               n=160 mean=   48.265 min=   43.916 max=   54.729
+   max_task_build_us            n=160 mean=    1.843 min=    1.224 max=    2.492
+   paired_first_arrive_us       n=160 mean=   34.535 min=   30.390 max=   40.554
+   paired_last_arrive_us        n=160 mean=  138.138 min=  130.076 max=  150.638
+   rx_last_output_us            n=160 mean=  163.747 min=  158.346 max=  171.933
+   rdma_phase0_post_us          n=160 mean=   14.540 min=   13.941 max=   15.442
+   first_rdma_phase0_post_us    n=160 mean=   13.729 min=   12.801 max=   14.974
+   rdma_phase1_post_us          n=160 mean=   17.540 min=   16.671 max=   18.737
+   first_rdma_phase1_post_us    n=160 mean=   17.138 min=   16.148 max=   18.234
+   rdma_phase2_post_us          n=160 mean=   19.519 min=   18.585 max=   20.751
+   first_rdma_phase2_post_us    n=160 mean=   18.856 min=   17.699 max=   20.032
+   end_us                       n=160 mean=  179.824 min=  175.188 max=  186.284
+   pair_count_post_us           n=160 mean=    5.961 min=    5.206 max=    7.018
+   stripe_ready_us              n=160 mean=   12.896 min=   12.179 max=   13.820
+   last_rdma_post_us            n=160 mean=   19.537 min=   18.603 max=   20.769
+   prepack_end_us               n=160 mean=   16.951 min=   16.071 max=   17.619
+=== 4. COMBINE TAIL ===
+rows 480 iters [5, 6, 7, 8, 9]
+  route_exchanges nonzero: 0/480
+  helper_rows nonzero: 0/480
+  posted_helper_rows nonzero: 0/480
+  early_rows nonzero: 0/480
+-- BS 1 n= 160 worst end_us=57.791 rank=10 it=6 role=remote_reduce
+   active_qps                   n=160 mean=    1.000 min=    1.000 max=    1.000
+   return_qps                   n=160 mean=    1.000 min=    1.000 max=    1.000
+   first_return_us              n=160 mean=   31.140 min=   25.271 max=   36.140
+   last_return_us               n=160 mean=   31.149 min=   25.279 max=   36.148
+   last_observed_us             n=160 mean=   43.646 min=   37.568 max=   49.145
+   last_quiet_us                n=160 mean=   52.747 min=   46.580 max=   57.635
+   final_last_us                n=160 mean=   44.988 min=   39.059 max=   50.346
+   output_done_us               n=160 mean=   45.320 min=   39.308 max=   50.717
+   subtotal_post0_us            n=160 mean=   31.157 min=   25.287 max=   36.156
+   last_lane_load_us            n=160 mean=    3.686 min=    2.995 max=    4.830
+   owner_rows                   n=160 mean=    1.000 min=    1.000 max=    1.000
+   member_helper_packed_rows    n=160 mean=    0.000 min=    0.000 max=    0.000
+   member_helper_late_rows      n=160 mean=    0.000 min=    0.000 max=    0.000
+   remote_helper_candidates     n=160 mean=    0.000 min=    0.000 max=    0.000
+   remote_helper_packed         n=160 mean=    0.000 min=    0.000 max=    0.000
+   remote_helper_late           n=160 mean=    0.000 min=    0.000 max=    0.000
+   first_final_worker_us        n=160 mean=    3.533 min=    3.038 max=    4.850
+   last_core_quiet_begin_us     n=160 mean=   31.481 min=   25.616 max=   36.502
+   return_bytes                 n=160 mean= 6144.000 min= 6144.000 max= 6144.000
+   end_us                       n=160 mean=   52.933 min=   46.735 max=   57.791
+-- BS 32 n= 160 worst end_us=67.274 rank=27 it=7 role=remote_reduce
+   active_qps                   n=160 mean=   31.969 min=   31.000 max=   32.000
+   return_qps                   n=160 mean=   31.969 min=   31.000 max=   32.000
+   first_return_us              n=160 mean=   24.380 min=   17.143 max=   30.332
+   last_return_us               n=160 mean=   34.924 min=   29.538 max=   40.971
+   last_observed_us             n=160 mean=   52.471 min=   49.084 max=   61.139
+   last_quiet_us                n=160 mean=   59.492 min=   55.848 max=   67.028
+   final_last_us                n=160 mean=   53.183 min=   49.882 max=   61.417
+   output_done_us               n=160 mean=   53.265 min=   49.952 max=   61.491
+   subtotal_post0_us            n=160 mean=   34.932 min=   29.546 max=   40.979
+   last_lane_load_us            n=160 mean=    3.638 min=    3.099 max=    4.609
+   owner_rows                   n=160 mean=   31.969 min=   31.000 max=   32.000
+   member_helper_packed_rows    n=160 mean=    0.000 min=    0.000 max=    0.000
+   member_helper_late_rows      n=160 mean=    0.000 min=    0.000 max=    0.000
+   remote_helper_candidates     n=160 mean=    0.000 min=    0.000 max=    0.000
+   remote_helper_packed         n=160 mean=    0.000 min=    0.000 max=    0.000
+   remote_helper_late           n=160 mean=    0.000 min=    0.000 max=    0.000
+   first_final_worker_us        n=160 mean=   27.804 min=   18.558 max=   31.744
+   last_core_quiet_begin_us     n=160 mean=   42.716 min=   29.131 max=   61.507
+   return_bytes                 n=160 mean=196480.000 min=190464.000 max=198656.000
+   end_us                       n=160 mean=   59.689 min=   56.089 max=   67.274
+-- BS 512 n= 160 worst end_us=294.192 rank=0 it=7 role=remote_reduce
+   active_qps                   n=160 mean=   32.000 min=   32.000 max=   32.000
+   return_qps                   n=160 mean=   32.000 min=   32.000 max=   32.000
+   first_return_us              n=160 mean=   45.514 min=   29.373 max=   56.895
+   last_return_us               n=160 mean=  248.293 min=  234.521 max=  266.393
+   last_observed_us             n=160 mean=  271.315 min=  263.233 max=  282.177
+   last_quiet_us                n=160 mean=  283.045 min=  270.486 max=  293.950
+   final_last_us                n=160 mean=  279.547 min=  267.209 max=  288.983
+   output_done_us               n=160 mean=  279.997 min=  267.356 max=  289.683
+   subtotal_post0_us            n=160 mean=   95.865 min=   83.413 max=  109.704
+   subtotal_post7_us            n=160 mean=  248.301 min=  234.529 max=  266.401
+   max_post_gap_us              n=160 mean=   60.137 min=   44.912 max=   94.173
+   last_lane_load_us            n=160 mean=    3.742 min=    3.296 max=    4.729
+   owner_rows                   n=160 mean=  511.188 min=  508.000 max=  512.000
+   member_helper_packed_rows    n=160 mean= 2747.469 min= 2693.000 max= 2821.000
+   member_helper_late_rows      n=160 mean=    0.000 min=    0.000 max=    0.000
+   remote_helper_candidates     n=160 mean= 1570.594 min= 1484.000 max= 1629.000
+   remote_helper_packed         n=160 mean= 1570.594 min= 1484.000 max= 1629.000
+   remote_helper_late           n=160 mean=    0.000 min=    0.000 max=    0.000
+   last_member_helper_us        n=160 mean=  116.275 min=  110.589 max=  123.412
+   first_final_worker_us        n=160 mean=   88.722 min=   83.267 max=   94.908
+   last_core_quiet_begin_us     n=138 mean=  279.039 min=  266.410 max=  289.523
+   remote_last_submit_us        n=160 mean=  155.317 min=  142.833 max=  178.159
+   local_first_submit_us        n=160 mean=   53.797 min=   46.230 max=   62.567
+   return_bytes                 n=160 mean=3144320.000 min=3121152.000 max=3153920.000
+   end_us                       n=160 mean=  283.515 min=  270.611 max=  294.192
+=== 5. COMBINE CORES (half_sent / member_seen, BS512 iters>=5) ===
+combine_cores rows 26880
+  half_sent0_us              n=6400 mean=59.919^
+  half_sent7_us              n=6370 mean=224.446^
+  missing column last_core_quiet_begin_us
+  member_seen0_us            n=7652 mean=104.502^
+  member_seen7_us            n=7158 mean=239.929^
+  BS512 roles: {'remote_reduce': 5120, 'scatter': 1280, 'index': 320, 'compressor': 2240}
+=== 6. ROCE SUPPLY BS512 tail-5 ===
+rows 480
+-- BS 1 n= 160
+   active_qps                   n=160 mean=     1.000 min=     1.000 max=     1.000
+   all_active_started_us        n=160 mean=    29.937 min=    24.133 max=    34.857
+   first_qp_span_us             n=160 mean=     0.000 min=     0.000 max=     0.000
+   last_qp_span_us              n=160 mean=     0.000 min=     0.000 max=     0.000
+   payload25_post_us            n=160 mean=    29.937 min=    24.133 max=    34.857
+   payload50_post_us            n=160 mean=    29.937 min=    24.133 max=    34.857
+   payload75_post_us            n=160 mean=    29.937 min=    24.133 max=    34.857
+   runs                         n=160 mean=     1.000 min=     1.000 max=     1.000
+   rows                         n=160 mean=     1.000 min=     1.000 max=     1.000
+   payload_bytes                n=160 mean=  6144.000 min=  6144.000 max=  6144.000
+   first_post_us                n=160 mean=    29.937 min=    24.133 max=    34.857
+   last_post_us                 n=160 mean=    29.937 min=    24.133 max=    34.857
+   max_card_post_gap_us         n=160 mean=     0.000 min=     0.000 max=     0.000
+   prep_core_us                 n=160 mean=     5.298 min=     2.176 max=     7.248
+   codec_stall_core_us          n=160 mean=     0.000 min=     0.000 max=     0.000
+   issue_core_us                n=160 mean=     4.983 min=     4.400 max=     5.456
+   model_service_us             n=160 mean=     0.246 min=     0.246 max=     0.246
+   model_idle_us                n=160 mean=     0.000 min=     0.000 max=     0.000
+   model_max_idle_us            n=160 mean=     0.000 min=     0.000 max=     0.000
+   idle_overlap_next_prep_us    n=160 mean=     0.000 min=     0.000 max=     0.000
+   idle_overlap_next_issue_us   n=160 mean=     0.000 min=     0.000 max=     0.000
+   clipped_runs                 n=160 mean=     0.000 min=     0.000 max=     0.000
+-- BS 32 n= 160
+   active_qps                   n=160 mean=    31.969 min=    31.000 max=    32.000
+   all_active_started_us        n=160 mean=    34.482 min=    29.278 max=    40.543
+   first_qp_span_us             n=160 mean=    11.286 min=     1.974 max=    18.813
+   last_qp_span_us              n=160 mean=    11.286 min=     1.974 max=    18.813
+   payload25_post_us            n=160 mean=    26.331 min=    22.963 max=    29.330
+   payload50_post_us            n=160 mean=    28.083 min=    25.501 max=    30.515
+   payload75_post_us            n=160 mean=    29.726 min=    27.559 max=    35.043
+   runs                         n=160 mean=    31.969 min=    31.000 max=    32.000
+   rows                         n=160 mean=    31.969 min=    31.000 max=    32.000
+   payload_bytes                n=160 mean=196480.000 min=190464.000 max=198656.000
+   first_post_us                n=160 mean=    23.196 min=    15.880 max=    29.078
+   last_post_us                 n=160 mean=    34.482 min=    29.278 max=    40.543
+   max_card_post_gap_us         n=160 mean=     3.176 min=     0.480 max=     9.185
+   prep_core_us                 n=160 mean=    69.846 min=    60.800 max=    80.752
+   codec_stall_core_us          n=160 mean=     7.293 min=     4.080 max=    10.656
+   issue_core_us                n=160 mean=    97.382 min=    89.952 max=   122.928
+   model_service_us             n=160 mean=     7.859 min=     7.619 max=     7.946
+   model_idle_us                n=160 mean=     4.088 min=     0.000 max=    11.194
+   model_max_idle_us            n=160 mean=     2.180 min=     0.000 max=     7.767
+   idle_overlap_next_prep_us    n=160 mean=     0.470 min=     0.000 max=     4.688
+   idle_overlap_next_issue_us   n=160 mean=     3.559 min=     0.000 max=     8.979
+   clipped_runs                 n=160 mean=     0.000 min=     0.000 max=     0.000
+-- BS 512 n= 160
+   active_qps                   n=160 mean=    32.000 min=    32.000 max=    32.000
+   all_active_started_us        n=160 mean=    82.222 min=    72.587 max=    98.037
+   first_qp_span_us             n=160 mean=    37.521 min=    23.336 max=    58.498
+   last_qp_span_us              n=160 mean=    21.523 min=    12.373 max=    32.417
+   payload25_post_us            n=160 mean=   107.972 min=    98.917 max=   117.113
+   payload50_post_us            n=160 mean=   166.149 min=   155.924 max=   180.549
+   payload75_post_us            n=160 mean=   212.327 min=   199.289 max=   227.030
+   runs                         n=160 mean=   330.144 min=   303.000 max=   378.000
+   rows                         n=160 mean=   511.188 min=   508.000 max=   512.000
+   payload_bytes                n=160 mean=3144320.000 min=3121152.000 max=3153920.000
+   first_post_us                n=160 mean=    44.701 min=    28.498 max=    55.834
+   last_post_us                 n=160 mean=   248.035 min=   234.188 max=   266.047
+   max_card_post_gap_us         n=160 mean=     5.424 min=     2.931 max=    18.722
+   prep_core_us                 n=160 mean=  1448.151 min=  1393.456 max=  1524.304
+   codec_stall_core_us          n=160 mean=   226.047 min=   212.448 max=   243.856
+   issue_core_us                n=160 mean=   588.569 min=   546.672 max=   661.088
+   model_service_us             n=160 mean=   125.773 min=   124.846 max=   126.157
+   model_idle_us                n=160 mean=    79.242 min=    63.346 max=   103.215
+   model_max_idle_us            n=160 mean=     4.829 min=     2.401 max=    18.394
+   idle_overlap_next_prep_us    n=160 mean=     7.429 min=     0.229 max=    17.948
+   idle_overlap_next_issue_us   n=160 mean=    71.212 min=    56.880 max=    86.211
+   clipped_runs                 n=160 mean=     0.000 min=     0.000 max=     0.000
+=== A. CLOCK ===
+R35 clock files primary+stages: (384, 384) fails []
+   primary 192
+   stages 192
+=== B. BS32 RANK RETURN QPS ===
+  rank 5 [(31, 31)]
+  ranks with (32,32) all iters: 31 / 32
+=== C. WORST COMBINE ROW + LAST CORE ===
+BS1 worst tail: rank=10 it=6 end_us=57.791 last_role=remote_reduce last_core_idx=0 last_core_role=remote_reduce last_core_end=57.791
+BS32 worst tail: rank=27 it=7 end_us=67.274 last_role=remote_reduce last_core_idx=21 last_core_role=remote_reduce last_core_end=67.274
+BS512 worst tail: rank=0 it=7 end_us=294.192 last_role=remote_reduce last_core_idx=5 last_core_role=remote_reduce last_core_end=294.192
+=== D. BS512 CORE-GROUP TIMING R35 vs R34 ===
+-- R35
+  final_end0_us                249.830 / 245.758 / 247.580 / 246.211
+  final_end7_us                272.113 / 271.488 / 271.985 / 271.455
+  half_sent0_us                44.309 / 44.358 / 44.491 / 44.759
+  half_sent7_us                222.259 / 222.089 / 220.774 / 221.308
+  helper_begin_us              NA / NA / NA / NA
+  helper_end_us                NA / NA / NA / NA
+  member_ready_first_us        30.214 / 30.490 / 30.148 / 30.868
+  member_ready_last_us         264.808 / 265.072 / 264.827 / 265.190
+  member_seen0_us              68.773 / 68.598 / 69.577 / 70.303
+  member_seen7_us              234.465 / 234.398 / 233.412 / 233.377
+  member_submit0_us            NA / NA / NA / NA
+  member_submit7_us            NA / NA / NA / NA
+  remote_member_last_submit_us NA / NA / NA / NA
+  remote_ready_first_us        243.455 / 243.530 / 242.385 / 242.504
+  remote_ready_last_us         256.788 / 257.377 / 256.513 / 257.401
+  compressor helper_end_us last(max)/rank-iter mean=116.275 range=110.589..123.412 n=160
+  remote_member_last_submit_us max/rank-iter mean=155.317 range=142.833..178.159 n=160
+-- R34 archived
+   R34 has half_sent0_us True
+   R34 has half_sent7_us True
+   R34 has member_seen0_us True
+   R34 has member_seen7_us True
+   R34 has helper_begin_us True
+   R34 has helper_end_us True
+   R34 has remote_member_last_submit_us True
+  final_end0_us                265.423 / 264.496 / 265.026 / 263.798
+  final_end7_us                290.016 / 289.847 / 290.056 / 289.929
+  half_sent0_us                44.126 / 44.356 / 44.547 / 44.853
+  half_sent7_us                238.077 / 238.287 / 237.525 / 237.605
+  helper_begin_us              NA / NA / NA / NA
+  helper_end_us                NA / NA / NA / NA
+  member_ready_first_us        30.505 / 30.706 / 30.222 / 31.191
+  member_ready_last_us         283.290 / 283.040 / 283.175 / 283.316
+  member_seen0_us              68.226 / 68.818 / 69.370 / 88.432
+  member_seen7_us              250.744 / 250.535 / 249.691 / 260.722
+  member_submit0_us            NA / NA / NA / NA
+  member_submit7_us            NA / NA / NA / NA
+  remote_member_last_submit_us NA / NA / NA / NA
+  remote_ready_first_us        259.815 / 259.547 / 258.908 / 258.994
+  remote_ready_last_us         274.925 / 275.357 / 274.622 / 275.060
+  compressor helper_end_us last(max)/rank-iter mean=96.439 range=92.079..102.836 n=160
+  remote_member_last_submit_us max/rank-iter mean=192.962 range=179.889..225.284 n=160
+=== E. COMPRESSION (BS512 tail-5 per rank-iter means) ===
+-- R35
+   member_rows                per-rank-iter mean=     4096.00  total=655360
+   packed_members             per-rank-iter mean=     3193.91  total=511025
+   raw_members                per-rank-iter mean=      393.66  total=62985
+   half_packed                per-rank-iter mean=      684.06  total=109450
+   half_raw                   per-rank-iter mean=        0.00  total=0
+   half_single                per-rank-iter mean=      268.53  total=42965
+   half_payload_bytes         per-rank-iter mean=  5979200.00  total=956672000
+   half_multimember_bytes     per-rank-iter mean=  4202880.00  total=672460800
+   half_merged_runs           per-rank-iter mean=      121.38  total=19420
+   packed_returns             per-rank-iter mean=      509.44  total=81510
+   raw_returns                per-rank-iter mean=        1.75  total=280
+   merged_returns             per-rank-iter mean=      181.04  total=28967
+   late_helper_rows           per-rank-iter mean=        0.00  total=0
+   remote_helper_candidates   per-rank-iter mean=     1570.59  total=251295
+   remote_helper_packed       per-rank-iter mean=     1570.59  total=251295
+   remote_helper_late         per-rank-iter mean=        0.00  total=0
+   return_payload_bytes       per-rank-iter mean=  3144320.00  total=503091200
+   return_runs_1              per-rank-iter mean=      149.10  total=23856
+   return_runs_2              per-rank-iter mean=      181.04  total=28967
+   return_runs_3              per-rank-iter mean=        0.00  total=0
+   return_nonadjacent_runs    per-rank-iter mean=        0.00  total=0
+   cross_host_rdma_bytes      per-rank-iter mean=  3154884.60  total=504781536
+   return_avg_bytes           per-rank-iter mean=   307621.52  total=49219443
+   shared_index_bytes         per-rank-iter mean=    16960.00  total=2713600
+   dense_payload_bytes        per-rank-iter mean= 19623360.00  total=3139737600
+   dense_map_bytes            per-rank-iter mean=    59120.00  total=9459200
+   expert_read_bytes          per-rank-iter mean= 28012544.00  total=4482007040
+   udma_rows                  per-rank-iter mean=     3837.88  total=614060
+   udma_bytes                 per-rank-iter mean= 24071979.00  total=3851516640
+   helper_rows                per-rank-iter mean=     2747.47  total=439595
+   launch_rows                per-rank-iter mean=      289.44  total=46310
+   streamed_rows              per-rank-iter mean=      305.62  total=48900
+   local_rows                 per-rank-iter mean=      508.44  total=81350
+   encoder_rows               per-rank-iter mean=     3193.91  total=511025
+-- R34 archived
+   member_rows                per-rank-iter mean=     4096.00  total=655360
+   packed_members             per-rank-iter mean=     3193.91  total=511025
+   raw_members                per-rank-iter mean=      393.66  total=62985
+   half_packed                per-rank-iter mean=      684.06  total=109450
+   half_raw                   per-rank-iter mean=        0.00  total=0
+   half_single                per-rank-iter mean=      268.53  total=42965
+   half_payload_bytes         per-rank-iter mean=  5979200.00  total=956672000
+   half_multimember_bytes     per-rank-iter mean=  4202880.00  total=672460800
+   half_merged_runs           per-rank-iter mean=      109.17  total=17467
+   packed_returns             per-rank-iter mean=      509.44  total=81510
+   raw_returns                per-rank-iter mean=        1.75  total=280
+   merged_returns             per-rank-iter mean=      173.31  total=27729
+   late_helper_rows           per-rank-iter mean=        0.00  total=0
+   return_payload_bytes       per-rank-iter mean=  3144320.00  total=503091200
+   return_runs_1              per-rank-iter mean=      164.57  total=26332
+   return_runs_2              per-rank-iter mean=      173.31  total=27729
+   return_runs_3              per-rank-iter mean=        0.00  total=0
+   return_nonadjacent_runs    per-rank-iter mean=        0.00  total=0
+   cross_host_rdma_bytes      per-rank-iter mean=  3155132.20  total=504821152
+   return_avg_bytes           per-rank-iter mean=   300648.08  total=48103693
+   shared_index_bytes         per-rank-iter mean=    16960.00  total=2713600
+   dense_payload_bytes        per-rank-iter mean= 19623360.00  total=3139737600
+   dense_map_bytes            per-rank-iter mean=    68032.00  total=10885120
+   expert_read_bytes          per-rank-iter mean= 28012544.00  total=4482007040
+   udma_rows                  per-rank-iter mean=     3837.88  total=614060
+   udma_bytes                 per-rank-iter mean= 24082005.00  total=3853120800
+   helper_rows                per-rank-iter mean=     2190.94  total=350550
+   launch_rows                per-rank-iter mean=      277.23  total=44357
+   streamed_rows              per-rank-iter mean=      685.31  total=109650
+   local_rows                 per-rank-iter mean=      508.44  total=81350
+   encoder_rows               per-rank-iter mean=     3193.91  total=511025
+   R34 missing cols: ['remote_helper_candidates', 'remote_helper_packed', 'remote_helper_late']
+=== F. R35 (and R34) TAIL COMPARE ===
+-- R35
+ BS1 first_return_us=31.140 last_return_us=31.149 last_observed_us=43.646 last_quiet_us=52.747 final_last_us=44.988 output_done_us=45.320 subtotal_post0_us=31.157 end_us=52.933 first_final_worker_us=3.533 last_core_quiet_begin_us=31.481 member_helper_packed_rows=0.000 member_helper_late_rows=0.000 remote_helper_candidates=0.000 remote_helper_packed=0.000 remote_helper_late=0.000 return_bytes=6144.000 owner_rows=1.000
+ BS32 first_return_us=24.380 last_return_us=34.924 last_observed_us=52.471 last_quiet_us=59.492 final_last_us=53.183 output_done_us=53.265 subtotal_post0_us=34.932 end_us=59.689 first_final_worker_us=27.804 last_core_quiet_begin_us=42.716 member_helper_packed_rows=0.000 member_helper_late_rows=0.000 remote_helper_candidates=0.000 remote_helper_packed=0.000 remote_helper_late=0.000 return_bytes=196480.000 owner_rows=31.969
+ BS512 first_return_us=45.514 last_return_us=248.293 last_observed_us=271.315 last_quiet_us=283.045 final_last_us=279.547 output_done_us=279.997 subtotal_post0_us=95.865 subtotal_post7_us=248.301 end_us=283.515 last_member_helper_us=116.275 remote_last_submit_us=155.317 local_first_submit_us=53.797 first_final_worker_us=88.722 last_core_quiet_begin_us=279.039 member_helper_packed_rows=2747.469 member_helper_late_rows=0.000 remote_helper_candidates=1570.594 remote_helper_packed=1570.594 remote_helper_late=0.000 return_bytes=3144320.000 owner_rows=511.188
+-- R34
+ BS1 first_return_us=30.258 last_return_us=30.266 last_observed_us=43.580 last_quiet_us=52.577 final_last_us=44.927 output_done_us=45.261 subtotal_post0_us=30.607 end_us=52.757 return_bytes=6144.000 owner_rows=1.000
+ BS32 first_return_us=23.713 last_return_us=33.893 last_observed_us=52.208 last_quiet_us=58.867 final_last_us=52.949 output_done_us=53.027 subtotal_post0_us=33.976 end_us=59.074 return_bytes=196480.000 owner_rows=31.969
+ BS512 first_return_us=44.979 last_return_us=264.808 last_observed_us=288.727 last_quiet_us=301.695 final_last_us=297.623 output_done_us=298.059 subtotal_post0_us=93.347 subtotal_post7_us=264.856 end_us=302.019 remote_last_submit_us=192.962 local_first_submit_us=62.538 return_bytes=3144320.000 owner_rows=511.188
+=== G. DISPATCH TAIL R35 vs R34 ===
+-- R35
+ BS1 route_first_post_us=4.665 paired_seen_us=25.964 paired_route_seen_us=20.106 prepack_end_us=6.549 stripe_ready_us=7.465 last_rdma_post_us=10.686 pair_count_forward_us=25.080 receive_count_end_us=29.526 receive_buffers_ready_us=35.496 prefix_loaded_us=34.791 tasks_built_us=35.388 max_task_build_us=0.854 rx_last_output_us=38.820 end_us=39.473 fold_issue_max_us=1.133 quantized_rows=1.000 active_qps=1.000 local_route_bytes=704.000
+ BS32 route_first_post_us=4.800 paired_seen_us=30.642 paired_route_seen_us=20.426 prepack_end_us=6.870 stripe_ready_us=7.592 last_rdma_post_us=10.927 pair_count_forward_us=25.233 receive_count_end_us=29.476 receive_buffers_ready_us=35.989 prefix_loaded_us=34.688 tasks_built_us=35.740 max_task_build_us=1.358 rx_last_output_us=44.019 end_us=45.846 fold_issue_max_us=1.038 quantized_rows=32.000 active_qps=8.000 local_route_bytes=6656.000
+ BS512 route_first_post_us=10.788 paired_seen_us=36.695 paired_route_seen_us=29.836 prepack_end_us=16.951 stripe_ready_us=12.896 last_rdma_post_us=19.537 pair_count_forward_us=36.677 receive_count_end_us=41.386 receive_buffers_ready_us=48.569 prefix_loaded_us=46.849 tasks_built_us=48.265 max_task_build_us=1.843 rx_last_output_us=163.747 end_us=179.824 fold_issue_max_us=0.996 rdma_phase0_post_us=14.540 rdma_phase1_post_us=17.540 rdma_phase2_post_us=19.519 quantized_rows=512.000 active_qps=8.000 local_route_bytes=0.000
+-- R34
+ BS1 route_first_post_us=4.596 paired_seen_us=26.254 paired_route_seen_us=20.079 prepack_end_us=6.855 stripe_ready_us=7.610 last_rdma_post_us=10.589 pair_count_forward_us=25.419 receive_count_end_us=29.837 receive_buffers_ready_us=35.605 rx_last_output_us=38.431 end_us=39.114 fold_issue_max_us=1.103 quantized_rows=1.000 active_qps=1.000 local_route_bytes=704.000
+ BS32 route_first_post_us=4.724 paired_seen_us=30.871 paired_route_seen_us=20.428 prepack_end_us=7.332 stripe_ready_us=8.082 last_rdma_post_us=11.366 pair_count_forward_us=25.433 receive_count_end_us=29.609 receive_buffers_ready_us=37.249 rx_last_output_us=44.938 end_us=46.176 fold_issue_max_us=1.048 quantized_rows=32.000 active_qps=8.000 local_route_bytes=6656.000
+ BS512 route_first_post_us=10.287 paired_seen_us=37.938 paired_route_seen_us=32.676 prepack_end_us=17.367 stripe_ready_us=13.345 last_rdma_post_us=19.584 pair_count_forward_us=37.922 receive_count_end_us=41.480 receive_buffers_ready_us=72.216 rx_last_output_us=166.280 end_us=179.408 fold_issue_max_us=0.782 rdma_phase0_post_us=15.066 rdma_phase1_post_us=17.644 rdma_phase2_post_us=19.572 quantized_rows=512.000 active_qps=8.000 local_route_bytes=0.000
+=== H. ROCE SUPPLY BS512 R35 vs R34 ===
+-- R35
+   active_qps                   32.000
+   first_post_us                44.701
+   all_active_started_us        82.222
+   first_qp_span_us             37.521
+   last_qp_span_us              21.523
+   payload25_post_us            107.972
+   payload50_post_us            166.149
+   payload75_post_us            212.327
+   last_post_us                 248.035
+   runs                         330.144
+   rows                         511.188
+   payload_bytes                3144320.000
+   max_card_post_gap_us         5.424
+   prep_core_us                 1448.151
+   codec_stall_core_us          226.047
+   issue_core_us                588.569
+   model_service_us             125.773
+   model_idle_us                79.242
+   model_max_idle_us            4.829
+   idle_overlap_next_prep_us    7.429
+   idle_overlap_next_issue_us   71.212
+   clipped_runs                 0.000
+-- R34
+   active_qps                   32.000
+   first_post_us                44.555
+   all_active_started_us        82.190
+   first_qp_span_us             37.636
+   last_qp_span_us              22.415
+   payload25_post_us            108.034
+   payload50_post_us            176.783
+   payload75_post_us            225.862
+   last_post_us                 264.554
+   runs                         337.881
+   rows                         511.188
+   payload_bytes                3144320.000
+   max_card_post_gap_us         7.095
+   prep_core_us                 1517.522
+   codec_stall_core_us          213.053
+   issue_core_us                582.540
+   model_service_us             125.773
+   model_idle_us                95.351
+   model_max_idle_us            6.642
+   idle_overlap_next_prep_us    13.225
+   idle_overlap_next_issue_us   79.890
+   clipped_runs                 0.000
