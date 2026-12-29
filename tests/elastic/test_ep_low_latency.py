@@ -2043,6 +2043,10 @@ def probe_capture_records(clear, replay, rows, *, iterations, cores, words, stri
 def dispatch_stage_layout(native):
     reference = native.low_latency_reference_profile_layout()
     fields = list(reference["words"])
+    fields[96:106] = [
+        "udma_first_submit", "udma_last_submit", "udma_batches", "udma_expert_rows", "udma_mirror_runs",
+        "udma_issue_ticks", "directory_wait_ticks", "directory_prefetches", "udma_quiet_begin", "udma_quiet_end",
+    ]
     fields[107] = "rdma_quiet_begin"
     fields[108:128] = [
         "prepack_begin", "prepack_end", "stripe_ready", "rdma_first_issue",
@@ -2052,6 +2056,18 @@ def dispatch_stage_layout(native):
         "expanded_rows", "mirror_rows", "rx_last_ready", "quantized_rows"
     ]
     return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000)
+
+
+def ep32_combine_stage_layout(layout):
+    # Only applies to the EP32 paired kernel. Do not change the native profile ABI.
+    names = {
+        "direct_begin": "helper_begin", "direct_end": "helper_end",
+        "direct_rows_sent": "helper_rows", "member_clear_ticks": "helper_wait_ticks",
+        "partial_plan_done": "udma_first_submit", "source_end": "udma_last_submit",
+        "final_clear_ticks": "stage_fence_ticks", "final_polls": "udma_issue_ticks",
+        "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
+    }
+    return dict(layout, fields=[names.get(key, key) for key in layout["fields"]])
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
@@ -2116,6 +2132,8 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
         (directory / "cache.json").write_text(json.dumps(prepare_cache.metadata(), indent=2))
     if stage:
         layout = dispatch_stage_layout(native) if is_dispatch else native.ubx_combine_profile_layout()
+        if not is_dispatch and world == 32 and args.hidden == 4096 and args.num_topk == 8 and cores > 32:
+            layout = ep32_combine_stage_layout(layout)
         count = iterations * cores * layout["words"]
         memory = torch.zeros(count + 63, dtype=torch.int64, device=device)
         stages = memory.narrow(0, (-memory.data_ptr()) % 512 // 8, count).view(iterations, cores, layout["words"])

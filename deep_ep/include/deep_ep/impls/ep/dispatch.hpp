@@ -34,6 +34,9 @@
 // No SHMEM global barrier is inserted into per-rank, uneven packet loops.
 #include <device/gm2gm/engine/shmem_device_mte.h>
 #include <device/ub2gm/engine/shmem_device_mte.h>
+#ifdef DEEPEP_EP32_UDMA
+#include <deep_ep/impls/ep/dispatch_ep32_urma.hpp>
+#endif
 
 namespace deep_ep {
 namespace PacketReceiveLayout = DispatchDedup::PacketReceiveLayout;
@@ -1585,6 +1588,15 @@ __aicore__ inline uint32_t sender_get_expert_count(__ubuf__ Layout* ub, uint32_t
 }
 
 template <class Layout, class XType>
+__aicore__ inline void load_smooth_row(DispatchContext& ctx, __ubuf__ Layout* ub, uint32_t token) {
+    constexpr uint32_t bytes = Layout::kNumHiddenElems * uint32_t(sizeof(XType));
+    asc_copy_gm2ub_align(ub->workspace.phases.sender.smooth_token, ctx.x + uint64_t(token) * bytes,
+                          1U, bytes, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM,
+                          bytes, math::align(bytes, 32U));
+    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
+}
+
+template <class Layout, class XType, bool Prefetch = false>
 __aicore__ inline void sender_load_token_input(DispatchContext& ctx, __ubuf__ Layout* ub, SenderPhaseState& st,
                                                uint32_t token) {
     using layout_t = typename Layout::layout_t;
@@ -1597,13 +1609,18 @@ __aicore__ inline void sender_load_token_input(DispatchContext& ctx, __ubuf__ La
     if constexpr (Layout::kSmoothInt8Mode) {
         auto* sender = &ub->workspace.phases.sender;
         auto* token_stage = reinterpret_cast<__ubuf__ bfloat16_t*>(sender->smooth_token);
-        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(token_stage),
-                             reinterpret_cast<__gm__ uint8_t*>(ctx.x + uint64_t(token) * inputRowBytes_), 1U,
-                             inputRowBytes_, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM,
-                             inputRowBytes_, math::align(inputRowBytes_, 32U));
-        asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
+        if constexpr (!Prefetch) load_smooth_row<Layout, XType>(ctx, ub, token);
         asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
         DispatchSmoothComputeProducts(sender->smooth_max, sender->smooth_products, token_stage, sender->smooth, h_);
+        if constexpr (Prefetch) {
+            // Products no longer reference the input row. Fill the same UB slot
+            // for the next token while V quantizes and packs this one.
+            if (token + 1U < st.start + st.count) {
+                asc_sync_notify(PIPE_V, PIPE_MTE2, EVENT_ID0);
+                asc_sync_wait(PIPE_V, PIPE_MTE2, EVENT_ID0);
+                load_smooth_row<Layout, XType>(ctx, ub, token + 1U);
+            }
+        }
         asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
         asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
         const float maximum = sender->smooth_max[0];
@@ -1960,6 +1977,7 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
         ctx.profile->Detail(127U, st.count);
         ctx.profile->Detail(108U, ctx.profile->Clock());
 #endif
+        if (st.count) load_smooth_row<Layout, XType>(ctx, ub, st.start);
         // A Smooth sender needs just one packed input buffer. Reuse the
         // other one for the per-expert prefix before this core's first token.
         // The VF histogram has 128 uint16 bins, including the two sentinels.
@@ -1980,7 +1998,7 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             asc_sync_notify(PIPE_MTE3, PIPE_V, EVENT_ID1);
         }
         for (uint32_t t = st.start; t < st.start + st.count; ++t) {
-            sender_load_token_input<Layout, XType>(ctx, ub, st, t);
+            sender_load_token_input<Layout, XType, true>(ctx, ub, st, t);
             auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.headerPayloadOffset);
             auto* index = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.readIndexPayloadOffset);
             uint32_t mask = 0U, groups = 0U, entries = 0U;
@@ -2105,7 +2123,18 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
 #ifdef DEEPEP_EP32_STAGES
     uint32_t fm = 0, clos = 0, mirrors = 0, self = 0;
 #endif
-    for (uint32_t task = ctx.core.index; task < 4U * qps; task += Layout::kNumVecCores / 2U) {
+    constexpr uint32_t senders = Layout::kNumVecCores / 2U;
+#ifdef DEEPEP_EP32_UDMA
+    // The same SHMEM session already owns AIVs-32 UDMA queues for Combine.
+    // Dispatch and Combine are separate kernels. Keep one writer per queue.
+    ep32_roce::Fanout<Layout, DispatchContext> fanout{ctx, ub};
+    constexpr uint32_t workers = decltype(fanout)::supported
+        ? math::min<uint32_t>(senders, Layout::kNumVecCores - 32U) : senders;
+    if (ctx.core.index >= workers) return;
+#else
+    constexpr uint32_t workers = senders;
+#endif
+    for (uint32_t task = ctx.core.index; task < 4U * qps; task += workers) {
         const uint32_t qp = task % qps, role = ep32_roce::ExpandRole(task);
         const bool mirror = (role & 1U) != 0U;
         const uint32_t host = role >> 1U, source = rank ^ (role << 3U);
@@ -2129,6 +2158,15 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
         const auto stripe = ep32_roce::Partition(count, qp);
+#ifdef DEEPEP_EP32_UDMA
+        if constexpr (decltype(fanout)::supported) {
+            // Source length arrives in the stripe marker, including uneven batches.
+            if (count >= 256U) {
+                fanout.Expand(role, source, count, stripe, input, image, done, valid);
+                continue;
+            }
+        }
+#endif
         for (uint32_t start = stripe.begin; start < stripe.end; start += Layout::kSenderLanes) {
             const uint32_t batch = math::min<uint32_t>(Layout::kSenderLanes, stripe.end - start);
             if (mirror && !(valid & (((1ULL << batch) - 1ULL) << (start - stripe.begin)))) continue;
@@ -2209,6 +2247,15 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
             asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
         }
     }
+#ifdef DEEPEP_EP32_UDMA
+    fanout.Drain();
+#ifdef DEEPEP_EP32_STAGES
+    fm += fanout.fm;
+    clos += fanout.clos;
+    mirrors += fanout.mirrors;
+    self += fanout.self;
+#endif
+#endif
 #ifdef DEEPEP_EP32_STAGES
     ctx.profile->Detail(120U, fm * stride);
     ctx.profile->Detail(121U, clos * stride);
@@ -2510,7 +2557,7 @@ __aicore__ inline void receiver_issue_load(DispatchContext& ctx, __ubuf__ Layout
 
     asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(lane));
     auto* wire = laneBytes_ + lane * laneStride_;
-    if (keepFlags)
+    if (keepFlags && !Layout::kEp32RankPrepack)
         asc_copy_gm2ub_align(
             reinterpret_cast<__ubuf__ uint8_t*>(wire), reinterpret_cast<__gm__ uint8_t*>(receiver_slot(ctx, ub, st, j)),
             1U, uint32_t(data_.tokenStride), 0U, 0U, false,
@@ -2588,6 +2635,8 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     asc_sync_wait(PIPE_MTE2, PIPE_S, event_t(lane));
     auto* wire = laneBytes_ + lane * laneStride_;
     const uint32_t row = st.tasks.get_begin() + j * st.tasks.get_stride();
+    const bool sharedRow = Layout::kEp32RankPrepack && keepFlags;
+    if constexpr (Layout::kEp32RankPrepack) keepFlags = false;  // MTE2 already stripped the flags.
     const uint32_t headerOffset = uint32_t(keepFlags ? data_.headerWireOffset : data_.headerPayloadOffset);
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     receiver_record_processed(ctx, ub, st, j, wire, headerOffset, keepFlags);
@@ -2615,7 +2664,16 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     ServerDedupPacketTail tail(wire, headerOffset,
                                uint32_t(keepFlags ? data_.relayReadIndexWireOffset : data_.readIndexPayloadOffset));
     bool firstHop = false;
-    if (dedupMode_)
+    if (sharedRow) {
+        auto* header = tail.get_header_ptr();
+        const uint32_t position = st.tasks.get_position(j);
+        type[0] = uint32_t(EpServerDedupTokenType::Direct);
+        destination[0] = header[0];
+        destination[1] = header[1];
+        destination[2] = ep32_roce::SharedSlot(tail.get_read_index_ptr(), header[6], position,
+                                                Layout::kNumMaxTokensPerRank, layout_t::kNumLocalExperts,
+                                                uint32_t(ctx.view.rank));
+    } else if (dedupMode_)
         firstHop = BuildServerDedupMetadata(type, destination, tail, st.tasks.get_position(j),
                                             Layout::kNumMaxTokensPerRank, uint32_t(layout_t::kNumLocalExperts),
                                             uint32_t(ctx.view.rank)) == uint32_t(EpServerDedupTokenType::FirstHop);

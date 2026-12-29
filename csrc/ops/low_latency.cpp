@@ -563,7 +563,7 @@ void bind_low_latency(py::module_& module)
                                  session.ll_rdma() ? int(session.ll_rdma_qps()) : 0, int64_t(session.capacity()),
                                  session.world(), capacity, fp8 ? h : h * 2, k, e, int(cores),
                                  int(deep_ep::jit_num_ubuf_bytes_per_vec_core()), int(group), fp8, smooth_int8, dedup,
-                                 session.ll_rdma(), reinterpret_cast<void*>(stream_address));
+                                 session.ll_rdma(), session.ep32_udma(), reinterpret_cast<void*>(stream_address));
     });
     module.def("combine_low_latency", [](Session& session, py::dict tensors, int b, int h, int k, int e, int capacity,
                                          const std::string& dtype, uintptr_t stream_address) {

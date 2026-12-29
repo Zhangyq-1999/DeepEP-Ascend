@@ -56,6 +56,17 @@ constexpr __aicore__ __forceinline__ uint32_t RouteEntry(uint32_t expert, uint32
 }
 constexpr __aicore__ __forceinline__ uint32_t RouteExpert(uint32_t word) { return word & 0xffffU; }
 constexpr __aicore__ __forceinline__ uint32_t RouteOrdinal(uint32_t word) { return word >> 16U; }
+// Match both expert and source-local ordinal. Distinct slots can target
+// the same rank and a repeated expert can have multiple physical rows.
+template <class Index>
+__aicore__ __forceinline__ uint32_t SharedSlot(Index index, uint32_t mask, uint32_t position,
+                                              uint32_t capacity, uint32_t localExperts, uint32_t rank)
+{
+    const uint32_t key = RouteEntry(rank * localExperts + (position / capacity) % localExperts, position % capacity);
+    for (uint32_t i = 0U; mask; ++i, mask &= mask - 1U)
+        if (index[2U * i] == key) return uint32_t(__builtin_ctz(mask));
+    return UINT32_MAX;
+}
 constexpr __aicore__ __forceinline__ uint32_t WireCapacity(uint32_t world, uint32_t group, uint32_t bs, uint32_t capacity)
 {
     return world == 32U && group == 8U ? capacity : bs;
@@ -108,5 +119,13 @@ struct ReduceLayout {
         return (role * rows + t) * slots + k;
     }
 };
+// For 56 AIVs, reducers 8..31 each cover one sender while input is in flight.
+// No advance write into a later tile sharing the same stage storage.
+constexpr __aicore__ __forceinline__ uint32_t AssistRows(uint32_t rows, uint32_t sender, Stripe part)
+{
+    const uint32_t n = part.end - part.begin;
+    if (rows < 2048U || sender >= 24U || n > ReduceLayout::tile) return 0U;
+    return n / 8U < 16U ? n / 8U : 16U;
+}
 static_assert(ReduceLayout::end <= kEpServerDedupWindowUsableBytes, "EP32 paired reduction exceeds bank");
 }  // namespace deep_ep::ep32_roce

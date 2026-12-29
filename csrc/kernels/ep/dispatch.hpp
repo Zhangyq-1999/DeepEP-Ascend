@@ -95,7 +95,7 @@ static void launch_dispatch(void* x, void* expert_ids, void* expert_scales, void
                             const int& num_topk, const int& num_experts, const int& num_vec_cores,
                             const int& num_ub_bytes, const int& num_ranks_per_group, const bool& prequantized,
                             const bool& smooth_int8, const bool& dedup, const bool& rdma,
-                            void* stream)
+                            bool ep32Udma, void* stream)
 {
     EP_HOST_ASSERT(num_vec_cores > 0 && num_max_tokens_per_rank > 0);
     EP_HOST_ASSERT(num_hidden_bytes > 0 && num_experts > 0 && num_topk > 0);
@@ -150,6 +150,8 @@ static void __instantiate_kernel() {{
     source += "SK_BIND(dispatch_jit, 0, dispatch_jit_sk0, dispatch_jit_sk1, dispatch_jit_sk2, dispatch_jit_sk3);\n";
     deep_jit::ascend::CompilerOptions options;
     options.extra_bisheng_flags = dispatch_flags();
+    if (ep32Udma && num_ranks == 32 && smooth_int8)
+        source.insert(0, "#define DEEPEP_EP32_UDMA 1\n");
 #ifndef DEEPEP_LL_REFERENCE_PROFILE
     // Separate JIT identities. The regular wheel needs no trace build.
     if (rdma && num_ranks == 32 && profile_out)

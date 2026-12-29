@@ -1,4 +1,4 @@
-"""Summarize R20 cold graph timings and core timelines from both hosts."""
+"""Summarize EP32 cold graph timings and core timelines from both hosts."""
 
 import argparse
 import csv
@@ -38,6 +38,17 @@ def core_rows(path, operation, batch, tail):
         counts = ["rdma_packets", "cross_host_rdma_bytes", "clos_bytes", "fm_bytes", "udma_rows",
                   "udma_batches", "udma_bytes", "udma_quiets", "packed_members", "raw_members",
                   "packed_returns", "raw_returns", "merged_returns", "partial_tokens", "final_tokens"]
+    if "udma_first_submit" in fields:
+        marks += ["udma_first_submit", "udma_last_submit"]
+        ticks.append("udma_issue_ticks")
+        if dispatch:
+            marks += ["udma_quiet_begin", "udma_quiet_end"]
+            ticks += ["directory_wait_ticks"]
+            counts += ["udma_batches", "udma_expert_rows", "udma_mirror_runs", "directory_prefetches"]
+        else:
+            marks += ["helper_begin", "helper_end"]
+            ticks += ["helper_wait_ticks", "stage_fence_ticks", "reuse_ticks"]
+            counts += ["local_rows", "encoder_rows", "expert_read_bytes", "local_mte_bytes", "helper_rows"]
     samples = trace["samples"]
     if len(samples) < tail:
         raise ValueError(f"Incomplete trace in {path}")
@@ -76,7 +87,7 @@ def write_rows(path, rows):
             raise ValueError(f"No rows for {path}")
 
 
-def report(root):
+def report(root, summary_csv="r20_summary.csv"):
     data = json.loads((root / "summary.json").read_text())
     if data["world_size"] != 32 or data["status"] != "completed":
         raise ValueError("Expected a complete EP32 run")
@@ -102,10 +113,12 @@ def report(root):
                         raise ValueError(f"Missing cache evidence in {path}")
                     yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
         write_rows(root / f"{op}_cores.csv", rows())
-    write_rows(root / "r20_summary.csv", summary)
+    write_rows(root / summary_csv, summary)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Merged run directory holding rank 0 through 31")
-    report(parser.parse_args().root)
+    parser.add_argument("--summary-csv", default="r20_summary.csv")
+    args = parser.parse_args()
+    report(args.root, args.summary_csv)
