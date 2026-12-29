@@ -2297,29 +2297,20 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     const uint32_t base = sourceTokens / kSendCores, remainder = sourceTokens % kSendCores;
     const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
     const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
-    constexpr uint32_t routesPerToken = 1U;
-    const uint32_t routeCount = count * routesPerToken;
-    if (!routeCount) return;
-
     constexpr uint32_t kBatch = uint32_t(Layout::kSenderLanes);
     const uint32_t sourceRank = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
-    const uint32_t strideBytes = uint32_t(data_.tokenStride);
-    for (uint32_t offset = 0U; offset < routeCount; offset += kBatch) {
-        const uint32_t batch = routeCount - offset < kBatch ? routeCount - offset : kBatch;
-        for (uint32_t i = 0U; i < batch; ++i) {
-            const uint32_t route = offset + i;
-            const uint32_t token = start + route / routesPerToken;
-            const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
-                                      (uint64_t(token) * routesPerToken + topk) * strideBytes;
-            asc_copy_gm2ub_align(wire + i * strideBytes, ctx.view.local_ptr() + slotAddr, 1U, strideBytes, 0U, 0U,
-                                 false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, strideBytes,
-                                 math::align(strideBytes, 32U));
-        }
+    constexpr uint32_t strideBytes = uint32_t(data_.tokenStride);
+    // The paired sender stores one contiguous packet per source token.
+    for (uint32_t offset = 0U; offset < count; offset += kBatch) {
+        const uint32_t batch = count - offset < kBatch ? count - offset : kBatch;
+        const uint64_t slotAddr = ctx.window_offset + Layout::kSameCardPayloadOffset +
+                                  uint64_t(start + offset) * strideBytes;
+        asc_copy_gm2ub_align(wire, ctx.view.local_ptr() + slotAddr, 1U, batch * strideBytes, 0U, 0U,
+                             false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, batch * strideBytes, batch * strideBytes);
         asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
         asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
         for (uint32_t i = 0U; i < batch; ++i) {
-            const uint32_t route = offset + i;
-            const uint32_t token = start + route / routesPerToken;
+            const uint32_t token = start + offset + i;
             auto* laneBuf = wire + i * strideBytes;
             auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(laneBuf + data_.headerWireOffset);
             const uint32_t meta = hdr[7U];
