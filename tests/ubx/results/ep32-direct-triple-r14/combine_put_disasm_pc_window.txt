@@ -1,0 +1,174 @@
+
+kernel.o:	file format elf64-hiipu
+
+Disassembly of section .text:
+
+0000000000000000 <combine_put_jit$local>:
+    8420:				070a0001	MOVI 		X5, #1
+    8424:				03c1ea68	ST_IO.b64 		X0, [X30], #-1432, #0
+    8428:				07000000	MOVI 		X0, #0
+    842c:				0702007e	MOVI 		X1, #126
+    8430:				07cbf000	MOVK 		X5, #61440, #3
+    8434:				07160200	MOVI 		X11, #512
+    8438:				07c1f000	MOVK 		X0, #61440, #3
+    843c:				020a5080	NEG.s64 	X5, X5
+    8440:				07972000	MOVK 		X11, #8192, #2
+    8444:				02063a00	ZEROEXT.u8 	X3, X3
+    8448:				03c7ea80	ST_IO.b64 		X3, [X30], #-1408, #0
+    844c:				07060000	MOVI 		X3, #0
+    8450:				07870080	MOVK 		X3, #128, #2
+    8454:				02061c1f	INSERT 		X3, X1, #0, #31
+    8458:				07020000	MOVI 		X1, #0
+    845c:				03c7ea60	ST_IO.b64 		X3, [X30], #-1440, #0
+    8460:				03c3eb18	ST_IO.b64 		X1, [X30], #-1256, #0
+    8464:				4000000d	JUMPI 		#33944 <combine_put_jit$local+0x8498>
+    8468:				0802c001	ADDI 	X1, X12, #1
+    846c:				02861a00	ZEROEXT.u32 	X3, X1
+    8470:				02898a00	ZEROEXT.u32 	X4, X24
+    8474:				0000320e	CMP.EQ.s64	X3, X4
+    8478:				00d91089	SEL.b64  	X12, X17, X1
+    847c:				02838a00	ZEROEXT.u32 	X1, X24
+    8480:				0000189e	CMP.NE.s64	X1, X17
+    8484:				40200005	JUMPCI 		#33944 <combine_put_jit$local+0x8498>
+    8488:				07000c77	MOVI 		X0, #3191
+    848c:				07410000	MOVK 		X0, #0, #1
+    8490:				07810000	MOVK 		X0, #0, #2
+    8494:				40020000	JUMP 		X0
+    8498:				1ccfeae8	LD_IO.b64 		X7, [X30], #-1304, #0
+    849c:				02b2ca00	ZEROEXT.u32 	X25, X12
+    84a0:				02039800	MOV 		X1, X25
+    84a4:				02c20202	SHLI.b64 	X1, #2
+    84a8:				00021981	ADD.s64 	X1, X1, X19
+    84ac:				01821a80	LD.b32 		X1, [X1], X21, #0
+    84b0:				02461a00	ZEROEXT.u16 	X3, X1
+    84b4:				03c7eb28	ST_IO.b64 		X3, [X30], #-1240, #0
+    84b8:				00063103	MUL.s64 	X3, X3, X2
+    84bc:				03c7eb38	ST_IO.b64 		X3, [X30], #-1224, #0
+    84c0:				00063b03	MUL.s64 	X3, X3, X22
+    84c4:				00074181	ADD.s64 	X3, X20, X3
+    84c8:				00c8300a	AND.b64  	X4, X3, X0
+    84cc:				00c6328a	AND.b64  	X3, X3, X5
+    84d0:				00c8438b	OR.b64  	X4, X4, X7
+    84d4:				070e0000	MOVI 		X7, #0
+    84d8:				074f4000	MOVK 		X7, #16384, #1
+    84dc:				07cf0400	MOVK 		X7, #1024, #3
+    84e0:				00c8438b	OR.b64  	X4, X4, X7
+    84e4:				74b4322e	MOV_OUT_TO_UB_ALIGN_V2.b32	[X26], [X3], X4, X11
+    84e8:				07060007	MOVI 		X3, #7
+    84ec:				40a2108c	SET_FLAG.MTE2.V  	X3 <combine_put_jit$local+0x4>
+    84f0:				15c32000	WAIT_FLAG_V.MTE2 	X3 <combine_put_jit$local+0x4>
+    84f4:				07080000	MOVI 		X4, #0
+    84f8:				02063880	MOV		X3, CTRL
+    84fc:				07c90100	MOVK 		X4, #256, #3
+    8500:				00c6320a	AND.b64  	X3, X3, X4
+    8504:				0000388e	CMP.EQ.s64	X3, X17
+    8508:				40200002	JUMPCI 		#34064 <combine_put_jit$local+0x8510>
+    850c:				40000016	JUMPI 		#34148 <combine_put_jit$local+0x8564>
+    8510:				022f3800	MOV 		X23, X19
+    8514:				1ce7ea58	LD_IO.b64 		X19, [X30], #-1448, #0
+    8518:				07080001	MOVI 		X4, #1
+    851c:				02873980	SIGNEXT.s32 	X3, X19
+    8520:				0000323e	CMP.GT.s64	X3, X4
+    8524:				4020001f	JUMPCI 		#34208 <combine_put_jit$local+0x85a0>
+    8528:				0207a800	MOV 		X3, X26
+    852c:				02c60220	SHLI.b64 	X3, #32
+    8530:				07080006	MOVI 		X4, #6
+    8534:				02064c1f	INSERT 		X3, X4, #0, #31
+    8538:				1cc9ead8	LD_IO.b64 		X4, [X30], #-1320, #0
+    853c:				43064210	PUSH_PB 	X3, X4, X4, X4
+    8540:				02060880	MOV		X3, PC
+    8544:				07087f30	MOVI 		X4, #32560
+    8548:				41400000	NOP
+    854c:				41400000	NOP
+    8550:				02c80202	SHLI.b64 	X4, #2
+    8554:				00084181	ADD.s64 	X4, X4, X3
+    8558:			15e0012515440000	VF 		X4, #9
+    8560:				40000046	JUMPI 		#34424 <combine_put_jit$local+0x8678>
+    8564:				0207a800	MOV 		X3, X26
+    8568:				02c60220	SHLI.b64 	X3, #32
+    856c:				07080006	MOVI 		X4, #6
+    8570:				02064c1f	INSERT 		X3, X4, #0, #31
+    8574:				1cc9ead8	LD_IO.b64 		X4, [X30], #-1320, #0
+    8578:				43064210	PUSH_PB 	X3, X4, X4, X4
+    857c:				02060880	MOV		X3, PC
+    8580:				07087e61	MOVI 		X4, #32353
+    8584:				41400000	NOP
+    8588:				41400000	NOP
+    858c:				02c80202	SHLI.b64 	X4, #2
+    8590:				00084181	ADD.s64 	X4, X4, X3
+    8594:			15e0012515440000	VF 		X4, #9
+    859c:				40000039	JUMPI 		#34432 <combine_put_jit$local+0x8680>
+    85a0:				1cc9ea20	LD_IO.b64 		X4, [X30], #-1504, #0
+    85a4:				028f3a00	ZEROEXT.u32 	X7, X19
+    85a8:				02073800	MOV 		X3, X19
+    85ac:				07160041	MOVI 		X11, #65
+    85b0:				02c60220	SHLI.b64 	X3, #32
+    85b4:				004075ae	CMP.LT.u64	X7, X11
+    85b8:				02c80220	SHLI.b64 	X4, #32
+    85bc:				40200002	JUMPCI 		#34244 <combine_put_jit$local+0x85c4>
+    85c0:				40000014	JUMPI 		#34320 <combine_put_jit$local+0x8610>
+    85c4:				1ccfea18	LD_IO.b64 		X7, [X30], #-1512, #0
+    85c8:				0716007e	MOVI 		X11, #126
+    85cc:				0207ac1f	INSERT 		X3, X26, #0, #31
+    85d0:				02087c1f	INSERT 		X4, X7, #0, #31
+    85d4:				1ccfea08	LD_IO.b64 		X7, [X30], #-1528, #0
+    85d8:				020f1c0f	INSERT 		X7, X17, #0, #15
+    85dc:				02ce0220	SHLI.b64 	X7, #32
+    85e0:				020ebc1f	INSERT 		X7, X11, #0, #31
+    85e4:				1cd7ead8	LD_IO.b64 		X11, [X30], #-1320, #0
+    85e8:				430e41ac	PUSH_PB 	X7, X4, X3, X11
+    85ec:				02060880	MOV		X3, PC
+    85f0:				07087ec5	MOVI 		X4, #32453
+    85f4:				41400000	NOP
+    85f8:				41400000	NOP
+    85fc:				02c80202	SHLI.b64 	X4, #2
+    8600:				00084181	ADD.s64 	X4, X4, X3
+    8604:			15e0026515440000	VF 		X4, #19
+    860c:				40000019	JUMPI 		#34416 <combine_put_jit$local+0x8670>
+    8610:				1ccfead8	LD_IO.b64 		X7, [X30], #-1320, #0
+    8614:				1cd7e9f8	LD_IO.b64 		X11, [X30], #-1544, #0
+    8618:				03f3eb20	ST_IO.b64 		X25, [X30], #-1248, #0
+    861c:				073200fe	MOVI 		X25, #254
+    8620:				0207ac1f	INSERT 		X3, X26, #0, #31
+    8624:				02ce0220	SHLI.b64 	X7, #32
+    8628:				020ebc1f	INSERT 		X7, X11, #0, #31
+    862c:				1cd7ea18	LD_IO.b64 		X11, [X30], #-1512, #0
+    8630:				0208bc1f	INSERT 		X4, X11, #0, #31
+    8634:				1cd7ea00	LD_IO.b64 		X11, [X30], #-1536, #0
+    8638:				02d60210	SHLI.b64 	X11, #16
+    863c:				02173c0f	INSERT 		X11, X19, #0, #15
+    8640:				02d60220	SHLI.b64 	X11, #32
+    8644:				02179c1f	INSERT 		X11, X25, #0, #31
+    8648:				1cf3eb20	LD_IO.b64 		X25, [X30], #-1248, #0
+    864c:				4316419c	PUSH_PB 	X11, X4, X3, X7
+    8650:				02060880	MOV		X3, PC
+    8654:				07087e6c	MOVI 		X4, #32364
+    8658:				41400000	NOP
+    865c:				41400000	NOP
+    8660:				02c80202	SHLI.b64 	X4, #2
+    8664:				00084181	ADD.s64 	X4, X4, X3
+    8668:			15e003a515440000	VF 		X4, #29
+    8670:				07160200	MOVI 		X11, #512
+    8674:				07972000	MOVK 		X11, #8192, #2
+    8678:				02277800	MOV 		X19, X23
+    867c:				1cefeb00	LD_IO.b64 		X23, [X30], #-1280, #0
+    8680:				07060007	MOVI 		X3, #7
+    8684:				15c38000	SET_FLAG_V.S 	X3 <combine_put_jit$local>
+    8688:				40c2040c	WAIT_FLAG.V.S  	X3 <combine_put_jit$local+0x1>
+    868c:				1cc7eae0	LD_IO.b64 		X3, [X30], #-1312, #0
+    8690:				02420290	SHRI.u64 	X1, #16
+    8694:				02021585	CONV.s322f32 	X1, X1
+    8698:				1c863000	LD_IO.b32 		X3, [X3], #0, #0
+    869c:				0080308e	CMP.EQ.f32	X3, X1
+    86a0:				40200002	JUMPCI 		#34472 <combine_put_jit$local+0x86a8>
+    86a4:				4000ff71	JUMPI 		#33896 <combine_put_jit$local+0x8468>
+    86a8:				02838a00	ZEROEXT.u32 	X1, X24
+    86ac:				07060001	MOVI 		X3, #1
+    86b0:				0000119e	CMP.NE.s64	X1, X3
+    86b4:				40200024	JUMPCI 		#34628 <combine_put_jit$local+0x8744>
+    86b8:				1cc3ea30	LD_IO.b64 		X1, [X30], #-1488, #0
+    86bc:				1cc7ead0	LD_IO.b64 		X3, [X30], #-1328, #0
+    86c0:				02821a00	ZEROEXT.u32 	X1, X1
+    86c4:				02863a00	ZEROEXT.u32 	X3, X3
+    86c8:				004030ce	CMP.GE.u64	X3, X1
+    86cc:				1cc3ea40	LD_IO.b64 		X1, [X30], #-1472, #0
