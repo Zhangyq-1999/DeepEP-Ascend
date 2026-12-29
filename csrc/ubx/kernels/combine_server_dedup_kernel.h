@@ -616,7 +616,7 @@ private:
         WaitFlag<HardEvent::V_MTE2>(lane);
         auto input = payloadUb_[lane * laneBytes_ / 2U];
         DataCopyPad(input, expert_[uint64_t(row) * h_], {1U, h_ * 2U, 0U, 0U, 0U},
-                    {false, 0U, 0U, 0U, uint16_t(0)});
+                    {false, 0U, 0U, uint16_t(0)});
         prof_->First(UbxCombineProfile::expert_first_read);
         prof_->Last(UbxCombineProfile::expert_last_read);
         prof_->Add(UbxCombineProfile::expert_read_bytes, h_ * 2U);
