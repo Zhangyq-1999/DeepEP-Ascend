@@ -1,0 +1,44 @@
+Traceback (most recent call last):
+  File "<WORK>/ep32-r20-src/tests/elastic/test_ep_low_latency.py", line 3096, in worker
+    result = run_case(buffer, case, rank, world, case_m, mode)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/ep32-r20-src/tests/elastic/test_ep_low_latency.py", line 2818, in run_case
+    out, returned_weights, completed = trace_call(
+                                       ^^^^^^^^^^^
+  File "<WORK>/ep32-r20-src/tests/elastic/test_ep_low_latency.py", line 1381, in trace_call
+    result = action(*values, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_compat.py", line 46, in call
+    return function(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/backends/mesh_clos/elastic.py", line 1163, in combine
+    return self._combine_low_latency(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/backends/mesh_clos/elastic.py", line 656, in _combine_low_latency
+    return combine(
+           ^^^^^^^^
+  File "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/backends/ubx/elastic.py", line 120, in combine
+    native.combine_low_latency(
+RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:
+cd <WORK>/r20-jit-cache-20261229a/tmp/3871-8dfd6a5a-8f45dd46-51a56d74 && /usr/local/Ascend/cann-9.2.T101/bin/bisheng -O2 --npu-arch=dav-3510 --cce-aicore-only -mllvm -enable-hiipu-vf-loop-unroll -mllvm -cce-aicore-dcpreload-args=false -std=c++17 -DCATLASS_ARCH=3510 -DUSE_SIMT -DL2_CACHE_HINT -DDEEPEP_LL_RDMA=1 -DACLSHMEMI_RDMA_K_BACKEND_HNS_1825=1 -DACLSHMEMI_HNS_1825_PI_ON_CHIP=1 --cce-auto-infer-kernel-type=false -ffp-contract=off -I/usr/local/Ascend/
+
+--- compiler errors ---
+error: field may not be qualified with an address space
+    GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;
+                     ^
+<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_ep32.h:31:31: error: field may not be qualified with an address space
+    GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;
+                              ^
+<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_ep32.h:31:41: error: field may not be qualified with an address space
+    GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;
+                                        ^
+<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_ep32.h:31:47: error: field may not be qualified with an address space
+    GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;
+                                              ^
+<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_ep32.h:31:57: error: field may not be qualified with an address space
+    GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;
+                                                        ^
+86 warnings and 5 errors generated.
+
+--- driver tail ---
+[ERROR] 2026-12-29-04:01:10 (PID:3784, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception

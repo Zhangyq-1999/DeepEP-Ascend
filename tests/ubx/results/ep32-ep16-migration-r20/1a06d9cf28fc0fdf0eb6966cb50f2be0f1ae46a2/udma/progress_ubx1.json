@@ -1,0 +1,310 @@
+{
+  "case_id": 0,
+  "ranks": {
+    "0": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "1": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "10": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "11": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "12": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "13": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "14": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "15": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "2": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "3": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "4": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "5": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "6": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "7": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "8": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ],
+    "9": [
+      {
+        "phase": "prepare",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "dispatch.check",
+        "time": "2026-12-29T04:00:04"
+      },
+      {
+        "phase": "combine.check.0",
+        "time": "2026-12-29T04:00:18"
+      },
+      {
+        "error_head": "RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:",
+        "phase": "failed",
+        "time": "2026-12-29T04:00:22"
+      }
+    ]
+  },
+  "route": "normal"
+}

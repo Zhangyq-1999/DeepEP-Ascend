@@ -1,0 +1,73 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_EP16_MIGRATION_R20.md",
+  "branch": "agent1/ep32-ep16-full-migrate-r19",
+  "commit": "1a06d9cf28fc0fdf0eb6966cb50f2be0f1ae46a2",
+  "status": "blocked_at_runtime_combine_jit_compile",
+  "build_result": "success",
+  "plan_result": "success (bash tests/ubx/run_ep32_r20.sh --plan, before NPU launch)",
+  "nodes": {
+    "ubx1": {
+      "role": "node0 (ranks 000-015)",
+      "git_status_dirty_tracked": 0,
+      "build_log": "<WORK>/build_r20_1a06d9c_node0.log",
+      "wheel_sha256": "049d11a2c62a62c8bac1adfc1a2a04b5999abd776a87f9be4281f2ec7d91aed8",
+      "deep_ep_C_sha256": "f51aa8ad065d762a8ced02ac1c3ac625cae3d0c87752e5368456a12842085d0d",
+      "run_log": "<WORK>/r20_run_node0.log"
+    },
+    "ubx2": {
+      "role": "node1 (ranks 016-031)",
+      "git_status_dirty_tracked": 0,
+      "build_log": "<WORK>/build_r20_1a06d9c_node1.log",
+      "wheel_sha256": "4ff22ea484eca93c13a20ef6f9a5213d5320a1f70aa0faa626318e66ec0ef9d9",
+      "deep_ep_C_sha256": "1c46f44363e7f9e40bf12037798982bfb0038430e9df68f70f245d699c636fd5",
+      "run_log": "<WORK>/r20_run_node1.log"
+    }
+  },
+  "environment": {
+    "hardware": "2x Ascend 950 UBX, 16 NPU per node, EP32",
+    "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "python": "Python 3.11.18 (<WORK>/ep32-round5-venv/bin/python)",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+    "DEEPEP_LL_BACKEND": "rdma",
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_EP32_UDMA": "1",
+    "HCCL_SOCKET_IFNAME": "eth1",
+    "GLOO_SOCKET_IFNAME": "eth1",
+    "shmem_submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_libsha256": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+    "spot_cache_libsha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250",
+    "fresh_jit_cache": "<WORK>/r20-jit-cache-20261229a",
+    "fresh_tmpdir": "<WORK>/r20-tmp-20261229a"
+  },
+  "command": {
+    "clean_build": "cd <WORK>/ep32-r20-src && DEEPEP_NPU_ARCH=Ascend950 DEEPEP_LL_REFERENCE_PROFILE=OFF SHMEM_ROOT=<WORK>/ep32-r20-src/third-party/shmem/install/shmem <WORK>/ep32-round5-venv/bin/python -m pip install . --no-build-isolation --no-deps --no-cache-dir --force-reinstall",
+    "plan": "cd <WORK>/ep32-r20-src && PYTHON=<WORK>/ep32-round5-venv/bin/python bash tests/ubx/run_ep32_r20.sh --plan",
+    "run_node0": "bash <WORK>/run_r20_node.sh 0 (inside container; executes bash tests/ubx/run_ep32_r20.sh with MASTER_ADDR=<IP>:32462, DEEPEP_SHMEM_ENDPOINT=tcp://<IP>:32463, NODE_RANK=0, DEEPEP_EP32_UDMA=1)",
+    "run_node1": "bash <WORK>/run_r20_node.sh 1 (same settings, NODE_RANK=1)"
+  },
+  "run": {
+    "run_directory_node0": "<WORK>/ep32-r20-src/benchmark-runs/12290357_5if5y9i5",
+    "run_started_utc": "2026-12-29T03:57:18Z (launched)",
+    "first_progress_phase_utc": "2026-12-29T04:00:04Z",
+    "failure_phase_utc": "2026-12-29T04:00:22Z",
+    "driver_exception_tail_utc": "2026-12-29T04:01:17Z (ubx1), 2026-12-29T04:01:10Z (ubx2)",
+    "case_id": 0,
+    "bs_plan": [1, 32, 128, 256, 448, 512],
+    "bs_reached": [1],
+    "phase_sequence_rank0": ["prepare", "dispatch.check", "combine.check.0", "failed"],
+    "phase_sequence_rank16": ["prepare", "dispatch.check", "combine.check.0", "failed"],
+    "failed_ranks": "all 32 ranks (000-031) recorded phase=failed at 2026-12-29T04:00:22Z",
+    "representative_failed_ranks": [0, 16],
+    "timing_accuracy_replay_perf_results": "none produced; failed during BS1 combine.check.0 JIT compilation before any clean/stages timing or CSV report",
+    "wrapper_exit_code": "not captured (detached docker exec launcher); underlying deep_jit command exit_code=1; both node processes terminated and logged ERR99999 UNKNOWN application exception"
+  },
+  "first_error": {
+    "location": "deep_ep/_kernel_src/csrc/ubx/kernels/combine_ep32.h:31 (lines :31 columns 22,31,41,47,57)",
+    "message": "error: field may not be qualified with an address space",
+    "source_line": "GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;",
+    "compiler_summary": "86 warnings and 5 errors generated.",
+    "trigger_path": "BS1 normal case_id=0 combine.check.0 -> native.combine_low_latency -> deep_jit bisheng JIT of combine_entry.h -> combine_ep32.h",
+    "deep_jit_exit_code": 1
+  }
+}

@@ -1,0 +1,45 @@
+// EP32: each half reduces on the owner's lane. Only the paired lane crosses hosts.
+#pragma once
+
+#include <ubx/kernels/combine_ep32_codec.h>
+#include <ubx/kernels/combine_profile.h>
+#include <ubx/kernels/ll_transport.h>
+#if defined(DEEPEP_EP32_UDMA)
+#include <device/gm2gm/engine/shmem_device_udma.h>
+#endif
+
+namespace UbxCombine::Ep32 {
+using namespace AscendC;
+namespace wire = deep_ep::ep32_roce;
+using L = wire::ReduceLayout;
+#if defined(DEEPEP_EP32_UDMA)
+inline constexpr aclshmemx_udma_op_config_t roDefer{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_RO};
+inline constexpr aclshmemx_udma_op_config_t soDefer{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_SO};
+#endif
+
+// Roles relative to the source rank: 0=source, 1=other local half,
+// 2=paired RoCE endpoint, 3=other remote half. K slots retain their identity.
+template <uint32_t Experts, bool Profile>
+class PairedReduce {
+    static constexpr uint32_t h = wire::bf16Hidden;
+    static constexpr uint32_t lanes = wire::qps;
+    static constexpr uint32_t groupCores = 4U * lanes;
+    const __gm__ UbxTransport::Args* args_;
+    StageProfile<Profile>* p_;
+    uint32_t rank_, epoch_, q_, bs_, issued_ = 0U;
+    uint64_t bank_;
+    GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;
+    LocalTensor<uint8_t> ub_, a_, b_, packet_, routes_, scratch_;
+    LocalTensor<uint32_t> tag_, status_;
+    LocalTensor<float> sum_;
+
+    template <HardEvent E>
+    __aicore__ inline void Fence() { UbxTransport::Sync<E>(0U); }
+
+    __aicore__ inline GlobalTensor<uint8_t> Gm(uint32_t peer, uint64_t off)
+    {
+        return UbxTransport::Tensor(args_->peerMems[peer] + bank_ + off, true);
+    }
+    __aicore__ inline __ubuf__ uint8_t* Ptr(LocalTensor<uint8_t> x)
+    {
+        return reinterpret_cast<__ubuf__ uint8_t*>(x.GetPhyAddr());
