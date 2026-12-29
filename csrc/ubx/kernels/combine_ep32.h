@@ -358,6 +358,9 @@ class PairedReduce {
     const __gm__ UbxTransport::Args* args_;
     StageProfile<Profile>* p_;
     uint32_t rank_, epoch_, q_, bs_, issued_ = 0U;
+#if defined(DEEPEP_EP32_UDMA)
+    uint32_t drainPeer_ = UINT32_MAX;
+#endif
     uint64_t bank_;
     wire::Lane lane_{};
     uint32_t width_ = h, activeBs_ = 0U;
@@ -1003,6 +1006,23 @@ class PairedReduce {
         WaveEnd(prof::member_seen0, g >> 2U);
     }
 
+    __aicore__ inline void Drain(uint32_t peer)
+    {
+        p_->First(prof::direct_ready_first);
+        const uint64_t start = p_->Clock();
+        aclshmemx_udma_qp_quiet(peer, Queue());
+        p_->Elapsed(prof::udma_quiet_ticks, start);
+        p_->Add(prof::udma_quiets);
+        p_->Last(prof::direct_ready_last);
+    }
+    __aicore__ inline void FinishQueue(uint32_t peer)
+    {
+        // On 56 cores each sender owns one SQ. Its GM payload and SO
+        // sources stay immutable while Final writes a separate output.
+        // Smaller teams may issue to another peer on the same queue.
+        if (DirectTeam()) drainPeer_ = peer;
+        else Drain(peer);
+    }
     __aicore__ inline void Scatter(uint32_t rows, uint32_t i)
     {
         const uint32_t peer = Peer(i);
@@ -1043,14 +1063,7 @@ class PairedReduce {
         }
         FlushDirect();
         ReleaseSlots();
-        if (posted) {
-            p_->First(prof::direct_ready_first);
-            const uint64_t start = p_->Clock();
-            aclshmemx_udma_qp_quiet(peer, Queue());
-            p_->Elapsed(prof::udma_quiet_ticks, start);
-            p_->Add(prof::udma_quiets);
-            p_->Last(prof::direct_ready_last);
-        }
+        if (posted) FinishQueue(peer);
     }
 #endif
     __aicore__ inline void SendRows(uint32_t limit)
@@ -1947,11 +1960,16 @@ class PairedReduce {
             if (!planned_) PublishRoutes();
             else if (bs_ > 64U) Publish(rank_, RouteFlag(0U), 0U);
         }
+        bool ownerWork = true, relayWork = parallel;
+        uint32_t relayTeam = team;
         if (planned_ && parallel) {
             const uint32_t a = Source(lengths_[2]).count, b = Source(lengths_[3]).count;
-            if (wire::ReturnStart(a, team) >= a && wire::ReturnStart(b, team) >= b) return;
+            relayTeam = wire::RelayTeam(lengths_[3], team);
+            ownerWork = wire::ReturnStart(a, team) < a;
+            relayWork = wire::ReturnStart(b, relayTeam) < b;
+            if (!ownerWork && !relayWork) return;
         }
-        const uint32_t n = ReadRoutes(2U);
+        const uint32_t n = ownerWork ? ReadRoutes(2U) : 0U;
         if (!team && !planned_) ForwardRoutes(3U, n);
         p_->Mark(prof::partial_begin);
         RouteSet host, relay;
@@ -1959,14 +1977,14 @@ class PairedReduce {
         host.lane = lane_;
         const uint64_t original = ActiveRows(2U, n) & (parallel ? wire::ReturnRows(n, team) : ~0ULL);
         host.work.todo = original;
-        if (parallel) {
+        if (relayWork) {
             // Neither this half nor the paired owner waits for another
             // wave. Relay tasks only depend on expert rows.
             routes_ = ub_[halfRoutesUb];
             const uint32_t count = ReadRoutes(3U);
             relay.bs = activeBs_;
             relay.lane = lane_;
-            relay.work.todo = ActiveRows(3U, count) & wire::ReturnRows(count, team);
+            relay.work.todo = ActiveRows(3U, count) & wire::ReturnRows(count, relayTeam);
         }
         bool posted = false, preferRelay = true;
         uint32_t limit = 1U;
@@ -2012,14 +2030,7 @@ class PairedReduce {
             if (j != UINT32_MAX) SendHalf(role, work, j, posted);
         }
 #if defined(DEEPEP_EP32_UDMA)
-        if (posted) {
-            p_->First(prof::direct_ready_first);
-            const uint64_t start = p_->Clock();
-            aclshmemx_udma_qp_quiet(rank_ ^ 8U, Queue());
-            p_->Elapsed(prof::udma_quiet_ticks, start);
-            p_->Add(prof::udma_quiets);
-            p_->Last(prof::direct_ready_last);
-        }
+        if (posted) FinishQueue(rank_ ^ 8U);
 #endif
         Fence<HardEvent::MTE3_S>();
     }
@@ -2302,6 +2313,9 @@ public:
         const uint32_t resident = DirectTeam() && bs_ > 32U ? 0U : 3U;
         Final(core / lanes == resident ? 0U : 1U);
         if (gather && DirectTeam()) Retire();
+#if defined(DEEPEP_EP32_UDMA)
+        if (drainPeer_ != UINT32_MAX) Drain(drainPeer_);
+#endif
     }
 };
 }  // namespace UbxCombine::Ep32

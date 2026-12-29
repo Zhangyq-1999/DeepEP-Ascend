@@ -581,6 +581,22 @@ def combine_tails(path):
                        final_first_us=edge(rows, "final_first_token_us", min),
                        final_last_us=edge(rows, "final_last_token_us"),
                        output_done_us=edge(rows, "output_done_us"))
+            # Separate member sends from half returns. A core can enter
+            # Final but get no ticket. Count only useful work before Quiet.
+            # With 56 cores, 32..39 own the member SQs. The other 16
+            # may relay a half even if they did no indexing or encoding.
+            queues = [r for r in rows if not int(r.get("direct_qp") or 0) and int(r.get("udma_batches") or 0)]
+            for label, senders in (("scatter", [r for r in queues if 32 <= int(r["core"]) < 40]),
+                                   ("half", [r for r in queues if int(r["core"]) >= 40])):
+                overlap = [r for r in senders if r.get("output_done_us") and r.get("udma_quiet_begin_us")
+                           and float(r["output_done_us"]) <= float(r["udma_quiet_begin_us"])]
+                out[f"{label}_active_sqs"] = len(senders)
+                out[f"{label}_drains"] = total(senders, "udma_quiets")
+                out[f"{label}_last_so_us"] = edge(senders, "udma_last_submit_us")
+                out[f"{label}_first_final_us"] = edge(senders, "source_begin_us", min)
+                out[f"{label}_tokens_before_quiet"] = total(overlap, "final_tokens")
+                out[f"{label}_quiet_max_us"] = edge(senders, "udma_quiet_ticks_us")
+                out[f"{label}_last_quiet_us"] = edge(senders, "udma_quiet_end_us")
             for i in range(8):
                 name = f"subtotal_post{i}_us"
                 out[name] = edge(owners, name)

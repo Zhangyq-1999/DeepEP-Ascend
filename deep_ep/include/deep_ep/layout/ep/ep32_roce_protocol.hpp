@@ -162,6 +162,13 @@ constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);
 }
+// For up to two rows per lane, teams 2 and 3 can feed the other
+// half while teams 0 and 1 accumulate the owner's rows. Only the
+// producer changes. The lane, token and cross-host SQ stay fixed.
+constexpr __aicore__ __forceinline__ uint32_t RelayTeam(uint32_t bs, uint32_t team)
+{
+    return bs <= 2U * qps ? team ^ 2U : team;
+}
 // All four teams can start on wave zero. Each owns a contiguous pair
 // in every eight-row window, with its own payload reservation and QP.
 constexpr __aicore__ __forceinline__ uint32_t ReturnStart(uint32_t n, uint32_t team)
@@ -260,7 +267,7 @@ struct ReduceLayout {
         return (peer & 7U) * groups + g;
     }
 };
-// For tiny sources split H on the eight QPs, never split a K reduction.
+// Short sources interleave whole tokens across the eight lanes.
 // A route header always carries the actual source length, even on empty lanes.
 struct Lane {
     uint32_t first, count, slices, part, step;

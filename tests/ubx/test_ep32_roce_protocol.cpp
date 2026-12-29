@@ -105,9 +105,17 @@ static void returnSchedule() {
             uint64_t valid = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
             valid &= (uint64_t(rng()) << 32U) | rng();
             uint64_t seen = 0;
-            uint64_t used = 0, coverage = 0;
+            uint64_t used = 0, coverage = 0, relayCoverage = 0;
+            const auto live = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
             for (unsigned team = 0; team < 4; ++team) {
                 const uint64_t assignment = ReturnRows(lane.count, team);
+                const unsigned relay = RelayTeam(bs, team);
+                const auto relayRows = ReturnRows(lane.count, relay) & live;
+                assert((ReturnStart(lane.count, relay) < lane.count) == bool(relayRows));
+                assert(!(relayCoverage & relayRows));
+                relayCoverage |= relayRows;
+                if (bs <= 2U * qps) assert(!(assignment & live) || !relayRows);
+                else assert(relay == team);
                 for (unsigned j = 0; j < lane.count; ++j) {
                     const bool mine = ((j & 7U) / (lane.count <= 4U ? 1U : 2U)) == team;
                     assert(mine == bool(assignment & (1ULL << j)));
@@ -137,6 +145,7 @@ static void returnSchedule() {
                     }
                 }
             }
+            assert(relayCoverage == live);
             assert(seen == valid && __builtin_popcountll(used) == __builtin_popcountll(valid));
         }
     }

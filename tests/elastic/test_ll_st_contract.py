@@ -1226,7 +1226,11 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         helper_rows=1 << 16, push_begin=14336, partial_send_first=23000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
         half_sent0=13500, first_wqe=23000, last_wqe=23000, udma_issue_ticks=1200)
-    put(33, half_sent0=27, half_sent1=23, half_sent6=3, raw_returns=3)
+    put(33, half_sent0=27, half_sent1=23, half_sent6=3, raw_returns=3, udma_batches=3, udma_quiets=1,
+        udma_last_submit=9000, source_begin=11000, output_done=24000, final_tokens=4,
+        udma_quiet_begin=25000, udma_quiet_end=28000, udma_quiet_ticks=3000)
+    put(40, udma_batches=2, udma_quiets=1, udma_quiet_begin=15000, udma_quiet_end=20000, udma_quiet_ticks=5000,
+        source_begin=22000, output_done=26000, final_tokens=3)
     put(41, helper_begin=4000, helper_end=18000, helper_rows=25)
     put(48, route_post=(8192 << 32) | 1, cross_host_rdma_bytes=(8192 << 32) | 65536,
         first_wqe=12, last_wqe=13, half_sent0=21200, half_sent1=26000)
@@ -1260,6 +1264,10 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     tail, = reporter["combine_tails"](path)
     assert tail["active_qps"] == tail["return_qps"] == 1
     assert tail["last_return_us"] == 22 and tail["return_bytes"] == 14336
+    assert tail["scatter_active_sqs"] == tail["scatter_drains"] == 1
+    assert tail["scatter_last_so_us"] == 8 and tail["scatter_first_final_us"] == 10
+    assert tail["scatter_tokens_before_quiet"] == 4 and tail["scatter_quiet_max_us"] == 3
+    assert tail["half_tokens_before_quiet"] == 0 and tail["half_last_quiet_us"] == 19
     assert tail["remote_helper_candidates"] == 27 and tail["remote_helper_packed"] == 23
     assert tail["remote_helper_late"] == tail["member_helper_late_rows"] == 3
     assert tail["member_helper_packed_rows"] == 25 and tail["last_member_helper_us"] == 17

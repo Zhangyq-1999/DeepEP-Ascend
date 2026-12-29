@@ -880,7 +880,10 @@ __aicore__ inline void count_stage_begin(DispatchContext& ctx, CountPhaseState& 
     // 表现为 ready 轮询多等十几微秒。
     __gm__ uint8_t* local = ctx.view.local_ptr() + st.state_offset;
     st.state_gm = local;
-    st.recv_cnt_workspace_gm = local + layout_t::kCountLayout.prefixOffset;
+    // EP32 receivers can acquire the actual output prefix after the same
+    // per-fragment commit. The output remains immutable until Combine.
+    st.recv_cnt_workspace_gm = Layout::kEp32RankPrepack ? ctx.send_counts :
+                               local + layout_t::kCountLayout.prefixOffset;
     // Memory's count reductions add integer bit patterns as FP32 subnormals.
     st.original_overflow_mode = uint64_t(asc_get_ctrl()) & (1ULL << 60U);
     asc_set_ctrl(uint64_t(asc_get_ctrl()) & ~(1ULL << 60U));
@@ -1574,10 +1577,9 @@ __aicore__ inline void count_complete_recv_prefix(DispatchContext& ctx, __ubuf__
         // sendCountsOut 写的是累计前缀，而非单条记录的原始发送数量。
         Store(sendCountsOutGM_ + startStatusIndex_ * sizeof(int32_t), dense_, recStatusNumPerCore_ * sizeof(int32_t));
 
-        // Producers own disjoint fragments of one read-only GM prefix. All
-        // receivers acquire the existing ready row before reading this copy.
-        Store(recvCntWorkspaceGM_ + startStatusIndex_ * sizeof(int32_t), dense_,
-              recStatusNumPerCore_ * sizeof(int32_t));
+        if constexpr (!Layout::kEp32RankPrepack)
+            Store(recvCntWorkspaceGM_ + startStatusIndex_ * sizeof(int32_t), dense_,
+                  recStatusNumPerCore_ * sizeof(int32_t));
     }
 
     // 发布前缀完成标记前，先等待旧片段总数发送不再读取 sumSlot_，
@@ -3564,7 +3566,8 @@ __aicore__ inline void receiver_export_packet_trace(DispatchContext&, __ubuf__ L
 #endif
 
 template <class Layout>
-__aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, ReceiverPhaseState& st) {
+__aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, ReceiverPhaseState& st,
+                                   __gm__ uint8_t* prefixGM) {
     using layout_t = typename Layout::layout_t;
     constexpr uint32_t recvCoreNum_ = uint32_t(Layout::kNumVecCores / 2U);
     constexpr uint32_t experts_ = Layout::kNumExperts;
@@ -3578,13 +3581,7 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
 
     // Count UB users are drained; the receiver section reuses that space.
     st.receiver = ctx.core.index - recvCoreNum_;
-    const uint32_t prefixBytes = math::align(experts_ * 4U, 32U);
-    const auto& counts = layout_t::kCountLayout;
-    asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(prefix_),
-                         reinterpret_cast<__gm__ uint8_t*>(ctx.view.local_ptr() + ctx.window_offset + counts.cntOffset +
-                                                           counts.prefixOffset),
-                         1U, prefixBytes, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, prefixBytes,
-                         math::align(prefixBytes, 32U));
+    count_ub::Load(prefix_, prefixGM, experts_ * sizeof(int32_t));
     asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
     asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
     if (profile) profile->Mark<30>();  // w30: receive_prefix_loaded_after_MTE2_S
@@ -3928,7 +3925,7 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
         asc_sync_pipe(PIPE_ALL);
         profile_state.Mark<17>();
         profile_state.Mark<18>();
-        recv_stage<ub_layout_t>(context, ub, receiver_state);
+        recv_stage<ub_layout_t>(context, ub, receiver_state, count_state.recv_cnt_workspace_gm);
         profile_state.Mark<19>();
     }
 
