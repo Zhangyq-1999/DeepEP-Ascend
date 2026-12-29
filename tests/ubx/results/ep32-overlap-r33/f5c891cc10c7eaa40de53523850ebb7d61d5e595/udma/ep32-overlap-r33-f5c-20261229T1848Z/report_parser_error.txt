@@ -1,0 +1,25 @@
+Command: python tests/ubx/report_ep32_r20.py <merged RUN_DIR> --summary-csv r33_summary.csv
+Exit code: 1 (after writing admission.csv)
+
+Traceback (most recent call last):
+  File "tests/ubx/report_ep32_r20.py", line 684, in <module>
+    report(args.root, args.summary_csv)
+  File "tests/ubx/report_ep32_r20.py", line 650, in report
+    write_rows(root / f"{op}_cores.csv", rows())
+  File "tests/ubx/report_ep32_r20.py", line 425, in write_rows
+    for row in rows:
+  File "tests/ubx/report_ep32_r20.py", line 649, in rows
+    yield from core_rows(path / "stages/stages_00.json", op, bs, 5, posts)
+  File "tests/ubx/report_ep32_r20.py", line 294, in core_rows
+    raise ValueError(f"Inconsistent RoCE trace in {path}, sample {iteration}, QP {core}")
+ValueError: Inconsistent RoCE trace in /tmp/r33_merged/case_00000/normal/clock_graph/combine/rank_000/stages/stages_00.json, sample 5, QP 0
+
+Notes:
+- The script validated summary.json (partial, world_size=32) and wrote admission.csv.
+- It failed while decoding per-QP RoCE posts for isolated combine stages trace at sample 5 (QP 0):
+  sum(decoded payload_bytes) != push_begin or sum(decoded rows) != packed_returns+raw_returns.
+- Consequently combine_cores.csv / combine_tail.csv / roce_posts.csv / roce_supply.csv could not be produced.
+- r33_summary.csv and iterations.csv were generated directly from summary.json using the same
+  schema and tail-5-of-10 rule in report_ep32_r20.py.
+- Raw clock_graph evidence remains on both test machines at:
+  /data00/zyq/ep32-r33-f5c-results/ep32-overlap-r33-f5c-20261229T1848Z/case_*/normal/clock_graph/

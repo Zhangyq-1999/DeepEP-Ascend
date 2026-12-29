@@ -1,0 +1,408 @@
+{
+  "run_id": "ep32-overlap-r33-f5c-20261229T1848Z",
+  "commit": "f5c891cc10c7eaa40de53523850ebb7d61d5e595",
+  "status": "partial",
+  "dispatch": {
+    "BS1": {
+      "status": "failed",
+      "stage": "dispatch probe 0 (existing LL ST accuracy check, before any perf)",
+      "failed_ranks": 32,
+      "original_probes_per_rank": 4,
+      "first_diff_rank0": {
+        "message": "AssertionError: dispatch probe 0: EP32 fold length rank=0 source=0 role=0 actual=-1 expected=1",
+        "roles": [
+          {
+            "role": 0,
+            "source": 0,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 1,
+            "source": 8,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 2,
+            "source": 16,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 3,
+            "source": 24,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "all_ranks_pattern": {
+        "role_source_rule": "source = (rank + 8*role) mod 32; all 32 ranks and 4 roles reported",
+        "length_values": [
+          -1
+        ],
+        "expected_length": 1,
+        "nonzero_header_count": 0,
+        "nonzero_first_count": 0,
+        "original_all_probes_equal": true,
+        "staged_equals_original": true,
+        "note": "staged snapshot is a single non-timing replay of the same 4 roles per rank, identical to every original probe"
+      },
+      "raw_snapshot": "evidence_ranks.tar.gz -> case_00000/normal/dispatch_failure_rank_*.json"
+    },
+    "BS32": {
+      "status": "failed",
+      "stage": "dispatch probe 0 (existing LL ST accuracy check, before any perf)",
+      "failed_ranks": 32,
+      "original_probes_per_rank": 4,
+      "first_diff_rank0": {
+        "message": "AssertionError: dispatch probe 0: EP32 fold length rank=0 source=0 role=0 actual=-1 expected=32",
+        "roles": [
+          {
+            "role": 0,
+            "source": 0,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 1,
+            "source": 8,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 2,
+            "source": 16,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 3,
+            "source": 24,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "all_ranks_pattern": {
+        "role_source_rule": "source = (rank + 8*role) mod 32; all 32 ranks and 4 roles reported",
+        "length_values": [
+          -1
+        ],
+        "expected_length": 32,
+        "nonzero_header_count": 0,
+        "nonzero_first_count": 0,
+        "original_all_probes_equal": true,
+        "staged_equals_original": true,
+        "note": "staged snapshot is a single non-timing replay of the same 4 roles per rank, identical to every original probe"
+      },
+      "raw_snapshot": "evidence_ranks.tar.gz -> case_00001/normal/dispatch_failure_rank_*.json"
+    },
+    "BS512": {
+      "status": "failed",
+      "stage": "dispatch probe 0 (existing LL ST accuracy check, before any perf)",
+      "failed_ranks": 32,
+      "original_probes_per_rank": 4,
+      "first_diff_rank0": {
+        "message": "AssertionError: dispatch probe 0: EP32 fold length rank=0 source=0 role=0 actual=-1 expected=512",
+        "roles": [
+          {
+            "role": 0,
+            "source": 0,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 1,
+            "source": 8,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 2,
+            "source": 16,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "role": 3,
+            "source": 24,
+            "length": -1,
+            "header": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "first": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "all_ranks_pattern": {
+        "role_source_rule": "source = (rank + 8*role) mod 32; all 32 ranks and 4 roles reported",
+        "length_values": [
+          -1
+        ],
+        "expected_length": 512,
+        "nonzero_header_count": 0,
+        "nonzero_first_count": 0,
+        "original_all_probes_equal": true,
+        "staged_equals_original": true,
+        "note": "staged snapshot is a single non-timing replay of the same 4 roles per rank, identical to every original probe"
+      },
+      "raw_snapshot": "evidence_ranks.tar.gz -> case_00002/normal/dispatch_failure_rank_*.json"
+    }
+  },
+  "combine": {
+    "BS1": {
+      "status": "passed",
+      "input_source": "isolated",
+      "note": "diagnostic only; not counted as joint D+C"
+    },
+    "BS32": {
+      "status": "passed",
+      "input_source": "isolated",
+      "note": "diagnostic only; not counted as joint D+C"
+    },
+    "BS512": {
+      "status": "passed",
+      "input_source": "isolated",
+      "note": "diagnostic only; not counted as joint D+C"
+    }
+  }
+}

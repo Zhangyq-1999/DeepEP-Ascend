@@ -1,0 +1,23 @@
+{
+  "case_id": 1,
+  "route": "normal",
+  "correctness": "failed",
+  "backend": "ll",
+  "config": {
+    "B": 32,
+    "M": 512,
+    "H": 4096,
+    "num_topk": 8,
+    "num_experts": 640,
+    "dtype": "bf16",
+    "do_cpu_sync": false,
+    "fp8_scale_dtype": "int32",
+    "smooth": "shared"
+  },
+  "operator_status": {
+    "dispatch": "failed"
+  },
+  "errors": {
+    "dispatch": "LL ST correctness failed: [(0, 'AssertionError: dispatch probe 0: EP32 fold length rank=0 source=0 role=0 actual=-1 expected=32'), (1, 'AssertionError: dispatch probe 0: EP32 fold length rank=1 source=1 role=0 actual=-1 expected=32'), (2, 'AssertionError: dispatch probe 0: EP32 fold length rank=2 source=2 role=0 actual=-1 expected=32'), (3, 'AssertionError: dispatch probe 0: EP32 fold length rank=3 source=3 role=0 actual=-1 expected=32'), (4, 'AssertionError: dispatch probe 0: EP32 fold length rank=4 source=4 role=0 actual=-1 expected=32'), (5, 'AssertionError: dispatch probe 0: EP32 fold length rank=5 source=5 role=0 actual=-1 expected=32'), (6, 'AssertionError: dispatch probe 0: EP32 fold length rank=6 source=6 role=0 actual=-1 expected=32'), (7, 'AssertionError: dispatch probe 0: EP32 fold length rank=7 source=7 role=0 actual=-1 expected=32'), (8, 'AssertionError: dispatch probe 0: EP32 fold length rank=8 source=8 role=0 actual=-1 expected=32'), (9, 'AssertionError: dispatch probe 0: EP32 fold length rank=9 source=9 role=0 actual=-1 expected=32'), (10, 'AssertionError: dispatch probe 0: EP32 fold length rank=10 source=10 role=0 actual=-1 expected=32'), (11, 'AssertionError: dispatch probe 0: EP32 fold length rank=11 source=11 role=0 actual=-1 expected=32'), (12, 'AssertionError: dispatch probe 0: EP32 fold length rank=12 source=12 role=0 actual=-1 expected=32'), (13, 'AssertionError: dispatch probe 0: EP32 fold length rank=13 source=13 role=0 actual=-1 expected=32'), (14, 'AssertionError: dispatch probe 0: EP32 fold length rank=14 source=14 role=0 actual=-1 expected=32'), (15, 'AssertionError: dispatch probe 0: EP32 fold length rank=15 source=15 role=0 actual=-1 expected=32'), (16, 'AssertionError: dispatch probe 0: EP32 fold length rank=16 source=16 role=0 actual=-1 expected=32'), (17, 'AssertionError: dispatch probe 0: EP32 fold length rank=17 source=17 role=0 actual=-1 expected=32'), (18, 'AssertionError: dispatch probe 0: EP32 fold length rank=18 source=18 role=0 actual=-1 expected=32'), (19, 'AssertionError: dispatch probe 0: EP32 fold length rank=19 source=19 role=0 actual=-1 expected=32'), (20, 'AssertionError: dispatch probe 0: EP32 fold length rank=20 source=20 role=0 actual=-1 expected=32'), (21, 'AssertionError: dispatch probe 0: EP32 fold length rank=21 source=21 role=0 actual=-1 expected=32'), (22, 'AssertionError: dispatch probe 0: EP32 fold length rank=22 source=22 role=0 actual=-1 expected=32'), (23, 'AssertionError: dispatch probe 0: EP32 fold length rank=23 source=23 role=0 actual=-1 expected=32'), (24, 'AssertionError: dispatch probe 0: EP32 fold length rank=24 source=24 role=0 actual=-1 expected=32'), (25, 'AssertionError: dispatch probe 0: EP32 fold length rank=25 source=25 role=0 actual=-1 expected=32'), (26, 'AssertionError: dispatch probe 0: EP32 fold length rank=26 source=26 role=0 actual=-1 expected=32'), (27, 'AssertionError: dispatch probe 0: EP32 fold length rank=27 source=27 role=0 actual=-1 expected=32'), (28, 'AssertionError: dispatch probe 0: EP32 fold length rank=28 source=28 role=0 actual=-1 expected=32'), (29, 'AssertionError: dispatch probe 0: EP32 fold length rank=29 source=29 role=0 actual=-1 expected=32'), (30, 'AssertionError: dispatch probe 0: EP32 fold length rank=30 source=30 role=0 actual=-1 expected=32'), (31, 'AssertionError: dispatch probe 0: EP32 fold length rank=31 source=31 role=0 actual=-1 expected=32')]"
+  }
+}
