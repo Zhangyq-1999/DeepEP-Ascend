@@ -215,6 +215,18 @@ __simd_callee__ inline void DecodeBody(__ubuf__ uint8_t* packet, __ubuf__ float*
     }
 }
 template <bool First, bool Unit>
+__simd_vf__ inline void FoldSlice(__ubuf__ uint8_t* packet, __ubuf__ float* accum, float weight, uint32_t width)
+{
+    vector_float factors;
+    asc_duplicate_scalar(factors, weight, asc_create_mask_b32(PAT_ALL));
+    auto* raw = reinterpret_cast<__ubuf__ bfloat16_t*>(packet);
+    for (uint32_t j = 0; j < width; j += 128U) {
+        vector_bfloat16_t x;
+        asc_loadalign(x, raw + j);
+        DecodeFold128<First, Unit>(accum + j, x, factors);
+    }
+}
+template <bool First, bool Unit>
 __simd_vf__ inline void FoldRow(__ubuf__ uint8_t* packet, __ubuf__ float* accum, float weight, bool packed)
 {
     DecodeBody<First, Unit>(packet, accum, weight, packed);

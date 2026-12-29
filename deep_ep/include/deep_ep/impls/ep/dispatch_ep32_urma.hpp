@@ -1,10 +1,50 @@
 #pragma once
 
+#include <simt_api/common_functions.h>
+#include <simt_api/device_functions.h>
+#include <simt_api/device_warp_functions.h>
 #include <device/gm2gm/engine/shmem_device_udma.h>
 #include <deep_ep/layout/ep/ep32_roce_protocol.hpp>
 
 namespace deep_ep::ep32_roce {
 inline constexpr aclshmemx_udma_op_config_t deferRo{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_RO};
+
+// A warp partitions two consecutive 32-route chunks. Each lane keeps
+// the prefix of its destination, so duplicates retain source-slot order.
+template <uint32_t Step, uint32_t Index, uint32_t Local, uint32_t Capacity>
+__simt_vf__ __launch_bounds__(32) inline void CompactRoutes(__ubuf__ const uint32_t* headers,
+        __ubuf__ uint32_t* list, __ubuf__ uint32_t* counts, uint32_t group, uint32_t source,
+        uint32_t start, uint32_t n, uint32_t valid)
+{
+    const uint32_t lane = threadIdx.x;
+    const bool mirror = lane < n && (headers[lane * Step + 4U] & (1U << (group ^ 1U)));
+    const uint32_t active = asc_ballot(mirror);
+    uint32_t running = 0U;
+    for (uint32_t base = 0; base < 64U; base += 32U) {
+        const uint32_t row = (base + lane) >> 3U, k = lane & 7U;
+        auto* hdr = headers + row * Step;
+        const bool present = row < n && ((valid >> row) & 1U) && k < hdr[5];
+        const uint32_t entry = present ? hdr[Index + k * 2U] : 0U;
+        const uint32_t expert = entry & 65535U, peer = expert / Local;
+        const bool keep = present && (peer >> 3U) == group;
+        uint32_t mask = asc_ballot(keep);
+        for (uint32_t bit = 1U; bit < 8U; bit <<= 1U) {
+            const uint32_t set = asc_ballot(peer & bit);
+            mask &= lane & bit ? set : ~set;
+        }
+        const uint32_t p = peer & 7U;
+        const uint32_t matching = asc_shfl(mask, int32_t(p), 32);
+        const uint32_t prefix = asc_shfl(running, int32_t(p), 32);
+        if (keep) {
+            const uint32_t region = ((source + peer) & 31U) * Local + expert % Local;
+            const uint32_t slot = region * Capacity + (entry >> 16U);
+            list[p * 64U + prefix + __popc(matching & ((1U << lane) - 1U))] = (slot << 9U) | (start + row);
+        }
+        running += __popc(mask);
+    }
+    if (lane < 8U) counts[lane] = running;
+    if (lane == 0U) counts[8] = active;
+}
 
 // The prepack, received stripe and mirror images stay immutable until the
 // owning AIV drains its queues. Each target expert reads the same packet.
@@ -19,10 +59,10 @@ struct Fanout {
     static constexpr uint32_t localExperts = L::kNumLocalExperts;
     static constexpr uint32_t batch = 8U;
     static constexpr uint32_t depth = 8U;
-    static constexpr uint32_t descriptors = batch * 8U * sizeof(uint32_t);
+    static constexpr uint32_t descriptors = 64U * 8U * sizeof(uint32_t) + 96U;
     static constexpr uint32_t indexOffset = data.relayReadIndexWireOffset - data.headerWireOffset;
     static constexpr uint32_t metaBytes = DispatchDedupAlign(indexOffset + Layout::kNumTopk * 8U, 32U);
-    static constexpr bool supported = Layout::kNumVecCores >= 40 && Layout::kSenderLanes >= 2 &&
+    static constexpr bool supported = Layout::kNumTopk == 8U && Layout::kNumVecCores >= 40 && Layout::kSenderLanes >= 2 &&
         data.packedPayloadBytes >= descriptors + 2U * depth * metaBytes && plan.end + 2U * qps * 512U <= data.relayOffset + data.relayBytes;
 
     Context& ctx;
@@ -69,9 +109,10 @@ struct Fanout {
     {
         aclshmemx_submit_state_t state{};
         auto* dst = comm::RemoteAddress(ctx.view, peer, ctx.window_offset + data.dispatchOffset);
-        for (uint32_t i = 0U; i < n; ++i) {
-            const uint32_t desc = list[i];
-            Submit(peer, dst + uint64_t(desc >> 9U) * stride, src + (desc & 511U) * stride, stride, state, i + 1U == n);
+        for (uint32_t i = 0U; i < n;) {
+            const uint32_t start = i, desc = list[i++];
+            while (i < n && list[i] == list[i - 1U] + 513U) ++i;
+            Submit(peer, dst + uint64_t(desc >> 9U) * stride, src + (desc & 511U) * stride, (i - start) * stride, state, i == n);
         }
 #ifdef DEEPEP_EP32_STAGES
         if ((peer ^ ctx.view.rank) < 4U) fm += n;
@@ -88,7 +129,7 @@ struct Fanout {
         const uint64_t base = ctx.window_offset;
         auto* local = ctx.view.local_ptr() + base;
         const uint64_t tx = done + 2U * qps * 512U;
-        auto* word = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.sender.hidden[0]);
+        auto* word = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.sender.hidden[0] + descriptors - 32U);
         word[0] = ctx.magic;
         word[1] = count;
         word[2] = ~ctx.magic;
@@ -126,90 +167,88 @@ struct Fanout {
         auto* buf = ub->buffers.sender.hidden[0] + descriptors + lane * depth * metaBytes;
         asc_copy_gm2ub_align(buf, src + pos * stride + data.headerWireOffset, n, metaBytes, 0U, 0U, false,
                              asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, stride, metaBytes);
-        asc_sync_notify(PIPE_MTE2, PIPE_S, event_t(lane));
+        asc_sync_notify(PIPE_MTE2, PIPE_V, event_t(lane));
     }
 
     __aicore__ inline void Expand(uint32_t role, uint32_t source, uint32_t count, Stripe stripe,
                                   uint64_t input, uint64_t image, uint64_t done, uint64_t valid)
     {
-        const uint32_t rank = ctx.view.rank, group = rank >> 3U;
+        const uint32_t rank = ctx.view.rank;
         auto* local = ctx.view.local_ptr() + ctx.window_offset;
         auto* src = local + input;
-        auto* list = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.sender.hidden[0]);
-        uint32_t pending[8]{};
+        auto* arena = ub->buffers.sender.hidden[0];
+        auto* list = reinterpret_cast<__ubuf__ uint32_t*>(arena);
+        auto* sizes = list + 8U * 64U;
+        auto* mark = arena + descriptors - 32U;
+        auto* words = reinterpret_cast<__ubuf__ uint32_t*>(mark);
         const bool secondary = (role & 1U) != 0U;
         uint32_t lane = 0U, busy = 0U, selfSlot = 0U;
-        if (secondary && !valid) return;
-        Load(src, stripe.begin, math::min<uint32_t>(depth, stripe.end - stripe.begin), lane);
+        if (!secondary) Load(src, stripe.begin, math::min<uint32_t>(depth, stripe.end - stripe.begin), lane);
         for (uint32_t pos = stripe.begin; pos < stripe.end; pos += depth, lane ^= 1U) {
             const uint32_t n = math::min<uint32_t>(depth, stripe.end - pos);
             const uint32_t next = pos + n, other = lane ^ 1U;
-            if (next < stripe.end) {
+            const uint64_t tile = done + ((pos - stripe.begin) / depth) * 32U;
+#ifdef DEEPEP_EP32_STAGES
+            const uint64_t begin = ctx.profile->Clock();
+#endif
+            if (secondary) {
+                // First tile's header was read to discover the source length.
+                if (tile != done) {
+                    do {
+                        asc_copy_gm2ub_align(mark, local + tile, 1U, 32U, 0U, 0U, false,
+                                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+                        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
+                        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
+                    } while (words[0] != ctx.magic || words[2] != ~ctx.magic);
+                    valid = words[3];
+                }
+                if (!valid) continue;
+                Load(src, pos, n, lane);
+            } else if (next < stripe.end) {
                 Load(src, next, math::min<uint32_t>(depth, stripe.end - next), other);
 #ifdef DEEPEP_EP32_STAGES
                 ++prefetch;
 #endif
             }
-#ifdef DEEPEP_EP32_STAGES
-            const uint64_t begin = ctx.profile->Clock();
-#endif
-            asc_sync_wait(PIPE_MTE2, PIPE_S, event_t(lane));
+            asc_sync_wait(PIPE_MTE2, PIPE_V, event_t(lane));
+            auto* hdr = reinterpret_cast<__ubuf__ const uint32_t*>(arena + descriptors + lane * depth * metaBytes);
+            asc_vf_call<CompactRoutes<metaBytes / 4U, indexOffset / 4U, localExperts, capacity>>(
+                dim3(32), hdr, list, sizes, rank >> 3U, source, pos, n, secondary ? uint32_t(valid) : 255U);
+            asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+            asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
 #ifdef DEEPEP_EP32_STAGES
             loadWait += ctx.profile->Clock() - begin;
 #endif
-            auto* buf = ub->buffers.sender.hidden[0] + descriptors + lane * depth * metaBytes;
-            for (uint32_t i = 0U; i < n; ++i) {
-                const uint32_t token = pos + i;
-                const uint64_t bit = uint64_t(1U) << (token - stripe.begin);
-                if (secondary && !(valid & bit)) continue;
-                auto* meta = buf + i * metaBytes;
-                auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(meta);
-                if (!secondary && (hdr[4] & (1U << (group ^ 1U)))) valid |= bit;
-                if (!(hdr[4] & (1U << group))) continue;
-                auto* index = reinterpret_cast<__ubuf__ uint32_t*>(meta + indexOffset);
-                bool loaded = false;
-                for (uint32_t e = 0; e < hdr[5]; ++e) {
-                    const uint32_t entry = index[2U * e], expert = RouteExpert(entry), peer = expert / localExperts;
-                    if ((peer >> 3U) != group) continue;
-                    const uint32_t region = ((source + peer) & 31U) * localExperts + expert % localExperts;
-                    const uint32_t slot = region * capacity + RouteOrdinal(entry);
-                    if (peer == rank) {
-                        auto* row = ub->buffers.sender.wire + selfSlot * stride;
-                        if (!loaded) {
-                            const auto event = event_t(selfSlot);
-                            if (busy & (1U << selfSlot)) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event);
-                            asc_copy_gm2ub_align(row, src + token * stride, 1U, stride, 0U, 0U, false,
-                                                 asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, stride, stride);
-                            asc_sync_notify(PIPE_MTE2, PIPE_MTE3, event);
-                            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, event);
-                            loaded = true;
-                        }
-                        asc_copy_ub2gm_align(local + data.dispatchOffset + uint64_t(slot) * stride, row, 1U, stride,
-                                             asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
-#ifdef DEEPEP_EP32_STAGES
-                        ++self;
-#endif
-                        continue;
-                    }
-                    const uint32_t p = peer & 7U;
-                    list[p * batch + pending[p]++] = (slot << 9U) | token;
-                    if (pending[p] == batch) {
-                        Send(peer, src, list + p * batch, batch);
-                        pending[p] = 0U;
-                    }
-                }
-                if (loaded) {
-                    asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event_t(selfSlot));
-                    busy |= 1U << selfSlot;
-                    selfSlot ^= 1U;
-                }
+            if (!secondary) Mirror(src, image, tile, count, pos, sizes[8]);
+            for (uint32_t i = 1U; i < 8U; ++i) {
+                const uint32_t p = (rank + i) & 7U;
+                const uint32_t total = sizes[p];
+                for (uint32_t j = 0; j < total; j += batch)
+                    Send((rank & ~7U) | p, src, list + p * 64U + j, math::min<uint32_t>(batch, total - j));
             }
+            const uint32_t total = sizes[rank & 7U];
+            auto* own = list + (rank & 7U) * 64U;
+            for (uint32_t j = 0U; j < total; selfSlot ^= 1U) {
+                const uint32_t token = own[j] & 511U;
+                auto* row = ub->buffers.sender.wire + selfSlot * stride;
+                const auto event = event_t(selfSlot);
+                if (busy & (1U << selfSlot)) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event);
+                asc_copy_gm2ub_align(row, src + token * stride, 1U, stride, 0U, 0U, false,
+                                     asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, stride, stride);
+                asc_sync_notify(PIPE_MTE2, PIPE_MTE3, event);
+                asc_sync_wait(PIPE_MTE2, PIPE_MTE3, event);
+                do {
+                    const uint32_t slot = own[j++] >> 9U;
+                    asc_copy_ub2gm_align(local + data.dispatchOffset + uint64_t(slot) * stride, row, 1U, stride,
+                                         asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+                } while (j < total && (own[j] & 511U) == token);
+                asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event);
+                busy |= 1U << selfSlot;
+            }
+#ifdef DEEPEP_EP32_STAGES
+            self += total;
+#endif
         }
-        for (uint32_t i = 1U; i < 8U; ++i) {
-            const uint32_t p = (rank + i) & 7U;
-            if (pending[p]) Send((rank & ~7U) | p, src, list + p * batch, pending[p]);
-        }
-        if (!secondary) Mirror(src, image, done, count, stripe.begin, valid);
         for (uint32_t i = 0; i < 2U; ++i)
             if (busy & (1U << i)) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(i));
     }

@@ -103,29 +103,53 @@ struct ReduceLayout {
     static constexpr uint64_t member = base;
     static constexpr uint64_t memberFlag = member + 4ULL * rows * slots * raw;
     static constexpr uint64_t halfData = memberFlag + 4ULL * rows * slots * 32U;
-    static constexpr uint64_t halfFlag = halfData + 2ULL * rows * raw * 2U;
+    static constexpr uint64_t halfFlag = halfData + 2ULL * rows * raw;
     static constexpr uint64_t routes = halfFlag + 2ULL * rows * 32U;
     static constexpr uint64_t routeFlag = routes + 4ULL * qps * planStride;
     static constexpr uint64_t tx = routeFlag + 4ULL * qps * 32U;
     static constexpr uint64_t rx = tx + rows * raw;
     static constexpr uint64_t txFlag = rx + rows * raw;
-    static constexpr uint64_t rxFlag = txFlag + rows / 2U * 32U;
-    static constexpr uint32_t tile = 1024U;
-    static constexpr uint64_t stageStride = uint64_t(tile) * shortBytes + 512U;
-    static constexpr uint64_t stage = rxFlag + rows / 2U * 32U;
-    static constexpr uint64_t end = stage + 32U * stageStride;
+    static constexpr uint64_t rxFlag = txFlag + rows * 32U;
+    // Raw rows keep their original slot. The dense region contains only
+    // encodable rows, in (token,K) order, for one producer and one wave.
+    static constexpr uint32_t groups = 32U, groupSlots = 512U, denseRows = 160U;
+    static constexpr uint32_t directories = 8U * groups, directoryBytes = 128U;
+    static constexpr uint64_t denseStride = uint64_t(denseRows) * shortBytes;
+    static constexpr uint64_t txDirectory = rxFlag + rows * 32U;
+    static constexpr uint64_t rxDirectory = txDirectory + directories * directoryBytes;
+    static constexpr uint64_t stage = rxDirectory + directories * directoryBytes;
+    static constexpr uint64_t dense = stage + directories * denseStride;
+    static constexpr uint64_t end = dense + directories * denseStride;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;
     }
+    static constexpr __aicore__ __forceinline__ uint32_t Group(uint32_t role, uint32_t t)
+    {
+        return (t >> 6U) * 4U + (3U - role);
+    }
+    static constexpr __aicore__ __forceinline__ uint32_t Directory(uint32_t peer, uint32_t g)
+    {
+        return (peer & 7U) * groups + g;
+    }
 };
-// For 56 AIVs, reducers 8..31 each cover one sender while input is in flight.
-// No advance write into a later tile sharing the same stage storage.
-constexpr __aicore__ __forceinline__ uint32_t AssistRows(uint32_t rows, uint32_t sender, Stripe part)
+// For tiny sources split H on the eight QPs, never split a K reduction.
+// A route header always carries the actual source length, even on empty lanes.
+struct Lane {
+    uint32_t first, count, slices, part, step;
+    constexpr __aicore__ __forceinline__ uint32_t token(uint32_t j) const {
+        return step ? first + step * j : LaneToken(first, j);
+    }
+    constexpr __aicore__ __forceinline__ uint32_t index(uint32_t j) const {
+        return token(j) * slices + part;
+    }
+};
+constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
 {
-    const uint32_t n = part.end - part.begin;
-    if (rows < 2048U || sender >= 24U || n > ReduceLayout::tile) return 0U;
-    return n / 8U < 16U ? n / 8U : 16U;
+    const uint32_t slices = n == 1U ? 8U : n == 2U ? 4U : n <= 4U ? 2U : 1U;
+    if (n > 32U) return {q, LaneRows(n, q), 1U, 0U, 0U};
+    if (slices == 1U) return {q, (n + 7U - q) / 8U, 1U, 0U, 8U};
+    return {q / slices, uint32_t(q / slices < n), slices, q % slices, 1U};
 }
 static_assert(ReduceLayout::end <= kEpServerDedupWindowUsableBytes, "EP32 paired reduction exceeds bank");
 }  // namespace deep_ep::ep32_roce

@@ -1,6 +1,9 @@
 // EP32: each half reduces on the owner's lane. Only the paired lane crosses hosts.
 #pragma once
 
+#include <simt_api/common_functions.h>
+#include <simt_api/device_functions.h>
+#include <simt_api/device_warp_functions.h>
 #include <ubx/kernels/combine_ep32_codec.h>
 #include <ubx/kernels/combine_profile.h>
 #include <ubx/kernels/ll_transport.h>
@@ -15,6 +18,12 @@ using L = wire::ReduceLayout;
 // EP32 doesn't use the legacy DIRECT/clear counters. Keep the private trace
 // at 128 words per AIV. Only the benchmark assigns EP32 names to these slots.
 namespace trace {
+inline constexpr auto udma_wqes = prof::same_host_rdma_bytes;
+// These fields are scoped to scatter cores. Remote reducers retain
+// the original return counters in the same fixed-size trace.
+inline constexpr auto late_rows = prof::raw_returns, streamed_rows = prof::packed_returns;
+inline constexpr auto launch_rows = prof::merged_returns;
+inline constexpr auto half_packed = prof::total_rows, half_raw = prof::members_pushed;
 inline constexpr auto helper_begin = prof::direct_begin, helper_end = prof::direct_end;
 inline constexpr auto helper_rows = prof::direct_rows_sent, helper_wait_ticks = prof::member_clear_ticks;
 inline constexpr auto udma_first_submit = prof::partial_plan_done, udma_last_submit = prof::source_end;
@@ -23,8 +32,42 @@ inline constexpr auto local_rows = prof::tokens, encoder_rows = prof::member_pol
 }  // namespace trace
 #if defined(DEEPEP_EP32_UDMA)
 inline constexpr aclshmemx_udma_op_config_t roDefer{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_RO};
-inline constexpr aclshmemx_udma_op_config_t soDefer{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_SO};
 #endif
+
+// One writer per (peer, wave, source half). The 32-bit row index
+// covers a hot expert receiving all 32 * 512 * 8 rows.
+__simt_vf__ __launch_bounds__(256) inline void IndexRows(__ubuf__ const int32_t* triples, __ubuf__ uint32_t* index,
+        uint32_t first, uint32_t n, uint32_t peer, uint32_t shard, uint32_t shards, uint32_t only)
+{
+    for (uint32_t i = threadIdx.x; i < n; i += 256U) {
+        const uint32_t owner = triples[i * 3U];
+        if ((owner & 7U) != (peer & 7U)) continue;
+        const uint32_t token = triples[i * 3U + 1U];
+        const uint32_t bucket = 4U * (token >> 6U) + (3U - ((owner ^ peer) >> 3U));
+        if (only < 32U ? bucket != only : bucket % shards != shard) continue;
+        const uint32_t slot = (token & 63U) * 8U + triples[i * 3U + 2U];
+        index[(only < 32U ? 0U : bucket * 512U) + slot] = first + i + 1U;
+    }
+}
+
+__simt_vf__ __launch_bounds__(256) inline void BucketBits(__ubuf__ const uint32_t* index, __ubuf__ uint32_t* bits,
+                                                         uint32_t groups)
+{
+    const uint32_t lane = threadIdx.x & 31U;
+    for (uint32_t i = threadIdx.x; i < groups * 512U; i += 256U) {
+        const uint32_t mask = asc_ballot(index[i] != 0U);
+        if (!lane) bits[i >> 5U] = mask;
+    }
+}
+
+__simt_vf__ __launch_bounds__(32) inline void ShortRange(__ubuf__ const int32_t* triples,
+                                                        __ubuf__ uint32_t* out, uint32_t n)
+{
+    uint32_t high = 0U;
+    for (uint32_t i = threadIdx.x; i < n; i += 32U) high |= uint32_t(triples[3U * i + 1U]) >> 5U;
+    const uint32_t m = asc_ballot(high != 0U);
+    if (!threadIdx.x) out[0] = m;
+}
 
 // Roles relative to the source rank: 0=source, 1=other local half,
 // 2=paired RoCE endpoint, 3=other remote half. K slots retain their identity.
@@ -37,6 +80,8 @@ class PairedReduce {
     StageProfile<Profile>* p_;
     uint32_t rank_, epoch_, q_, bs_, issued_ = 0U;
     uint64_t bank_;
+    wire::Lane lane_{};
+    uint32_t width_ = h, activeBs_ = 0U;
     GM_ADDR expert_;
     GM_ADDR output_;
     GM_ADDR weights_;
@@ -100,16 +145,17 @@ class PairedReduce {
     {
         const uint32_t peer = rank_ ^ 16U;
         UbxTransport::Put(args_, peer, UbxTransport::RemoteAddress(args_, peer, bank_ + rx),
-                          args_->peerMems[rank_] + bank_ + tx, bytes, scratch_[128U * issued_++]);
+                          args_->peerMems[rank_] + bank_ + tx, bytes, scratch_[issued_]);
+        issued_ += 128U;
         p_->First(prof::first_wqe);
         p_->Last(prof::last_wqe);
         p_->Add(prof::cross_host_rdma_bytes, bytes);
         p_->Add(prof::rdma_packets);
     }
-    __aicore__ inline bool Encode()
+    __aicore__ inline bool Encode(LocalTensor<uint8_t> raw, LocalTensor<uint8_t> packet)
     {
         const uint64_t begin = p_->Clock();
-        WaveCodec::Encode<true>(Ptr(a_), Ptr(packet_), reinterpret_cast<__ubuf__ uint32_t*>(status_.GetPhyAddr()));
+        WaveCodec::Encode<true>(Ptr(raw), Ptr(packet), reinterpret_cast<__ubuf__ uint32_t*>(status_.GetPhyAddr()));
         Fence<HardEvent::V_S>();
         p_->Elapsed(prof::encode_ticks, begin);
         return WaveCodec::Fits(status_.GetValue(0));
@@ -149,20 +195,76 @@ class PairedReduce {
         WaitFlag<HardEvent::V_MTE3>(s);
         return packed;
     }
+    static constexpr uint32_t maxRows = 1024U;
+    static constexpr uint32_t indexUb = 65536U, bitsUb = 131072U, tableUb = 135168U;
+    static constexpr uint32_t formatUb = 133120U;
+    static_assert(tableUb + 2U * maxRows * 12U <= 160U * 1024U);
+    static_assert(tableUb + 2U * 128U + 64U * 320U + 128U <= 160U * 1024U);
+    // For a peer, consecutive sender shards own distinct groups. The
+    // helper stages a single late group while its reducer waits for routes.
+    __aicore__ inline uint32_t Shards(uint32_t p)
+    {
+        return (GetBlockNum() - groupCores + 7U - p) / 8U;
+    }
+    __aicore__ inline uint32_t Peer(uint32_t i) { return (rank_ & ~7U) | ((rank_ + i) & 7U); }
+    __aicore__ inline uint32_t AssistGroup(uint32_t i, uint32_t rows)
+    {
 #if defined(DEEPEP_EP32_UDMA)
-    __aicore__ inline uint64_t Stage(uint32_t sender)
-    {
-        return L::stage + uint64_t(sender) * L::stageStride;
+        if (i < 24U && bs_ >= 256U && rows >= 2048U && (i & 7U)) return Shards(i & 7U) + i / 8U;
+#endif
+        return L::groups;
     }
-    __aicore__ inline uint64_t Compressed(uint32_t sender, uint32_t row)
+    __aicore__ inline uint64_t Tx(uint32_t peer, uint32_t g)
     {
-        return Stage(sender) + 512U + uint64_t(row % L::tile) * wire::shortBytes;
+        return L::stage + L::Directory(peer, g) * L::denseStride;
     }
-    __aicore__ inline void Store(uint32_t sender, uint32_t row, uint32_t s)
+    __aicore__ inline uint64_t Rx(uint32_t peer, uint32_t g)
     {
-        DataCopy(Gm(rank_, Compressed(sender, row)), Packet(s), wire::shortBytes);
-        SetFlag<HardEvent::MTE3_MTE2>(s);
-        storing_ |= 1U << s;
+        return L::dense + L::Directory(peer, g) * L::denseStride;
+    }
+    __aicore__ inline uint64_t TxTag(uint32_t peer, uint32_t g)
+    {
+        return L::txDirectory + L::Directory(peer, g) * L::directoryBytes;
+    }
+    __aicore__ inline uint64_t RxTag(uint32_t peer, uint32_t g)
+    {
+        return L::rxDirectory + L::Directory(peer, g) * L::directoryBytes;
+    }
+    __aicore__ inline LocalTensor<uint32_t> Index() { return ub_[indexUb].template ReinterpretCast<uint32_t>(); }
+    __aicore__ inline LocalTensor<uint64_t> Bits(uint32_t g)
+    {
+        return ub_[bitsUb + g * 64U].template ReinterpretCast<uint64_t>();
+    }
+    __aicore__ inline LocalTensor<uint64_t> Formats()
+    {
+        return ub_[formatUb].template ReinterpretCast<uint64_t>();
+    }
+    __aicore__ inline void BuildIndex(uint32_t rows, uint32_t i, uint32_t only)
+    {
+        const uint32_t groups = only == L::groups ? L::groups : 1U;
+        const uint32_t peer = Peer(i), shards = Shards(i & 7U);
+        auto index = Index();
+        auto* dst = reinterpret_cast<__ubuf__ uint32_t*>(index.GetPhyAddr());
+        GlobalTensor<int32_t> triples;
+        triples.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
+        Duplicate(index, 0U, groups * L::groupSlots);
+        const uint32_t chunks = (rows + maxRows - 1U) / maxRows;
+        for (uint32_t chunk = 0; chunk < chunks; ++chunk) {
+            const uint32_t s = chunk & 1U, first = chunk * maxRows;
+            const uint32_t n = rows - first < maxRows ? rows - first : maxRows;
+            auto table = ub_[tableUb + s * maxRows * 12U].template ReinterpretCast<int32_t>();
+            if (chunk >= 2U) WaitFlag<HardEvent::V_MTE2>(s);
+            DataCopyPad(table, triples[first * 3U], {1U, n * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
+            Fence<HardEvent::MTE2_V>();
+            if (!chunk) PipeBarrier<PIPE_V>();
+            asc_vf_call<IndexRows>(dim3(256), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+                                   dst, first, n, peer, i / 8U, shards, only);
+            if (chunk + 2U < chunks) SetFlag<HardEvent::V_MTE2>(s);
+        }
+        PipeBarrier<PIPE_V>();
+        asc_vf_call<BucketBits>(dim3(256), reinterpret_cast<__ubuf__ const uint32_t*>(dst),
+                                reinterpret_cast<__ubuf__ uint32_t*>(Bits(0U).GetPhyAddr()), groups);
+        Fence<HardEvent::V_S>();
     }
     __aicore__ inline void ReleaseSlots()
     {
@@ -171,171 +273,12 @@ class PairedReduce {
             storing_ &= storing_ - 1U;
         }
     }
-
-    // No queue ownership changes: each idle reducer prepares just one
-    // sender's suffix. Its bitmap is in the unused part of the stage header.
-    __aicore__ inline void Assist(uint32_t sender, uint32_t rows)
+    __aicore__ inline void CountLink(uint32_t peer, uint32_t bytes)
     {
-        const auto part = wire::Producer(rows, sender, GetBlockNum() - groupCores);
-        const uint32_t n = wire::AssistRows(rows, sender, part);
-        if (!n) return;
-        p_->Mark(trace::helper_begin);
-        const uint32_t first = part.end - n;
-        GlobalTensor<int32_t> triples;
-        triples.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
-        auto table = ub_[65536U].template ReinterpretCast<int32_t>();
-        DataCopyPad(table, triples[first * 3U], {1U, n * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
-        Fence<HardEvent::MTE2_S>();
-        uint32_t active = 0U, packed = 0U;
-        for (uint32_t i = 0; i < n + 2U; ++i) {
-            if (i < n && wire::Owner(rank_, table.GetValue(i * 3U)) != rank_) {
-                IssueCodec(first + i, i % slots);
-                active |= 1U << i;
-                p_->Add(trace::helper_rows);
-            }
-            if (i >= 2U && (active & (1U << (i - 2U)))) {
-                const uint32_t j = i - 2U;
-                if (FinishCodec(j % slots)) {
-                    Store(sender, first + j, j % slots);
-                    packed |= 1U << j;
-                }
-            }
-        }
-        Publish(rank_, Stage(sender) + 64U, packed);
-        ReleaseSlots();
-        p_->Mark(trace::helper_end);
-    }
-
-    // Defer only fills the SHMEM batch in UB. Before submit publishes it,
-    // retire the staged writes for this batch, including an earlier packed
-    // row when the last row falls back to the original BF16 source.
-    aclshmemx_submit_state_t pending_{};
-    uint32_t pendingRows_ = 0U, usedPeers_ = 0U;
-    bool dirty_ = false;
-    __aicore__ inline void QueueMember(uint32_t peer, uint32_t key, uint32_t row, bool packed, bool last)
-    {
-        const uint32_t qp = GetBlockIdx() - groupCores;
-        auto* local = args_->peerMems[rank_] + bank_;
-        auto* src = packed ? local + Compressed(qp, row) : expert_ + uint64_t(row) * L::raw;
-        auto* scratch = Ptr(scratch_);
-        auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + L::member + key * L::raw);
-        auto* ready = UbxTransport::RemoteAddress(args_, peer, bank_ + L::memberFlag + key * 32U);
-        auto* tag = local + Stage(qp) + (packed ? 32U : 0U);
-        const uint64_t start = p_->Clock();
-        aclshmemx_udma_qp_put_nbi<uint8_t, PIPE_MTE3, roDefer>(
-            dst, src, scratch, wire::RowBytes(packed), peer, qp, EVENT_ID5, aclshmemx_defer_t(pending_));
-        if (++pendingRows_ == 8U || last) {
-            if (dirty_) {
-                const uint64_t before = p_->Clock();
-                Fence<HardEvent::MTE3_S>();
-                p_->Elapsed(trace::stage_fence_ticks, before);
-                dirty_ = false;
-            }
-            p_->First(trace::udma_first_submit);
-            aclshmemx_udma_qp_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
-                ready, tag, scratch, 32U, peer, qp, EVENT_ID5, aclshmemx_submit_t(pending_));
-            p_->Last(trace::udma_last_submit);
-            pendingRows_ = 0U;
-            usedPeers_ |= 1U << (peer & 7U);
-            p_->Add(prof::udma_batches);
-        } else {
-            aclshmemx_udma_qp_put_nbi<uint8_t, PIPE_MTE3, soDefer>(
-                ready, tag, scratch, 32U, peer, qp, EVENT_ID5, aclshmemx_defer_t(pending_));
-        }
-        p_->Elapsed(trace::udma_issue_ticks, start);
-        p_->Add(prof::udma_rows);
-        p_->Add(prof::udma_bytes, wire::RowBytes(packed) + 32U);
-    }
-    __aicore__ inline void RetireTile()
-    {
-        // An unusually large partition must retire before reusing stage slots.
-        ReleaseSlots();
-        while (usedPeers_) {
-            const uint32_t peer = (rank_ & ~7U) | uint32_t(__builtin_ctz(usedPeers_));
-            const uint64_t begin = p_->Clock();
-            aclshmemx_udma_qp_quiet(peer, GetBlockIdx() - groupCores);
-            p_->Elapsed(prof::udma_quiet_ticks, begin);
-            usedPeers_ &= usedPeers_ - 1U;
-            p_->Add(prof::udma_quiets);
-        }
-    }
-#endif
-    struct Job {
-        uint32_t row, peer, key;
-        bool last;
-    };
-    uint32_t assistFirst_ = UINT32_MAX, assistMask_ = 0;
-    bool assistReady_ = false;
-    __aicore__ inline void FinishRow(const Job& job, uint32_t s, bool useUdma)
-    {
-        const uint32_t peer = job.peer;
-        bool packed;
-#if defined(DEEPEP_EP32_UDMA)
-        if (job.row >= assistFirst_) {
-            if (!assistReady_) {
-                assistMask_ = Observed(Stage(GetBlockIdx() - groupCores) + 64U, trace::helper_wait_ticks);
-                assistReady_ = true;
-            }
-            packed = (assistMask_ >> (job.row - assistFirst_)) & 1U;
-        } else
-#endif
-        {
-            packed = FinishCodec(s);
-#if defined(DEEPEP_EP32_UDMA)
-            if (packed && useUdma) {
-                Store(GetBlockIdx() - groupCores, job.row, s);
-                dirty_ = true;
-            }
-#endif
-        }
-        const uint32_t bytes = wire::RowBytes(packed);
-#if defined(DEEPEP_EP32_UDMA)
-        if (useUdma) QueueMember(peer, job.key, job.row, packed, job.last);
-        else
-#endif
-        {
-            DataCopy(Gm(peer, L::member + job.key * L::raw), packed ? Packet(s) : Raw(s), bytes);
-            Publish(peer, L::memberFlag + job.key * 32U, packed);
-            p_->Add(prof::same_host_peer_mte_bytes, bytes + 32U);
-        }
-        CountMember(peer, packed, bytes);
-    }
-    __aicore__ inline void CountMember(uint32_t peer, bool packed, uint32_t bytes)
-    {
-        p_->Add(packed ? prof::packed_members : prof::raw_members);
         const bool fm = (rank_ ^ peer) < 4U;
         p_->First(fm ? prof::fm_first : prof::clos_first);
         p_->Last(fm ? prof::fm_last : prof::clos_last);
-        p_->Add(fm ? prof::fm_bytes : prof::clos_bytes, bytes + 32U);
-    }
-
-    // A short stripe fits in the existing three input slots. Read it once in
-    // producer order and send raw BF16 without bucket setup or codec startup.
-    __aicore__ inline void SendShort(wire::Stripe part, LocalTensor<int32_t> table)
-    {
-        const uint32_t size = part.end - part.begin;
-        Fence<HardEvent::MTE2_S>();
-        for (uint32_t j = 0; j < size; ++j) {
-            const uint32_t row = part.begin + j, src = table.GetValue(3U * j);
-            const uint32_t peer = wire::Owner(rank_, src);
-            const uint32_t key = L::Slot(wire::Role(rank_, src), table.GetValue(3U * j + 1U),
-                                         table.GetValue(3U * j + 2U));
-            if (peer == rank_) {
-                Publish(rank_, L::memberFlag + key * 32U, firstLocal + row);
-                p_->Add(trace::local_rows);
-                continue;
-            }
-            p_->First(prof::expert_first_read);
-            auto raw = Raw(j);
-            DataCopy(raw, UbxTransport::Tensor(expert_ + uint64_t(row) * L::raw), L::raw);
-            Fence<HardEvent::MTE2_MTE3>();
-            DataCopy(Gm(peer, L::member + key * L::raw), raw, L::raw);
-            Publish(peer, L::memberFlag + key * 32U, 0U);
-            p_->Add(prof::expert_read_bytes, L::raw);
-            p_->Add(prof::same_host_peer_mte_bytes, L::raw + 32U);
-            CountMember(peer, false, L::raw);
-        }
-        p_->Add(prof::members_pushed, size);
+        p_->Add(fm ? prof::fm_bytes : prof::clos_bytes, bytes);
     }
     __aicore__ inline uint32_t ExpertRows()
     {
@@ -346,87 +289,304 @@ class PairedReduce {
         Fence<HardEvent::MTE2_S>();
         return uint32_t(count.GetValue(0));
     }
-    __aicore__ inline void SendRows(uint32_t limit)
+    __aicore__ inline uint32_t Key(uint32_t group, uint32_t bit)
     {
-        GlobalTensor<int32_t> triples;
-        triples.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
-        const uint32_t rows = ExpertRows();
-        if (rows > limit) { Trap(); return; }
-        p_->Set(prof::total_rows, rows);
-        const uint32_t n = GetBlockNum() - groupCores, i = GetBlockIdx() - groupCores;
-        const auto part = wire::Producer(rows, i, n);
-        // One compact scan per tile, ordered by source wave, remote host first.
-        // The sender's own BS is never a bound on another rank's token ID.
-        constexpr uint32_t tile = L::tile;
-#if defined(DEEPEP_EP32_UDMA)
-        const bool useUdma = rows >= 256U * 8U;
-        if (useUdma) {
-            if (bs_ >= 256U) assistFirst_ = part.end - wire::AssistRows(rows, i, part);
-            Publish(rank_, Stage(i), 0U);
-            Publish(rank_, Stage(i) + 32U, 1U);
-            dirty_ = true;
+        return (3U - (group & 3U)) * 4096U + (group >> 2U) * 512U + bit;
+    }
+    // The first 32 token IDs go directly to their final slots. This rule
+    // depends on the source token alone, even if ranks have different BS.
+    __aicore__ inline void Direct(uint32_t peer, uint32_t key, uint32_t row)
+    {
+        if (peer == rank_) {
+            Publish(rank_, L::memberFlag + key * 32U, firstLocal + row);
+            p_->Add(trace::local_rows);
+        } else {
+            p_->First(prof::expert_first_read);
+            DataCopy(a_, UbxTransport::Tensor(expert_ + uint64_t(row) * L::raw), L::raw);
+            Fence<HardEvent::MTE2_MTE3>();
+            DataCopy(Gm(peer, L::member + key * L::raw), a_, L::raw);
+            Publish(peer, L::memberFlag + key * 32U, 0U);
+            p_->Add(prof::expert_read_bytes, L::raw);
+            p_->Add(prof::raw_members);
+            p_->Add(prof::same_host_peer_mte_bytes, L::raw + 32U);
+            CountLink(peer, L::raw + 32U);
         }
-        constexpr uint32_t peers = 8U;
-#else
-        constexpr bool useUdma = false;
-        constexpr uint32_t peers = 1U;
-#endif
-        auto table = ub_[65536].template ReinterpretCast<int32_t>();
-        auto next = ub_[81920].template ReinterpretCast<uint32_t>();
-        p_->Mark(prof::push_begin);
-        for (uint32_t first = part.begin; first < part.end; first += tile) {
-            const uint32_t size = part.end - first < tile ? part.end - first : tile;
-            DataCopyPad(table, triples[first * 3U], {1U, size * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
-            if (!useUdma && part.end - part.begin <= slots) {
-                SendShort(part, table);
-                break;
+        p_->Add(prof::members_pushed);
+    }
+    // Keep the three codec slots live across bitmap words. Packed rows
+    // are appended consecutively, skipped rows retain their BF16 source.
+    __aicore__ inline uint32_t EncodeGroup(uint32_t peer, uint32_t group, bool helper, bool udma,
+                                             uint32_t& submitted)
+    {
+        const uint32_t bucket = helper ? 0U : group;
+        auto bits = Bits(bucket);
+        auto format = Formats();
+        const uint64_t target = udma ? Tx(peer, group) : Rx(rank_, group);
+        const uint32_t dst = udma ? rank_ : peer;
+        uint32_t queued = 0U, retired = 0U, packed = 0U;
+        uint32_t keys[slots];
+        for (uint32_t w = 0; w < 8U; ++w) format.SetValue(w, 0ULL);
+        uint32_t word = 0U;
+        uint64_t todo = bits.GetValue(0);
+        while (word < 8U || retired < queued) {
+            if (word < 8U && !todo) {
+                if (++word < 8U) todo = bits.GetValue(word);
+                continue;
             }
-            uint32_t head[16U * peers];
-            for (uint32_t j = 0; j < 16U * peers; ++j) head[j] = size;
-            Fence<HardEvent::MTE2_S>();
-            for (uint32_t j = size; j-- > 0U;) {
-                const uint32_t src = table.GetValue(3U * j);
-                const uint32_t token = table.GetValue(3U * j + 1U);
-                const uint32_t phase = 2U * (token / 64U) + (((src ^ rank_) >> 4U) ^ 1U);
-                const uint32_t bucket = phase * peers + ((src - rank_ - i) & (peers - 1U));
-                next.SetValue(j, head[bucket]);
-                head[bucket] = j;
+            if (word < 8U && queued < L::denseRows) {
+                const uint32_t pos = word * 64U + uint32_t(__builtin_ctzll(todo));
+                todo &= todo - 1U;
+                const uint32_t slot = queued++ % slots;
+                keys[slot] = pos;
+                IssueCodec(Index().GetValue(bucket * 512U + pos) - 1U, slot);
+                if (queued - retired < slots) continue;
+            } else {
+                word = 8U;
+                if (queued == retired) break;
             }
-            Job ring[slots];
-            uint32_t issued = 0U, finished = 0U;
-            for (uint32_t b = 0; b < 16U * peers; ++b) {
-                for (uint32_t j = head[b]; j < size; j = next.GetValue(j)) {
-                    const uint32_t src = table.GetValue(3U * j);
-                    const uint32_t peer = wire::Owner(rank_, src);
-                    const uint32_t key = L::Slot(wire::Role(rank_, src), table.GetValue(3U * j + 1U),
-                                                 table.GetValue(3U * j + 2U));
-                    const uint32_t row = first + j;
-                    if (peer == rank_) {
-                        // The local expert tensor remains live until this kernel exits.
-                        Publish(rank_, L::memberFlag + key * 32U, firstLocal + row);
-                        p_->Add(trace::local_rows);
-                        continue;
-                    }
-                    const uint32_t s = issued % slots;
-                    ring[s] = Job{row, peer, key, next.GetValue(j) == size};
+            const uint32_t slot = retired++ % slots;
+            if (FinishCodec(slot)) {
 #if defined(DEEPEP_EP32_UDMA)
-                    if (row < assistFirst_)
+                // The next two rows are already in flight on MTE2/V. Only
+                // issue immutable prefixes. One final SO covers them all.
+                if (udma && !helper && packed - submitted == (submitted ? 16U : 8U)) {
+                    const uint64_t offset = uint64_t(submitted) * wire::shortBytes;
+                    const uint64_t before = p_->Clock();
+                    Fence<HardEvent::MTE3_S>();
+                    p_->Elapsed(trace::stage_fence_ticks, before);
+                    aclshmemx_submit_state_t prefix{};
+                    uint32_t pending = 0U;
+                    QueueData(peer, Rx(rank_, group) + offset, args_->peerMems[rank_] + bank_ + target + offset,
+                              (packed - submitted) * wire::shortBytes, prefix, pending, true);
+                    p_->Add(trace::streamed_rows, packed - submitted);
+                    p_->First(prof::partial_send_first);
+                    p_->Last(prof::partial_send_last);
+                    submitted = packed;
+                }
 #endif
-                        IssueCodec(row, s);
-                    if (++issued - finished == slots) {
-                        const uint32_t f = finished++ % slots;
-                        FinishRow(ring[f], f, useUdma);
+                const uint32_t pos = keys[slot], w = pos >> 6U;
+                format.SetValue(w, format.GetValue(w) | (1ULL << (pos & 63U)));
+                DataCopy(Gm(dst, target + uint64_t(packed++) * wire::shortBytes), Packet(slot), wire::shortBytes);
+                SetFlag<HardEvent::MTE3_MTE2>(slot);
+                storing_ |= 1U << slot;
+            }
+        }
+        if (packed) {
+            Fence<HardEvent::S_MTE3>();
+            DataCopy(Gm(dst, udma ? TxTag(peer, group) : RxTag(rank_, group)), ub_[formatUb], 64U);
+        }
+        return packed;
+    }
+    __aicore__ inline void Assist(uint32_t i, uint32_t rows)
+    {
+        const uint32_t g = AssistGroup(i, rows);
+        if (g == L::groups) return;
+        p_->Mark(trace::helper_begin);
+        BuildIndex(rows, i, g);
+        if (g < 4U) for (uint32_t w = 0; w < 4U; ++w) Bits(0U).SetValue(w, 0ULL);
+        const uint32_t peer = Peer(i);
+        uint32_t submitted = 0U;
+        const uint32_t packed = EncodeGroup(peer, g, true, true, submitted);
+        Publish(rank_, TxTag(peer, g) + 96U, packed);
+        ReleaseSlots();
+        Fence<HardEvent::MTE3_S>();
+        p_->Add(trace::helper_rows, packed);
+        p_->Mark(trace::helper_end);
+    }
+#if defined(DEEPEP_EP32_UDMA)
+    __aicore__ inline void QueueData(uint32_t peer, uint64_t off, GM_ADDR src, uint32_t bytes,
+                                aclshmemx_submit_state_t& state, uint32_t& pending, bool flush = false)
+    {
+        const uint32_t qp = GetBlockIdx() - groupCores;
+        auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + off);
+        const uint64_t start = p_->Clock();
+        if (flush || ++pending == 8U) {
+            p_->First(trace::udma_first_submit);
+            aclshmemx_udma_qp_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_RO>(
+                dst, src, Ptr(scratch_), bytes, peer, qp, EVENT_ID5, aclshmemx_submit_t(state));
+            pending = 0U;
+            p_->Add(prof::udma_batches);
+        } else {
+            aclshmemx_udma_qp_put_nbi<uint8_t, PIPE_MTE3, roDefer>(
+                dst, src, Ptr(scratch_), bytes, peer, qp, EVENT_ID5, aclshmemx_defer_t(state));
+        }
+        p_->Add(trace::udma_wqes);
+        p_->Elapsed(trace::udma_issue_ticks, start);
+    }
+#endif
+    __aicore__ inline void SendGroup(uint32_t peer, uint32_t g, uint32_t n, bool helper, bool udma)
+    {
+        const uint64_t tx = TxTag(peer, g), rx = RxTag(rank_, g);
+        uint32_t packed = 0U, submitted = 0U;
+        if (helper) {
+            // A late producer only writes its private stage and ticket.
+            // Commit raw immediately on a miss. Never wait or issue twice.
+            if (Probe(tx + 96U, trace::helper_wait_ticks)) packed = status_.GetValue(2);
+            else p_->Add(trace::late_rows, n);
+            if (packed && packed < n) {
+                DataCopy(ub_[formatUb], Gm(rank_, tx), 64U);
+                Fence<HardEvent::MTE2_S>();
+            }
+        } else if (udma && g < 3U) {
+            // Start remote-half, paired and local-half traffic straight
+            // from the expert tensor while helpers prepare the next groups.
+            p_->Add(trace::launch_rows, n);
+        } else {
+            packed = EncodeGroup(peer, g, false, udma, submitted);
+        }
+#if defined(DEEPEP_EP32_UDMA)
+        aclshmemx_submit_state_t state{};
+        uint32_t pending = 0U;
+        auto* local = args_->peerMems[rank_] + bank_;
+#endif
+        if (packed < n) {
+            for (uint32_t w = 0U; w < 8U; ++w) {
+                uint64_t raw = Bits(g).GetValue(w);
+                if (packed) raw &= ~Formats().GetValue(w);
+                while (raw) {
+                    const uint32_t pos = w * 64U + uint32_t(__builtin_ctzll(raw));
+                    raw &= raw - 1U;
+                    const uint32_t row = Index().GetValue(g * 512U + pos) - 1U;
+                    auto* source = expert_ + uint64_t(row) * L::raw;
+                    const uint64_t off = L::member + Key(g, pos) * L::raw;
+#if defined(DEEPEP_EP32_UDMA)
+                    if (udma) QueueData(peer, off, source, L::raw, state, pending);
+                    else
+#endif
+                    {
+                        auto buf = ub_[tableUb];
+                        DataCopy(buf, UbxTransport::Tensor(source), L::raw);
+                        Fence<HardEvent::MTE2_MTE3>();
+                        DataCopy(Gm(peer, off), buf, L::raw);
+                        Fence<HardEvent::MTE3_MTE2>();
+                        p_->Add(prof::expert_read_bytes, L::raw);
                     }
                 }
             }
-            while (finished < issued) {
-                const uint32_t f = finished++ % slots;
-                FinishRow(ring[f], f, useUdma);
-            }
-            p_->Add(prof::members_pushed, size);
+        }
+        const uint32_t bytes = packed * wire::shortBytes + (n - packed) * L::raw + (packed ? 96U : 32U);
 #if defined(DEEPEP_EP32_UDMA)
-            RetireTile();
+        if (udma) {
+            // The signal's GM source is private to this peer+wave, including
+            // empty format bitmaps. Retire MTE3 once before any submission
+            // can expose a stage write. Earlier raw rows use immutable GM.
+            auto signal = ub_[formatUb + 64U].template ReinterpretCast<uint32_t>();
+            signal.SetValue(0, epoch_);
+            signal.SetValue(1, ~epoch_);
+            signal.SetValue(2, packed);
+            Fence<HardEvent::S_MTE3>();
+            DataCopy(Gm(rank_, tx + 64U), ub_[formatUb + 64U], 32U);
+            const uint64_t before = p_->Clock();
+            Fence<HardEvent::MTE3_S>();
+            p_->Elapsed(trace::stage_fence_ticks, before);
+            if (packed) {
+                const uint64_t offset = uint64_t(submitted) * wire::shortBytes;
+                QueueData(peer, Rx(rank_, g) + offset, local + Tx(peer, g) + offset,
+                          (packed - submitted) * wire::shortBytes, state, pending);
+                QueueData(peer, rx, local + tx, 64U, state, pending);
+            }
+            const uint64_t start = p_->Clock();
+            p_->First(trace::udma_first_submit);
+            aclshmemx_udma_qp_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                UbxTransport::RemoteAddress(args_, peer, bank_ + rx + 64U), local + tx + 64U, Ptr(scratch_),
+                32U, peer, GetBlockIdx() - groupCores, EVENT_ID5, aclshmemx_submit_t(state));
+            p_->Last(trace::udma_last_submit);
+            p_->Elapsed(trace::udma_issue_ticks, start);
+            p_->Add(prof::udma_batches);
+            p_->Add(prof::udma_rows, n);
+            p_->Add(trace::udma_wqes);
+            p_->Add(prof::udma_bytes, bytes);
+        } else
 #endif
+        {
+            Publish(peer, rx + 64U, packed);
+            p_->Add(prof::same_host_peer_mte_bytes, bytes);
+        }
+        CountLink(peer, bytes);
+        p_->Add(prof::raw_members, n - packed);
+        p_->Add(prof::packed_members, packed);
+        p_->Add(prof::members_pushed, n);
+        WaveEnd(prof::member_seen0, g >> 2U);
+    }
+
+    __aicore__ inline void Scatter(uint32_t rows, uint32_t i)
+    {
+        const uint32_t peer = Peer(i), shards = Shards(i & 7U);
+        const uint32_t assist = AssistGroup(i, rows);
+#if defined(DEEPEP_EP32_UDMA)
+        const bool udma = rows >= 2048U;
+#else
+        constexpr bool udma = false;
+#endif
+        BuildIndex(rows, i, L::groups);
+        bool posted = false;
+        for (uint32_t g = i / 8U; g < L::groups; g += shards) {
+            auto bits = Bits(g);
+            uint32_t n = 0U;
+            for (uint32_t w = 0; w < 8U; ++w) {
+                uint64_t active = bits.GetValue(w);
+                if (!active) continue;
+                if (peer == rank_ || (g < 4U && w < 4U)) {
+                    bits.SetValue(w, 0ULL);
+                    while (active) {
+                        const uint32_t pos = w * 64U + uint32_t(__builtin_ctzll(active));
+                        active &= active - 1U;
+                        Direct(peer, Key(g, pos), Index().GetValue(g * 512U + pos) - 1U);
+                    }
+                } else {
+                    n += uint32_t(__builtin_popcountll(active));
+                }
+            }
+            if (n) {
+                SendGroup(peer, g, n, g == assist, udma);
+                posted = true;
+            }
+        }
+        ReleaseSlots();
+#if defined(DEEPEP_EP32_UDMA)
+        if (posted && udma) {
+            p_->First(prof::direct_ready_first);
+            const uint64_t start = p_->Clock();
+            aclshmemx_udma_qp_quiet(peer, GetBlockIdx() - groupCores);
+            p_->Elapsed(prof::udma_quiet_ticks, start);
+            p_->Add(prof::udma_quiets);
+            p_->Last(prof::direct_ready_last);
+        }
+#endif
+    }
+    // Detect a short input on device from the actual source tokens. An
+    // underloaded expert rank can still receive a late token from a long rank.
+    __aicore__ inline bool ShortRows(uint32_t rows, uint32_t i, uint32_t senders)
+    {
+        if (rows > 384U) return false;
+        GlobalTensor<int32_t> triples;
+        triples.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
+        auto table = ub_[tableUb].template ReinterpretCast<int32_t>();
+        DataCopyPad(table, triples, {1U, rows * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
+        Fence<HardEvent::MTE2_V>();
+        asc_vf_call<ShortRange>(dim3(32), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+                                reinterpret_cast<__ubuf__ uint32_t*>(status_.GetPhyAddr()), rows);
+        Fence<HardEvent::V_S>();
+        if (status_.GetValue(0)) return false;
+        const auto part = wire::Producer(rows, i, senders);
+        for (uint32_t r = part.begin; r < part.end; ++r) {
+            const uint32_t src = table.GetValue(3U * r);
+            Direct(wire::Owner(rank_, src), L::Slot(wire::Role(rank_, src), table.GetValue(3U * r + 1U),
+                                                   table.GetValue(3U * r + 2U)), r);
+        }
+        return true;
+    }
+    __aicore__ inline void SendRows(uint32_t limit)
+    {
+        const uint32_t rows = ExpertRows();
+        if (rows > limit) { Trap(); return; }
+        p_->Set(prof::total_rows, rows);
+        p_->Mark(prof::push_begin);
+        const uint32_t senders = GetBlockNum() - groupCores, i = GetBlockIdx() - groupCores;
+        if (rows && !ShortRows(rows, i, senders)) {
+            // With 56 AIVs, 3 shards each own 3 FM, 4 Clos and one
+            // local-index worker. Shards rotate by (wave, source half).
+            for (uint32_t task = i; task < 8U || task == i; task += senders) Scatter(rows, task);
         }
         p_->Mark(prof::expert_last_read);
         Fence<HardEvent::MTE3_S>();
@@ -440,10 +600,12 @@ class PairedReduce {
     // unchanged FP32 weights; word 8 holds four disjoint K-slot masks.
     __aicore__ inline void PublishRoutes()
     {
-        const uint32_t n = wire::LaneRows(bs_, q_);
-        for (uint32_t j = 0; j < n; j += 8U) {
-            const uint32_t count = n - j < 8U ? n - j : 8U;
-            const uint32_t t = wire::LaneToken(q_, j);
+        const auto lane = wire::SourceLane(bs_, q_);
+        const uint32_t n = lane.count;
+        const uint32_t block = lane.step ? 1U : 8U;
+        for (uint32_t j = 0; j < n; j += block) {
+            const uint32_t count = n - j < block ? n - j : block;
+            const uint32_t t = lane.token(j);
             DataCopy(a_[j * 64U], UbxTransport::Tensor(ids_ + t * 64U), count * 64U);
             DataCopy(b_[j * 32U], UbxTransport::Tensor(weights_ + t * 32U), count * 32U);
         }
@@ -452,19 +614,23 @@ class PairedReduce {
         auto weights = b_.template ReinterpretCast<uint32_t>();
         auto dst = routes_.template ReinterpretCast<uint32_t>();
         for (uint32_t j = 0; j < n; ++j) {
-            uint32_t masks = 0;
+            uint32_t masks = 0, producers = 0;
             for (uint32_t k = 0; k < 8U; ++k) {
                 // IDs are little-endian int64, validated by Dispatch.
                 const int32_t expert = ids.GetValue(16U * j + 2U * k);
                 dst.SetValue(16U * j + k, weights.GetValue(8U * j + k));
-                if (expert >= 0)
-                    masks |= 1U << (8U * wire::Role(rank_, uint32_t(expert) / (Experts / 32U)) + k);
+                if (expert >= 0) {
+                    const uint32_t peer = uint32_t(expert) / (Experts / 32U);
+                    masks |= 1U << (8U * wire::Role(rank_, peer) + k);
+                    producers |= (peer & 7U) << (k * 3U);
+                }
             }
             dst.SetValue(16U * j + 8U, masks);
+            dst.SetValue(16U * j + 9U, producers);
         }
         Fence<HardEvent::S_MTE3>();
         if (n) DataCopy(Gm(rank_, Routes(0)), routes_, n * 64U);
-        Publish(rank_, RouteFlag(0), n);
+        Publish(rank_, RouteFlag(0), bs_);
         Fence<HardEvent::MTE3_S>();
         if (n) Post(Routes(0), Routes(2), n * 64U);
         Post(RouteFlag(0), RouteFlag(2), 32U);
@@ -474,12 +640,15 @@ class PairedReduce {
     __aicore__ inline void ForwardRoutes(uint32_t targetRole, uint32_t n)
     {
         if (n) DataCopy(Gm(rank_ ^ 8U, Routes(targetRole)), routes_, n * 64U);
-        Publish(rank_ ^ 8U, RouteFlag(targetRole), n);
+        Publish(rank_ ^ 8U, RouteFlag(targetRole), targetRole == 1U ? bs_ : activeBs_);
         p_->Add(prof::clos_bytes, n * 64U + 32U);
     }
     __aicore__ inline uint32_t ReadRoutes(uint32_t role)
     {
-        const uint32_t n = Observed(RouteFlag(role), prof::route_wait_ticks);
+        activeBs_ = Observed(RouteFlag(role), prof::route_wait_ticks);
+        lane_ = wire::SourceLane(activeBs_, q_);
+        width_ = h / lane_.slices;
+        const uint32_t n = lane_.count;
         if (n) {
             DataCopy(routes_, Gm(rank_, Routes(role)), n * 64U);
             Fence<HardEvent::MTE2_S>();
@@ -495,20 +664,123 @@ class PairedReduce {
     {
         return routes_.template ReinterpretCast<float>().GetValue(row * 16U + k);
     }
-    __aicore__ inline bool LoadMember(uint32_t role, uint32_t t, uint32_t k, LocalTensor<uint8_t> out)
+    // One source half per reducer. Keep its eight peer masks outside all
+    // four input pairs and outside the return queue scratch.
+    uint32_t loaded_ = 0U, encoded_ = 0U, wave_ = UINT32_MAX, halfReady_ = 0U, halfPacked_ = 0U;
+    uint64_t directReady_ = 0U;
+    __aicore__ inline void StartWave(uint32_t j)
     {
-        const uint32_t slot = L::Slot(role, t, k);
-        const uint32_t format = Observed(L::memberFlag + slot * 32U, prof::member_poll_ticks);
-        const bool packed = format == 1U;
+        if (wave_ != j / 8U) {
+            wave_ = j / 8U;
+            loaded_ = encoded_ = halfReady_ = halfPacked_ = 0U;
+            directReady_ = 0U;
+        }
+    }
+    __aicore__ inline uint32_t Producer(uint32_t j, uint32_t k)
+    {
+        const uint32_t peers = routes_.template ReinterpretCast<uint32_t>().GetValue(j * 16U + 9U);
+        return (peers >> (k * 3U)) & 7U;
+    }
+    __aicore__ inline LocalTensor<uint32_t> LocalRows()
+    {
+        return ub_[formatUb + 512U].template ReinterpretCast<uint32_t>();
+    }
+    __aicore__ inline bool Probe(uint64_t off, prof::Field ticks)
+    {
+        const uint64_t start = p_->Clock();
+        Fence<HardEvent::S_MTE2>();
+        DataCopy(status_.template ReinterpretCast<uint8_t>(), Gm(rank_, off), 32U);
+        Fence<HardEvent::MTE2_S>();
+        p_->Elapsed(ticks, start);
+        return status_.GetValue(0) == epoch_ && status_.GetValue(1) == ~epoch_;
+    }
+    __aicore__ inline void LoadFormats(uint32_t p, uint64_t tag, uint32_t packed)
+    {
+        // An all-raw group only publishes its epoch and count. Do not read
+        // a bitmap left by a previous use of this bank.
+        if (packed) {
+            DataCopy(ub_[formatUb + p * 64U], Gm(rank_, tag), 64U);
+            Fence<HardEvent::MTE2_S>();
+            encoded_ |= 1U << p;
+        }
+        loaded_ |= 1U << p;
+    }
+    // Probe only dependencies of this token. A successful read supplies the
+    // same bitmap/row that LoadMember will consume, including local experts.
+    __aicore__ inline bool Ready(uint32_t role, uint32_t j)
+    {
+        const uint32_t t = lane_.token(j);
+        for (uint32_t m = Mask(j, role); m; m &= m - 1U) {
+            const uint32_t k = __builtin_ctz(m), p = Producer(j, k);
+            if (p == (rank_ & 7U) || t < 32U) {
+                const uint32_t i = (j & 7U) * 8U + k;
+                if (directReady_ & (1ULL << i)) continue;
+                if (!Probe(L::memberFlag + L::Slot(role, t, k) * 32U, prof::member_poll_ticks)) return false;
+                LocalRows().SetValue(i, status_.GetValue(2));
+                directReady_ |= 1ULL << i;
+            } else if (!(loaded_ & (1U << p))) {
+                const uint64_t tag = RxTag(p, L::Group(role, t));
+                if (!Probe(tag + 64U, prof::member_poll_ticks)) return false;
+                LoadFormats(p, tag, status_.GetValue(2));
+            }
+        }
+        const uint32_t bit = 1U << (j & 7U);
+        if (role == 2U && Mask(j, 3U) && !(halfReady_ & bit)) {
+            if (!Probe(L::halfFlag + HalfKey(role, j) * 32U, prof::half_wait_ticks)) return false;
+            halfReady_ |= bit;
+            if (status_.GetValue(2)) halfPacked_ |= bit;
+        }
+        return true;
+    }
+    __aicore__ inline uint32_t Pick(uint32_t role, uint32_t first, uint32_t pending)
+    {
+        // A single remaining row has no competing work to hide its wait.
+        if (lane_.step || Single(pending)) return first + uint32_t(__builtin_ctz(pending));
+        for (;;) {
+            for (uint32_t todo = pending; todo; todo &= todo - 1U) {
+                const uint32_t j = first + uint32_t(__builtin_ctz(todo));
+                if (Ready(role, j)) return j;
+            }
+        }
+    }
+    __aicore__ inline bool LoadMember(uint32_t role, uint32_t j, uint32_t k, LocalTensor<uint8_t> out)
+    {
+        const uint32_t t = lane_.token(j), slot = L::Slot(role, t, k);
+        const uint32_t p = Producer(j, k);
+        bool packed = false;
+        if (p == (rank_ & 7U) || t < 32U) {
+            const uint32_t i = (j & 7U) * 8U + k;
+            const uint32_t format = (directReady_ & (1ULL << i)) ? LocalRows().GetValue(i) :
+                Observed(L::memberFlag + slot * 32U, prof::member_poll_ticks);
+            const uint32_t offset = lane_.part * width_ * 2U;
+            if (p == (rank_ & 7U)) {
+                DataCopy(out, UbxTransport::Tensor(expert_ + uint64_t(format - firstLocal) * L::raw + offset), width_ * 2U);
+                p_->Add(prof::local_mte_bytes, width_ * 2U);
+            } else {
+                DataCopy(out, Gm(rank_, L::member + slot * L::raw + offset), width_ * 2U);
+            }
+        } else {
+            const uint32_t group = L::Group(role, t), word = (t >> 3U) & 7U;
+            auto cache = ub_[formatUb + p * 64U];
+            if (!(loaded_ & (1U << p))) {
+                const uint64_t tag = RxTag(p, group);
+                LoadFormats(p, tag, Observed(tag + 64U, prof::member_poll_ticks));
+            }
+            auto mask = cache.template ReinterpretCast<uint64_t>();
+            const uint64_t flags = (encoded_ & (1U << p)) ? mask.GetValue(word) : 0ULL;
+            const uint64_t mark = 1ULL << (slot & 63U);
+            packed = (flags & mark) != 0U;
+            if (packed) {
+                uint32_t index = uint32_t(__builtin_popcountll(flags & (mark - 1ULL)));
+                for (uint32_t w = 0; w < word; ++w) index += uint32_t(__builtin_popcountll(mask.GetValue(w)));
+                DataCopy(out, Gm(rank_, Rx(p, group) + index * wire::shortBytes), wire::shortBytes);
+            } else {
+                DataCopy(out, Gm(rank_, L::member + slot * L::raw), L::raw);
+            }
+        }
         WaveEnd(prof::member_seen0, t / 64U);
         p_->First(prof::member_ready_first);
         p_->Last(prof::member_ready_last);
-        if (format >= firstLocal) {
-            DataCopy(out, UbxTransport::Tensor(expert_ + uint64_t(format - firstLocal) * L::raw), L::raw);
-            p_->Add(prof::local_mte_bytes, L::raw);
-        } else {
-            DataCopy(out, Gm(rank_, L::member + slot * L::raw), wire::RowBytes(packed));
-        }
         return packed;
     }
     template <bool First>
@@ -521,15 +793,30 @@ class PairedReduce {
     }
     __aicore__ inline void Fold(LocalTensor<uint8_t> x, bool first, bool packed, float weight)
     {
-        if (first) WaveCodec::FoldRow<true, false>(Ptr(x), Accum(), weight, packed);
+        if (width_ != h) {
+            if (first) WaveCodec::FoldSlice<true, false>(Ptr(x), Accum(), weight, width_);
+            else WaveCodec::FoldSlice<false, false>(Ptr(x), Accum(), weight, width_);
+        } else if (first) WaveCodec::FoldRow<true, false>(Ptr(x), Accum(), weight, packed);
         else WaveCodec::FoldRow<false, false>(Ptr(x), Accum(), weight, packed);
     }
     // Fixed order within each half. Do not wait for an unrelated sender, or
     // for completion of the other 63 tokens in the same wave.
     __aicore__ inline void ReduceHalf(uint32_t role, uint32_t row, uint32_t mask)
     {
-        const uint32_t t = wire::LaneToken(q_, row);
         if (!mask) return;
+        if (width_ != h) {
+            bool first = true;
+            while (mask) {
+                const uint32_t k = __builtin_ctz(mask);
+                mask &= mask - 1U;
+                LoadMember(role, row, k, a_);
+                Fence<HardEvent::MTE2_V>();
+                Fold(a_, first, false, Weight(row, k));
+                Fence<HardEvent::V_MTE2>();
+                first = false;
+            }
+            return;
+        }
         // Four disjoint pair slots fit in the existing arena around the
         // accumulator and routes. The last two reuse the finished scan table.
         // MTE2 can load the next pair as V consumes the preceding one.
@@ -540,12 +827,12 @@ class PairedReduce {
             auto y = ub_[off + L::raw];
             const uint32_t ka = __builtin_ctz(mask);
             mask &= mask - 1U;
-            const bool pa = LoadMember(role, t, ka, x);
+            const bool pa = LoadMember(role, row, ka, x);
             const float wa = Weight(row, ka);
             if (mask) {
                 const uint32_t kb = __builtin_ctz(mask);
                 mask &= mask - 1U;
-                const bool pb = LoadMember(role, t, kb, y);
+                const bool pb = LoadMember(role, row, kb, y);
                 const float wb = Weight(row, kb);
                 Fence<HardEvent::MTE2_V>();
                 if (pair == 0U) Pair<true>(x, y, pa, pb, wa, wb);
@@ -562,125 +849,170 @@ class PairedReduce {
     __aicore__ inline bool Single(uint32_t mask) { return mask && !(mask & (mask - 1U)); }
     __aicore__ inline uint32_t HalfKey(uint32_t role, uint32_t row)
     {
-        return (role >> 1U) * L::rows + wire::LaneToken(q_, row);
+        return (role >> 1U) * L::rows + lane_.index(row);
     }
-    // The opposite half forwards a singleton unchanged. A multi-member
-    // half stays FP32 until both halves have been combined on this host.
+    // Exactly one BF16 rounding for a weighted half. The codec preserves
+    // that BF16 bit pattern and falls back to the same raw row on overflow.
+    __aicore__ inline bool PackSum(bool compress, LocalTensor<uint8_t> raw, LocalTensor<uint8_t> packet)
+    {
+        PipeBarrier<PIPE_V>();
+        Cast(raw.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, width_);
+        bool packed = false;
+        if (compress) {
+            PipeBarrier<PIPE_V>();
+            packed = Encode(raw, packet);
+        }
+        Fence<HardEvent::V_MTE3>();
+        return packed;
+    }
     __aicore__ inline void RelayHalf(uint32_t role)
     {
         const uint32_t n = ReadRoutes(role);
         p_->Mark(prof::partial_begin);
-        for (uint32_t j = 0; j < n; ++j) {
-            const uint32_t mask = Mask(j, role);
-            if (!mask) continue;
-            const uint32_t key = HalfKey(role, j);
-            const uint64_t off = L::halfData + key * 2U * L::raw;
-            bool packed = false;
-            uint32_t bytes = 2U * L::raw;
-            if (Single(mask)) {
-                packed = LoadMember(role, wire::LaneToken(q_, j), __builtin_ctz(mask), a_);
-                bytes = wire::RowBytes(packed);
-                Fence<HardEvent::MTE2_MTE3>();
-                DataCopy(Gm(rank_ ^ 8U, off), a_, bytes);
-            } else {
-                ReduceHalf(role, j, mask);
-                Fence<HardEvent::V_MTE3>();
-                DataCopy(Gm(rank_ ^ 8U, off), sum_.template ReinterpretCast<uint8_t>(), bytes);
+        for (uint32_t first = 0; first < n; first += 8U) {
+            StartWave(first);
+            uint32_t pending = 0U;
+            for (uint32_t i = 0; i < 8U && first + i < n; ++i)
+                if (Mask(first + i, role)) pending |= 1U << i;
+            while (pending) {
+                const uint32_t j = Pick(role, first, pending), mask = Mask(j, role);
+                pending &= ~(1U << (j & 7U));
+                const uint32_t key = HalfKey(role, j);
+                const bool single = Single(mask);
+                bool packed;
+                if (single) {
+                    packed = LoadMember(role, j, __builtin_ctz(mask), a_);
+                    Fence<HardEvent::MTE2_MTE3>();
+                } else {
+                    ReduceHalf(role, j, mask);
+                    packed = PackSum(activeBs_ > 32U, a_, packet_);
+                    p_->Add(packed ? trace::half_packed : trace::half_raw);
+                }
+                const uint32_t bytes = packed ? wire::shortBytes : width_ * 2U;
+                DataCopy(Gm(rank_ ^ 8U, L::halfData + key * L::raw), single || !packed ? a_ : packet_, bytes);
+                Publish(rank_ ^ 8U, L::halfFlag + key * 32U, packed);
+                WaveEnd(prof::half_sent0, j / 8U);
+                p_->First(prof::partial_first_token);
+                p_->Last(prof::partial_last_token);
+                p_->Add(prof::partial_tokens);
+                p_->Add(prof::clos_bytes, bytes + 32U);
             }
-            Publish(rank_ ^ 8U, L::halfFlag + key * 32U, packed);
-            WaveEnd(prof::half_sent0, j / 8U);
-            p_->First(prof::partial_first_token);
-            p_->Last(prof::partial_last_token);
-            p_->Add(prof::partial_tokens);
-            p_->Add(prof::clos_bytes, bytes + 32U);
         }
         Fence<HardEvent::MTE3_S>();
         p_->Mark(prof::partial_end);
     }
-    __aicore__ inline bool LoadHalf(uint32_t role, uint32_t j, bool single, bool toSum = false)
+    __aicore__ inline bool LoadHalf(uint32_t role, uint32_t j, LocalTensor<uint8_t> out)
     {
-        const uint32_t key = HalfKey(role, j);
-        const bool packed = Observed(L::halfFlag + key * 32U, prof::half_wait_ticks) != 0U;
+        const uint32_t key = HalfKey(role, j), bit = 1U << (j & 7U);
+        const bool packed = (halfReady_ & bit) ? (halfPacked_ & bit) != 0U :
+            Observed(L::halfFlag + key * 32U, prof::half_wait_ticks) != 0U;
         WaveEnd(prof::half_seen0, j / 8U);
-        DataCopy(toSum ? sum_.template ReinterpretCast<uint8_t>() : a_, Gm(rank_, L::halfData + key * 2U * L::raw),
-                 single ? wire::RowBytes(packed) : 2U * L::raw);
+        DataCopy(out, Gm(rank_, L::halfData + key * L::raw), packed ? wire::shortBytes : width_ * 2U);
         return packed;
+    }
+    __aicore__ inline void FoldSubtotal(bool first, bool packed)
+    {
+        if (width_ != h) {
+            if (first) WaveCodec::FoldSlice<true, true>(Ptr(a_), Accum(), 1.0f, width_);
+            else WaveCodec::FoldSlice<false, true>(Ptr(a_), Accum(), 1.0f, width_);
+        } else if (first) WaveCodec::FoldRow<true, true>(Ptr(a_), Accum(), 1.0f, packed);
+        else WaveCodec::FoldRow<false, true>(Ptr(a_), Accum(), 1.0f, packed);
     }
     __aicore__ inline void ReduceHost(uint32_t role, uint32_t j, uint32_t own, uint32_t other)
     {
         ReduceHalf(role, j, own);
         if (!other) return;
-        const bool single = Single(other);
-        // An opposite-half FP32 subtotal can initialize the accumulator directly.
-        const bool packed = LoadHalf(role, j, single, !single && !own);
+        const bool packed = LoadHalf(role, j, a_);
         Fence<HardEvent::MTE2_V>();
-        if (single) {
-            Fold(a_, !own, packed, Weight(j, __builtin_ctz(other)));
-        } else if (own) {
-            Add(sum_, sum_, a_.template ReinterpretCast<float>(), h);
-        }
+        if (Single(other)) Fold(a_, !own, packed, Weight(j, __builtin_ctz(other)));
+        else FoldSubtotal(!own, packed);
         Fence<HardEvent::V_MTE2>();
     }
-    __aicore__ inline uint32_t StageReturn(uint32_t j, uint64_t dst, uint32_t& formats, bool compress)
+    __aicore__ inline uint32_t StageReturn(uint32_t j, uint32_t pos, uint64_t dst, uint32_t& formats)
     {
         const uint32_t own = Mask(j, 2U), other = Mask(j, 3U);
-        if (!(own | other)) return 0U;
         bool packed;
-        auto data = a_;
-        if (Single(own | other)) {
-            // A single remote expert can be passed straight through both hops.
-            // Its gate is applied exactly once at the source, not here.
-            packed = own ? LoadMember(2U, wire::LaneToken(q_, j), __builtin_ctz(own), a_)
-                         : LoadHalf(2U, j, true);
+        // The first two return slots are disjoint from all four input
+        // pairs, route cache and SQ scratch. The last may alias the input
+        // arena because PostRun retires MTE3 before the next run starts.
+        auto data = pos == 0U ? ub_[98304U] : pos == 1U ? ub_[55296U] : a_;
+        auto packet = pos < 2U ? ub_[98304U + L::raw + pos * 10240U] : packet_;
+        if (!own || (!other && Single(own))) {
+            // With no further contribution on this host, forward the existing
+            // packet. Only a singleton still needs its gate at the source.
+            packed = own ? LoadMember(2U, j, __builtin_ctz(own), data) : LoadHalf(2U, j, data);
             Fence<HardEvent::MTE2_MTE3>();
         } else {
             ReduceHost(2U, j, own, other);
-            PipeBarrier<PIPE_V>();
-            Cast(a_.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, h);
-            packed = false;
-            if (compress) {
-                PipeBarrier<PIPE_V>();
-                packed = Encode();
-                if (packed) data = packet_;
-            }
-            Fence<HardEvent::V_MTE3>();
+            packed = PackSum(activeBs_ > 64U, data, packet);
+            if (packed) data = packet;
         }
-        const uint32_t bytes = wire::RowBytes(packed);
-        formats |= uint32_t(packed) << (j & 1U);
+        const uint32_t bytes = packed ? wire::shortBytes : width_ * 2U;
+        formats |= (256U | uint32_t(packed)) << (j & 7U);
         DataCopy(Gm(rank_, dst), data, bytes);
-        Fence<HardEvent::MTE3_MTE2>();
         p_->Add(packed ? prof::packed_returns : prof::raw_returns);
         return bytes;
+    }
+    // SHMEM reserves 64 + 128 * 2 bytes for a two-operation batch. Each
+    // descriptor pair, source and tag stays private until this QP's Quiet.
+    __aicore__ inline void PostRun(uint32_t off, uint32_t tag, uint32_t bytes, uint32_t formats)
+    {
+        const uint32_t peer = rank_ ^ 16U;
+        auto* local = args_->peerMems[rank_] + bank_;
+        auto* work = Ptr(scratch_[issued_]);
+        issued_ += 320U;
+        auto marker = ub_[formatUb + 768U].template ReinterpretCast<uint32_t>();
+        marker.SetValue(0, epoch_);
+        marker.SetValue(1, ~epoch_);
+        marker.SetValue(2, formats);
+        Fence<HardEvent::S_MTE3>();
+        DataCopy(Gm(rank_, L::txFlag + tag), ub_[formatUb + 768U], 32U);
+        aclshmemx_submit_state_t batch{};
+        aclshmemx_roce_qp_put_nbi(UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx + off),
+            local + L::tx + off, work, bytes, peer, q_, 7U, aclshmemx_defer_t(batch));
+        // Only submit after the payload and its marker are visible in GM.
+        // HNS 1825 executes both ordered writes on this same physical SQ.
+        Fence<HardEvent::MTE3_S>();
+        aclshmemx_roce_qp_put_nbi(UbxTransport::RemoteAddress(args_, peer, bank_ + L::rxFlag + tag),
+            local + L::txFlag + tag, work, 32U, peer, q_, 7U, aclshmemx_submit_t(batch));
+        p_->Last(prof::last_wqe);
+        p_->Add(prof::cross_host_rdma_bytes, bytes + 32U);
+        p_->Add(prof::rdma_packets, 2U);
     }
     __aicore__ inline void CrossHost()
     {
         PublishRoutes();
         const uint32_t n = ReadRoutes(2U);
         ForwardRoutes(3U, n);
-        // A single wave has no following wave to hide subtotal encoding.
-        // Use the paired source's count, including on unequal-length ranks.
-        const bool compress = n > 8U;
+        uint32_t runLimit = 1U;
         p_->Mark(prof::partial_begin);
-        for (uint32_t j = 0; j < n; j += 2U) {
-            const uint32_t t = wire::LaneToken(q_, j);
-            const uint32_t off = t * L::raw, tag = (t / 2U) * 32U;
-            uint32_t formats = 0U;
-            uint32_t bytes = StageReturn(j, L::tx + off, formats, compress);
-            if (j + 1U < n) bytes += StageReturn(j + 1U, L::tx + off + bytes, formats, compress);
-            if (!bytes) continue;
-            if (bytes > L::raw) p_->Add(prof::merged_returns);
-            Publish(rank_, L::txFlag + tag, formats);
-            Post(L::tx + off, L::rx + off, bytes);
-            Fence<HardEvent::MTE3_S>();
-            // HNS 1825 ordered same-QP WRITE. No dependence on another QP's order.
-            Post(L::txFlag + tag, L::rxFlag + tag, 32U);
-            WaveEnd(prof::subtotal_post0, j / 8U);
-            p_->First(prof::partial_send_first);
-            p_->Last(prof::partial_send_last);
+        for (uint32_t first = 0; first < n; first += 8U) {
+            StartWave(first);
+            uint32_t pending = 0U;
+            for (uint32_t i = 0; i < 8U && first + i < n; ++i)
+                if (Mask(first + i, 2U) | Mask(first + i, 3U)) pending |= 1U << i;
+            while (pending) {
+                const uint32_t j = Pick(2U, first, pending);
+                const uint32_t off = lane_.index(j) * width_ * 2U, tag = lane_.index(j) * 32U;
+                uint32_t formats = 0U, bytes = 0U, r = j;
+                // Extend only across adjacent ready rows. A hole or pending
+                // dependency immediately releases this run to the paired QP.
+                do {
+                    bytes += StageReturn(r, r - j, L::tx + off + bytes, formats);
+                    pending &= ~(1U << (r & 7U));
+                    ++r;
+                } while (r - j < runLimit && !lane_.step && r < first + 8U && (pending & (1U << (r & 7U))) && Ready(2U, r));
+                if (r > j + 1U) p_->Add(prof::merged_returns);
+                PostRun(off, tag, bytes, formats);
+                runLimit = 3U;
+                WaveEnd(prof::subtotal_post0, first / 8U);
+                p_->First(prof::partial_send_first);
+                p_->Last(prof::partial_send_last);
+            }
         }
         p_->Mark(prof::partial_end);
         p_->Mark(prof::quiet_begin);
-        UbxTransport::Quiet(rank_ ^ 16U, scratch_[128U * issued_]);
+        UbxTransport::Quiet(rank_ ^ 16U, scratch_[issued_]);
         p_->Mark(prof::quiet_end);
     }
     __aicore__ inline void Final()
@@ -688,40 +1020,41 @@ class PairedReduce {
         const uint32_t n = ReadRoutes(0U);
         p_->Mark(prof::source_begin);
         uint32_t formats = 0U, cursor = 0U;
-        bool seen = false;
         // Final cores never post a WQE. Their SQ scratch holds the output,
         // disjoint from all four MTE2 input pairs and the FP32 accumulator.
         auto result = scratch_;
         for (uint32_t j = 0; j < n; ++j) {
-            const uint32_t t = wire::LaneToken(q_, j);
+            const uint32_t index = lane_.index(j);
             const uint32_t own = Mask(j, 0U), other = Mask(j, 1U), remote = Mask(j, 2U) | Mask(j, 3U);
-            if (!(j & 1U)) { cursor = t * L::raw; seen = false; }
+            if (!(j & 7U)) {
+                StartWave(j);
+                formats = 0U;
+            }
             if (own | other) ReduceHost(0U, j, own, other);
             if (remote) {
-                if (!seen) {
-                    formats = Observed(L::rxFlag + (t / 2U) * 32U, prof::final_poll_ticks);
+                if (!(formats & (256U << (j & 7U)))) {
+                    formats = Observed(L::rxFlag + index * 32U, prof::final_poll_ticks);
+                    cursor = index * width_ * 2U;
                     WaveEnd(prof::subtotal_seen0, j / 8U);
-                    seen = true;
                     p_->First(prof::remote_ready_first);
                     p_->Last(prof::remote_ready_last);
                 }
-                const bool packed = (formats >> (j & 1U)) & 1U;
-                const uint32_t bytes = wire::RowBytes(packed);
+                const bool packed = (formats >> (j & 7U)) & 1U;
+                const uint32_t bytes = packed ? wire::shortBytes : width_ * 2U;
                 DataCopy(a_, Gm(rank_, L::rx + cursor), bytes);
                 cursor += bytes;
                 Fence<HardEvent::MTE2_V>();
                 if (Single(remote)) Fold(a_, !(own | other), packed, Weight(j, __builtin_ctz(remote)));
-                else if (own | other) WaveCodec::FoldRow<false, true>(Ptr(a_), Accum(), 1.0f, packed);
-                else WaveCodec::FoldRow<true, true>(Ptr(a_), Accum(), 1.0f, packed);
+                else FoldSubtotal(!(own | other), packed);
                 Fence<HardEvent::V_MTE2>();  // the next token may overwrite a_
             } else if (!(own | other)) {
-                Duplicate(sum_, 0.0f, h);
+                Duplicate(sum_, 0.0f, width_);
             }
             PipeBarrier<PIPE_V>();
             if (j) WaitFlag<HardEvent::MTE3_V>(0U);
-            Cast(result.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, h);
+            Cast(result.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, width_);
             Fence<HardEvent::V_MTE3>();
-            DataCopy(UbxTransport::Tensor(output_ + t * L::raw), result, L::raw);
+            DataCopy(UbxTransport::Tensor(output_ + index * width_ * 2U), result, width_ * 2U);
             if (j + 1U < n) SetFlag<HardEvent::MTE3_V>(0U);
             WaveEnd(prof::final_end0, j / 8U);
             p_->First(prof::final_first_token);
@@ -743,7 +1076,7 @@ public:
         bank_ = UbxDispatch::DispatchServerDedupWindowOffset(magic);
         TPipe pipe;
         TBuf<> arena;
-        pipe.InitBuffer(arena, 96U * 1024U);
+        pipe.InitBuffer(arena, 160U * 1024U);
         ub_ = arena.Get<uint8_t>();
         a_ = ub_; b_ = ub_[16384U]; packet_ = ub_[24576U];
         sum_ = ub_[34816U].template ReinterpretCast<float>();
@@ -760,7 +1093,12 @@ public:
             if (rows <= limit) Assist(core - lanes, rows);
         }
 #endif
-        if (core < lanes) CrossHost();
+        if (core < lanes) {
+            // Up to 64 singleton runs, one ready per run, route + route ready,
+            // and a final Quiet. These cores never need the scatter table.
+            scratch_ = ub_[tableUb];
+            CrossHost();
+        }
         else if (core < 2U * lanes) RelayHalf(3U);
         else if (core < 3U * lanes) RelayHalf(1U);
         else if (core < groupCores) Final();

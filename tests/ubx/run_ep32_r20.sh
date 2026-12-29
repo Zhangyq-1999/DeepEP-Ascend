@@ -28,4 +28,4 @@ exec "${PYTHON:-python3}" tests/elastic/test_ep_low_latency.py "${plan[@]}" \
     --hidden 4096 --num-experts 640 --num-topk 8 --dtype bf16 --smooth shared --route normal --seed 0 \
     --do-cpu-sync 0 --do-handle-copy 0 --warmup 5 --num-iters 10 --perf-tail 5 \
     --clock-align --clock-align-mode graph --clock-align-lead-us 2000000 --clock-align-interval-us 50000 \
-    --clock-align-replays 1 --ep32-cache-lib "${SPOT_CACHE_LIB:-libspot_cache_flush.so}" --ep32-stages
+    --clock-align-replays 1 --ep32-cache-lib "${SPOT_CACHE_LIB:-libspot_cache_flush.so}" --ep32-stages --ep32-warm-compare

@@ -513,7 +513,7 @@ __simd_vf__ inline void DispatchSmoothComputeProducts(__ubuf__ float* maximum, _
     asc_storealign(maximum, reduced, asc_update_mask_b32(one));
 }
 
-__simd_vf__ inline void DispatchSmoothQuantize(__ubuf__ int8_t* output, __ubuf__ float* products, float alpha,
+__simd_callee__ inline void QuantizeRow(__ubuf__ int8_t* output, __ubuf__ float* products, float alpha,
                                                uint32_t count) {
     const auto halves = asc_create_mask_b16(PAT_ALL);
     for (uint32_t offset = 0U; offset < count; offset += 64U) {
@@ -538,6 +538,15 @@ __simd_vf__ inline void DispatchSmoothQuantize(__ubuf__ int8_t* output, __ubuf__
         asc_pack_to_low(packed_values, reinterpret_cast<vector_uint32_t&>(int8));
         asc_storealign_pack(reinterpret_cast<__ubuf__ uint16_t*>(output + offset), packed_values, packed);
     }
+}
+__simd_vf__ inline void DispatchSmoothQuantize(__ubuf__ int8_t* output, __ubuf__ float* products, float alpha,
+                                               uint32_t count) {
+    QuantizeRow(output, products, alpha, count);
+}
+__simd_vf__ inline void DispatchSmoothQuantizePair(__ubuf__ int8_t* x, __ubuf__ int8_t* y,
+        __ubuf__ float* a, __ubuf__ float* b, float alpha, float beta, uint32_t count) {
+    QuantizeRow(x, a, alpha, count);
+    QuantizeRow(y, b, beta, count);
 }
 
 // -------------------------------------------------------------------------------
@@ -1956,6 +1965,81 @@ __aicore__ inline void sender_send_with_dedup(DispatchContext& ctx, __ubuf__ Lay
     }
 }
 
+// Two independent reductions share the smooth-vector load. Preserve the
+// original per-token maximum, division, rounding and zero-row behavior.
+template <uint32_t H>
+__simd_vf__ inline void SmoothPairProducts(__ubuf__ float* maxima, __ubuf__ float* first,
+        __ubuf__ float* second, __ubuf__ bfloat16_t* rows, __ubuf__ float* smooth) {
+    const auto all = asc_create_mask_b32(PAT_ALL);
+    vector_float m0, m1;
+    asc_duplicate_scalar(m0, 0.0f, all);
+    asc_duplicate_scalar(m1, 0.0f, all);
+    for (uint32_t i = 0U; i < H; i += 64U) {
+        vector_float x, y, coeff;
+        vector_bfloat16_t a, b;
+        asc_loadalign_unpack(a, rows + i);
+        asc_loadalign_unpack(b, rows + i + H);
+        asc_loadalign(coeff, smooth + i);
+        asc_bfloat162float(x, a, all, ASC_POSITION_EVEN);
+        asc_bfloat162float(y, b, all, ASC_POSITION_EVEN);
+        asc_mul(x, x, coeff, all);
+        asc_mul(y, y, coeff, all);
+        asc_storealign(first + i, x, all);
+        asc_storealign(second + i, y, all);
+        asc_abs(x, x, all);
+        asc_abs(y, y, all);
+        asc_max(m0, m0, x, all);
+        asc_max(m1, m1, y, all);
+    }
+    vector_float a, b;
+    asc_reduce_max(a, m0, all);
+    asc_reduce_max(b, m1, all);
+    uint32_t one = 1U;
+    const auto firstLane = asc_update_mask_b32(one);
+    asc_storealign(maxima, a, firstLane);
+    asc_storealign(maxima + 8U, b, firstLane);
+}
+
+template <class Layout>
+__aicore__ inline void LoadSmoothPair(DispatchContext& ctx, SenderPhaseState& st, uint32_t token) {
+    constexpr uint32_t bytes = 4U * Layout::kNumHiddenElems;
+    asc_copy_gm2ub_align(st.out + 2U * Layout::kTokenStride, ctx.x + uint64_t(token) * (bytes / 2U),
+                         1U, bytes, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, bytes, bytes);
+    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
+}
+
+template <class Layout>
+__aicore__ inline void QuantizeSmoothPair(DispatchContext& ctx, __ubuf__ Layout* ub, SenderPhaseState& st, uint32_t token) {
+    constexpr uint32_t h = Layout::kNumHiddenElems;
+    constexpr auto data = Layout::kRelayData;
+    auto* sender = &ub->workspace.phases.sender;
+    auto* rows = reinterpret_cast<__ubuf__ bfloat16_t*>(st.out + 2U * Layout::kTokenStride);
+    auto* maxima = reinterpret_cast<__ubuf__ float*>(sender->smooth_token);
+    auto* second = reinterpret_cast<__ubuf__ float*>(sender->qdst);
+    asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
+    SmoothPairProducts<h>(maxima, sender->smooth_products, second, rows, sender->smooth);
+    if (token + 3U < st.start + st.count) {
+        asc_sync_notify(PIPE_V, PIPE_MTE2, EVENT_ID0);
+        asc_sync_wait(PIPE_V, PIPE_MTE2, EVENT_ID0);
+        LoadSmoothPair<Layout>(ctx, st, token + 2U);
+    }
+    asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+    asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
+    const float a = maxima[0], b = maxima[8];
+    const float alpha = a == 0.0f ? 0.0f : 127.0f / a;
+    const float beta = b == 0.0f ? 0.0f : 127.0f / b;
+    asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
+    asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
+    DispatchSmoothQuantizePair(reinterpret_cast<__ubuf__ int8_t*>(st.input[0]),
+                               reinterpret_cast<__ubuf__ int8_t*>(st.input[1]),
+                               sender->smooth_products, second, alpha, beta, h);
+    for (uint32_t i = 0; i < 2U; ++i) ub::FillBytes(st.input[i] + h, 0U, uint32_t(data.packedPayloadBytes) - h);
+    asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+    asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
+    *reinterpret_cast<__ubuf__ float*>(st.input[0] + data.quantCount) = a == 0.0f ? 0.0f : 1.0f / alpha;
+    *reinterpret_cast<__ubuf__ float*>(st.input[1] + data.quantCount) = b == 0.0f ? 0.0f : 1.0f / beta;
+}
+
 // Rank prepack: all send cores quantize disjoint rows; exactly eight QP
 // owners then transfer contiguous stripes from the immutable TX arena.
 template <class Layout, class XType>
@@ -1977,16 +2061,19 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
         ctx.profile->Detail(127U, st.count);
         ctx.profile->Detail(108U, ctx.profile->Clock());
 #endif
-        if (st.count) load_smooth_row<Layout, XType>(ctx, ub, st.start);
-        // A Smooth sender needs just one packed input buffer. Reuse the
-        // other one for the per-expert prefix before this core's first token.
-        // The VF histogram has 128 uint16 bins, including the two sentinels.
+        // Spare wire lanes hold the prefix and the two-row input image.
         constexpr uint32_t bins = 64U, span = 128U;
         constexpr uint32_t segments = (Layout::kNumExperts + bins - 1U) / bins;
         constexpr bool fits = segments * span * sizeof(uint16_t) <= Layout::kPayloadBytes;
-        auto* ordinal = reinterpret_cast<__ubuf__ uint16_t*>(st.input[1]);
+        constexpr bool paired = fits && Layout::kNumHiddenElems % 64U == 0U &&
+            Layout::kNumHiddenElems >= 32U && L::kNumMaxRoutes >= Layout::kNumHiddenElems &&
+            Layout::kSenderLanes >= 6;
+        if constexpr (paired) {
+            if (st.count > 1U) LoadSmoothPair<Layout>(ctx, st, st.start);
+        } else if (st.count) load_smooth_row<Layout, XType>(ctx, ub, st.start);
+        auto* ordinal = reinterpret_cast<__ubuf__ uint16_t*>(paired ? out + stride : st.input[1]);
         if constexpr (fits) {
-            st.input[1] = st.input[0];
+            if constexpr (!paired) st.input[1] = st.input[0];
             if (st.count) {
                 for (uint32_t i = 0U; i < segments; ++i)
                     histogram_accumulate_u16(ub->workspace.routes, ordinal + i * span,
@@ -1998,7 +2085,17 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             asc_sync_notify(PIPE_MTE3, PIPE_V, EVENT_ID1);
         }
         for (uint32_t t = st.start; t < st.start + st.count; ++t) {
-            sender_load_token_input<Layout, XType, true>(ctx, ub, st, t);
+            if constexpr (paired) {
+                const uint32_t lane = (t - st.start) & 1U;
+                if (lane || t + 1U < st.start + st.count) {
+                    if (!lane) QuantizeSmoothPair(ctx, ub, st, t);
+                    st.cached_payload = st.input[lane];
+                } else {
+                    sender_load_token_input<Layout, XType>(ctx, ub, st, t);
+                }
+            } else {
+                sender_load_token_input<Layout, XType, true>(ctx, ub, st, t);
+            }
             auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.headerPayloadOffset);
             auto* index = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.readIndexPayloadOffset);
             uint32_t mask = 0U, groups = 0U, entries = 0U;
@@ -2161,7 +2258,7 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
 #ifdef DEEPEP_EP32_UDMA
         if constexpr (decltype(fanout)::supported) {
             // Source length arrives in the stripe marker, including uneven batches.
-            if (count >= 256U) {
+            if (count >= 32U) {
                 fanout.Expand(role, source, count, stripe, input, image, done, valid);
                 continue;
             }

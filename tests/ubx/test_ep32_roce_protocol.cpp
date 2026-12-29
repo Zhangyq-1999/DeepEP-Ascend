@@ -77,16 +77,23 @@ static void scheduling() {
                 }
                 assert(covered == stripe.end - stripe.begin);
             }
-            auto n = LaneRows(b, q);
-            assert(n <= 64 && 2 + 2 * ((n + 1) / 2) <= 66);
-            for (unsigned row = 0; row < n; ++row) {
-                auto t = LaneToken(q, row);
-                assert(t < b && !seen[t]++);
-                if (row & 1) assert(t == LaneToken(q, row - 1) + 1);
-                else assert(t % 2 == 0);
+            const auto lane = SourceLane(b, q);
+            assert(lane.count <= 64 && lane.part < lane.slices);
+            if (b > 32) assert(lane.count == LaneRows(b, q));
+            for (unsigned row = 0; row < lane.count; ++row) {
+                const unsigned t = lane.token(row), index = lane.index(row);
+                assert(t < b && (seen[t] & (1U << lane.part)) == 0);
+                seen[t] |= 1U << lane.part;
+                assert(index < ReduceLayout::rows);
+                assert((index + 1) * (ReduceLayout::raw / lane.slices) <= b * ReduceLayout::raw);
+                if (b > 32) {
+                    assert(t == LaneToken(q, row));
+                    if (row % 8) assert(t == lane.token(row - 1) + 1);
+                }
             }
         }
-        for (unsigned t = 0; t < b; ++t) assert(seen[t] == 1);
+        const unsigned slices = b == 1 ? 8 : b == 2 ? 4 : b <= 4 ? 2 : 1;
+        for (unsigned t = 0; t < b; ++t) assert(seen[t] == (1U << slices) - 1U);
     }
     for (unsigned rank = 0; rank < 32; ++rank) {
         for (unsigned src = 0; src < 32; ++src) {
@@ -97,25 +104,38 @@ static void scheduling() {
             assert((owner ^ (8 * (role & 1))) == (src ^ (role >= 2 ? 16 : 0)));
         }
     }
-    // Source and destination each derive the cursor independently. The
-    // second token must start at offset zero if the first has no remote hit.
-    for (unsigned first = 0; first < 3; ++first) {
-        for (unsigned second = 0; second < 3; ++second) {
-            unsigned actual[2] = {first, second};
-            unsigned bytes = 0, formats = 0, cursor = 0;
-            unsigned offsets[2]{};
-            for (unsigned i = 0; i < 2; ++i) {
-                if (!actual[i]) continue;
-                offsets[i] = bytes;
-                formats |= (actual[i] == 2) << i;
-                bytes += RowBytes(actual[i] == 2);
+    // Eight rows can each be absent, raw or packed. A ready run can end
+    // early at any row. Reconstruct the byte cursor from its first tag only.
+    for (unsigned code = 0; code < 6561; ++code) {
+        unsigned type[8], digits = code;
+        for (auto& value : type) { value = digits % 3; digits /= 3; }
+        for (unsigned limit = 1; limit <= 8; ++limit) {
+            unsigned tag[8]{}, offset[8]{};
+            for (unsigned start = 0; start < 8;) {
+                if (!type[start]) { ++start; continue; }
+                unsigned j = start, dst = start * ReduceLayout::raw;
+                while (j < 8 && type[j] && j - start < limit) {
+                    offset[j] = dst;
+                    tag[start] |= (256U | unsigned(type[j] == 2)) << j;
+                    dst += RowBytes(type[j] == 2);
+                    ++j;
+                }
+                assert(dst <= j * ReduceLayout::raw);
+                start = j;
             }
-            for (unsigned i = 0; i < 2; ++i) {
-                if (!actual[i]) continue;
-                assert(cursor == offsets[i]);
-                cursor += RowBytes((formats >> i) & 1);
+            unsigned formats = 0, cursor = 0;
+            for (unsigned i = 0; i < 8; ++i) {
+                if (!type[i]) continue;
+                if (!(formats & (256U << i))) {
+                    formats = tag[i];
+                    cursor = i * ReduceLayout::raw;
+                }
+                assert(formats & (256U << i));
+                assert(cursor == offset[i]);
+                const bool packed = (formats >> i) & 1U;
+                assert(packed == (type[i] == 2));
+                cursor += RowBytes(packed);
             }
-            assert(cursor == bytes && bytes <= 2 * ReduceLayout::raw);
         }
     }
     // Every K slot contributes exactly once. Exercise all assignments of eight
