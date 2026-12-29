@@ -67,8 +67,16 @@ static void returnSchedule() {
     // offsets must still point to distinct, consecutive reservations.
     std::mt19937 rng(29);
     for (unsigned bs = 0; bs <= 512; ++bs) {
+        std::array<bool, ReduceLayout::rows> slots{};
         for (unsigned q = 0; q < qps; ++q) {
             const auto lane = SourceLane(bs, q);
+            for (unsigned j = 0; j < lane.count; ++j) {
+                const auto at = lane.ReturnSlot(j);
+                assert(at < slots.size() && !slots[at]);
+                slots[at] = true;
+                if (j % 8) assert(at == lane.ReturnSlot(j - 1U) + 1U);
+                if (bs > 32 || lane.slices > 1) assert(at == lane.index(j));
+            }
             uint64_t valid = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
             valid &= (uint64_t(rng()) << 32U) | rng();
             uint64_t seen = 0;
@@ -83,8 +91,11 @@ static void returnSchedule() {
                     const unsigned j = __builtin_ctzll(ready), first = j & ~7U;
                     unsigned rows = (ready >> first) & 255U;
                     unsigned pos = first + __builtin_popcount(unsigned((group ^ todo) >> first) & 255U);
-                    for (unsigned i = 0; rows && i < (lane.step ? 1U : 3U); ++i, rows &= rows - 1U) {
-                        const unsigned at = lane.step ? j : pos++;
+                    const unsigned head = lane.ReturnSlot(pos);
+                    const unsigned limit = assignment == ~assisted && todo == group ? 1U : 3U;
+                    for (unsigned i = 0; rows && i < limit; ++i, rows &= rows - 1U) {
+                        const unsigned at = pos++;
+                        assert(head + i == lane.ReturnSlot(at));
                         assert(at < lane.count && !(used & (1ULL << at)));
                         assert(lane.token(at) < bs);
                         used |= 1ULL << at;

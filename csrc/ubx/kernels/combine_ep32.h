@@ -1677,13 +1677,13 @@ class PairedReduce {
     {
         const uint32_t first = j & ~7U;
         const uint32_t cursor = first + __builtin_popcount(uint32_t((original ^ work.todo) >> first) & 255U);
-        const uint32_t head = lane_.index(lane_.step ? j : cursor);
-        const uint32_t off = head * width_ * 2U, tag = lane_.index(j) * 32U;
+        const uint32_t head = lane_.ReturnSlot(cursor);
+        const uint32_t off = head * width_ * 2U, tag = lane_.ReturnSlot(j) * 32U;
         uint32_t formats = 0U, bytes = 0U, r = j, rows = 0U;
         do {
             const uint32_t bit = 1U << (r & 7U);
             work.Finish(first, bit);
-            const uint32_t candidates = !lane_.step && rows + 1U < limit ? work.Rows(first) & ~(bit - 1U) : 0U;
+            const uint32_t candidates = rows + 1U < limit ? work.Rows(first) & ~(bit - 1U) : 0U;
             joinRow_ = UINT32_MAX;
             bytes += StageReturn(r, rows++, L::tx + off + bytes, formats, candidates ? candidates : UINT32_MAX);
             r = joinRow_;
@@ -1705,7 +1705,7 @@ class PairedReduce {
     {
         const uint32_t first = tickets.Next();
         uint32_t outstanding = tickets.Rows(first);
-        const uint32_t start = lane_.index(first);
+        const uint32_t start = lane_.ReturnSlot(first);
         const uint32_t count = lane_.count - first < 8U ? lane_.count - first : 8U;
         auto records = ub_[flagScratch].template ReinterpretCast<uint32_t>();
         const uint64_t before = p_->Clock();
@@ -1857,10 +1857,8 @@ class PairedReduce {
     {
         const uint64_t start = p_->Clock();
         auto record = ub_[flagScratch].template ReinterpretCast<uint32_t>();
-        const uint32_t step = lane_.step ? lane_.step : 1U;
         Fence<HardEvent::S_MTE2>();
-        DataCopy(ub_[flagScratch], Gm(rank_, L::rxFlag + lane_.index(first) * 32U),
-                 DataCopyParams{uint16_t(count), 1U, uint16_t(step - 1U), 0U});
+        DataCopy(ub_[flagScratch], Gm(rank_, L::rxFlag + lane_.ReturnSlot(first) * 32U), count * 32U);
         Fence<HardEvent::MTE2_S>();
         for (uint32_t i = 0; i < count; ++i) {
             if (wire::RunFormat(runs.formats, i)) continue;

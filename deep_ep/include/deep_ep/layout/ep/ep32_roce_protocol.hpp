@@ -240,6 +240,11 @@ struct Lane {
     constexpr __aicore__ __forceinline__ uint32_t index(uint32_t j) const {
         return token(j) * slices + part;
     }
+    // Up to four interleaved tokens per QP for a short source. Keep their
+    // return slots together without changing expert, half or output indices.
+    constexpr __aicore__ __forceinline__ uint32_t ReturnSlot(uint32_t j) const {
+        return step == qps ? first * (32U / qps) + j : index(j);
+    }
 };
 constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
 {
