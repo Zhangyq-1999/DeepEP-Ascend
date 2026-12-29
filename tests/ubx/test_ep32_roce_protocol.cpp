@@ -55,6 +55,28 @@ static void returnSchedule() {
         assert(g == order[step / 2] + step % 2);
     }
     assert(visited == UINT32_MAX);
+    // Even and odd local relay waves stay whole. A run crossing a block
+    // boundary would overlap the other relay's SQ reservation.
+    assert((LocalRelayRows(0) | LocalRelayRows(1)) == ~0ULL);
+    assert(!(LocalRelayRows(0) & LocalRelayRows(1)));
+    for (unsigned wave = 0; wave < 8; ++wave)
+        assert((LaneWave(wave) & LocalRelayRows(wave & 1U)) == LaneWave(wave));
+    for (unsigned live = 1; live < 256; ++live) {
+        uint64_t todo = 0, tried = 0, visitedWaves = 0;
+        for (unsigned w = 0; w < 8; ++w)
+            if (live & (1U << w)) todo |= 1ULL << (w * 8U + (w + live) % 8U);
+        bool revisit = true;
+        for (unsigned step = 0; step < 16; ++step) {
+            if (!(todo & ~tried)) tried = 0;
+            const unsigned w = __builtin_ctzll(todo & ~tried) / 8U;
+            const unsigned oldest = __builtin_ctz(live);
+            if (revisit) assert(w == oldest);
+            revisit = w != oldest;
+            visitedWaves |= 1U << w;
+            tried = MissedWindow(todo, tried, 8U * w);
+        }
+        assert(visitedWaves == live);
+    }
     // Delayed rows may be packed later than higher row IDs. Physical
     // offsets must still point to distinct, consecutive reservations.
     std::mt19937 rng(29);
@@ -75,6 +97,11 @@ static void returnSchedule() {
             uint64_t used = 0, coverage = 0;
             for (unsigned team = 0; team < 4; ++team) {
                 const uint64_t assignment = ReturnRows(lane.count, team);
+                for (unsigned j = 0; j < lane.count; ++j) {
+                    const bool mine = ((j & 7U) / (lane.count <= 4U ? 1U : 2U)) == team;
+                    assert(mine == bool(assignment & (1ULL << j)));
+                }
+                assert(__builtin_popcountll(assignment) <= 16);
                 assert(!(coverage & assignment));
                 coverage |= assignment;
                 const uint64_t group = valid & assignment;
@@ -88,7 +115,7 @@ static void returnSchedule() {
                     unsigned rows = (ready >> first) & 255U;
                     unsigned pos = first + ReturnStart(lane.count, team) + __builtin_popcount(unsigned((group ^ todo) >> first) & 255U);
                     const unsigned head = lane.ReturnSlot(pos);
-                    const unsigned limit = todo == group ? 1U : 3U;
+                    const unsigned limit = todo == group ? 1U : 2U;
                     for (unsigned i = 0; rows && i < limit; ++i, rows &= rows - 1U) {
                         const unsigned at = pos++;
                         assert(head + i == lane.ReturnSlot(at));

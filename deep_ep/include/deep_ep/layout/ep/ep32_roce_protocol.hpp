@@ -150,17 +150,27 @@ constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);
 }
-// The lane still owns one contiguous 8-token receive window. When it
-// has four or more waves, distribute whole waves to retain long runs.
-// For short lanes, use independent slices of each window instead.
+// All four teams can start on wave zero. Each owns a contiguous pair
+// in every eight-row window, with its own payload reservation and QP.
 constexpr __aicore__ __forceinline__ uint32_t ReturnStart(uint32_t n, uint32_t team)
 {
-    return n > 24U ? 0U : team * (n <= 4U ? 1U : 2U);
+    return team * (n <= 4U ? 1U : 2U);
 }
 constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t team)
 {
-    return n > 24U ? LaneWave(team) | LaneWave(team + 4U) :
-           (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
+    return (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
+}
+// Local relays keep full windows for UDMA aggregation. Split early and
+// late work between them instead of giving one team the entire tail.
+constexpr __aicore__ __forceinline__ uint64_t LocalRelayRows(uint32_t team)
+{
+    return 0x00ff00ff00ff00ffULL << (8U * team);
+}
+// After probing a younger wave, revisit the oldest pending one before
+// looking farther ahead. Every live wave still gets a turn on a stall.
+constexpr __aicore__ __forceinline__ uint64_t MissedWindow(uint64_t todo, uint64_t tried, uint32_t first)
+{
+    return (tried & ~LaneWave(uint32_t(__builtin_ctzll(todo)) >> 3U)) | LaneWave(first >> 3U);
 }
 // Four bits per K-reduced row. Zero means absent, one is uncompressed.
 constexpr __aicore__ __forceinline__ uint32_t RunField(uint32_t j, uint32_t frames)

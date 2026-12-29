@@ -178,6 +178,8 @@ def supply_report(posts):
         first, last = ordered[0]["post_us"], ordered[-1]["post_us"]
         finish = previous = first
         payload = 0
+        total = sum(p["payload_bytes"] for p in ordered)
+        starts, ends, quartiles = {}, {}, []
         longest = idle = gap = 0.0
         peak = ordered[0]
         wait = prepare = issue = 0.0
@@ -193,10 +195,17 @@ def supply_report(posts):
             issue += min(starved, p["issue_us"])
             prepare += min(max(0.0, starved - p["issue_us"]), p["prepare_us"])
             wait += p["codec_stall_us"]
+            starts.setdefault(p["qp"], now)
+            ends[p["qp"]] = now
             payload += p["payload_bytes"]
+            while len(quartiles) < 3 and 4 * payload >= total * (len(quartiles) + 1):
+                quartiles.append(now)
             finish = max(now, finish) + p["payload_bytes"] / 25000.0
             previous = now
-        yield dict(bs=key[0], rank=key[1], iteration=key[2], active_qps=len({p["qp"] for p in ordered}),
+        yield dict(bs=key[0], rank=key[1], iteration=key[2], active_qps=len(starts),
+                   all_active_started_us=max(starts.values()), first_qp_span_us=max(starts.values()) - first,
+                   last_qp_span_us=last - min(ends.values()),
+                   payload25_post_us=quartiles[0], payload50_post_us=quartiles[1], payload75_post_us=quartiles[2],
                    runs=len(ordered), rows=sum(p["rows"] for p in ordered), payload_bytes=payload,
                    first_post_us=first, last_post_us=last, max_card_post_gap_us=gap,
                    prep_core_us=sum(p["prepare_us"] for p in ordered), codec_stall_core_us=wait,

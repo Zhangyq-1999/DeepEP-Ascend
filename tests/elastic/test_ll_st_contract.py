@@ -1242,6 +1242,11 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     filled, = reporter["supply_report"]([run, third, dict(run, qp=2, post_us=22.5)])
     gap, = reporter["supply_report"]([run, third])
     assert filled["model_idle_us"] == 0 and gap["model_idle_us"] == 1
+    assert filled["first_qp_span_us"] == 0.5 and filled["last_qp_span_us"] == 1.5
+    assert filled["all_active_started_us"] == 22.5 and gap["first_qp_span_us"] == gap["last_qp_span_us"] == 0
+    assert [filled[f"payload{q}_post_us"] for q in (25, 50, 75)] == [22, 22.5, 24]
+    uneven, = reporter["supply_report"]([dict(run, payload_bytes=75000), third])
+    assert uneven["payload75_post_us"] == 22
     assert gap["max_card_post_gap_us"] == 2 and gap["active_qps"] == 1
     assert cores[19]["half_packed"] == cores[19]["raw_returns"] == 1
     assert cores[19]["return_runs_2"] == 1 and cores[19]["roce_submit_ticks_us"] == 1.2

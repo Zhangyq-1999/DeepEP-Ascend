@@ -188,10 +188,10 @@ __simt_vf__ __launch_bounds__(64) inline void Snapshot(__ubuf__ uint32_t* record
 // left for the incremental consumer, including the framed MTE path.
 __simt_vf__ __launch_bounds__(64) inline void DecodeWindow(__ubuf__ uint32_t* records,
         __ubuf__ const uint32_t* routes, __ubuf__ uint32_t* slots, __ubuf__ uint32_t* offsets,
-        uint32_t n, uint32_t role, uint32_t self, uint32_t epoch)
+        uint32_t begin, uint32_t end, uint32_t role, uint32_t self, uint32_t epoch)
 {
     const uint32_t i = threadIdx.x, row = i >> 3U, k = i & 7U;
-    const bool active = row < n && (routes[row * 10U + 8U] & (1U << (role * 8U + k)));
+    const bool active = row >= begin && row < end && (routes[row * 10U + 8U] & (1U << (role * 8U + k)));
     bool ready = false;
     uint32_t info = 0U;
     if (active) {
@@ -222,10 +222,10 @@ __simt_vf__ __launch_bounds__(64) inline void DecodeWindow(__ubuf__ uint32_t* re
     const uint32_t missing = asc_ballot(active && !ready);
     if (!(i & 31U)) records[704U + (i >> 5U)] = bits;
 
-    const bool owner = !(role & 1U);
+    const bool owner = !(role & 1U) && i >= begin && i < end;
     uint32_t packed = 0U;
     bool found = false;
-    if (owner && i < n) {
+    if (owner) {
         const auto* half = records + 640U + i * 8U;
         found = half[0] == epoch && half[1] == ~epoch;
         if (found) {
@@ -234,7 +234,7 @@ __simt_vf__ __launch_bounds__(64) inline void DecodeWindow(__ubuf__ uint32_t* re
         }
     }
     const uint32_t halves = asc_ballot(found);
-    const uint32_t blocked = asc_ballot(role == 2U && i < n && !found && (routes[10U * i + 8U] >> 24U));
+    const uint32_t blocked = asc_ballot(role == 2U && owner && !found && (routes[10U * i + 8U] >> 24U));
     #pragma unroll
     for (uint32_t d = 1U; d < 8U; d <<= 1U)
         packed |= asc_shfl(packed, int32_t((i & 31U) ^ d), 32);
@@ -1162,16 +1162,20 @@ class PairedReduce {
     uint32_t completeRows_ = 0U;
     static constexpr uint32_t snapshotUb = rxMaps + 512U;
     // Put all four reads on MTE2 before the single handoff to SIMT.
-    __aicore__ inline void ReadWindow(uint32_t j, uint32_t role, uint32_t count)
+    __aicore__ inline void ReadWindow(uint32_t j, uint32_t role, uint32_t begin, uint32_t count)
     {
         const uint32_t t = lane_.token(j);
         const uint64_t base = RxTag(0U, L::Group(role, t));
         const DataCopyParams peers{8U, 1U, uint16_t(L::groups * L::directoryBytes / 32U - 1U), 0U};
         DataCopy(ub_[snapshotUb], Gm(rank_, base + signalOffset), peers);
         DataCopy(ub_[snapshotUb + 256U], Gm(rank_, base + mapOffset + ((t >> 3U) & 7U) * 32U), peers);
-        DataCopy(ub_[snapshotUb + 512U], Gm(rank_, L::memberFlag + L::Slot(role, t, 0U) * 32U), count * 256U);
+        // Keep the directory's original bit positions. Only fetch the
+        // local and half records belonging to this consumer.
+        DataCopy(ub_[snapshotUb + 512U + begin * 256U],
+                 Gm(rank_, L::memberFlag + L::Slot(role, t + begin, 0U) * 32U), count * 256U);
         if (!(role & 1U))
-            DataCopy(ub_[snapshotUb + 2560U], Gm(rank_, L::halfFlag + HalfKey(role, j) * 32U), count * 32U);
+            DataCopy(ub_[snapshotUb + 2560U + begin * 32U],
+                     Gm(rank_, L::halfFlag + HalfKey(role, j + begin) * 32U), count * 32U);
     }
     __aicore__ inline void StartWave(uint32_t j, uint32_t n, uint32_t role)
     {
@@ -1196,11 +1200,16 @@ class PairedReduce {
             Fence<HardEvent::V_S>();
             directReady_ = snapshot.template ReinterpretCast<uint64_t>().GetValue(256U);
         } else {
-            ReadWindow(j, role, count);
+            // Only Gather roles use the pair assignment. A final reducer
+            // or a local relay can consume the entire eight-row window.
+            const bool paired = role >= 2U && DirectTeam();
+            const uint32_t lo = paired ? wire::ReturnStart(n, GetBlockIdx() / lanes) : 0U;
+            const uint32_t hi = paired && lo + 2U < count ? lo + 2U : count;
+            ReadWindow(j, role, lo, hi - lo);
             Fence<HardEvent::MTE2_V>();
             asc_vf_call<DecodeWindow>(dim3(64), words,
                 reinterpret_cast<__ubuf__ const uint32_t*>(Ptr(routes_[j * 40U])), slots,
-                reinterpret_cast<__ubuf__ uint32_t*>(HalfOffsets().GetPhyAddr()), count, role, rank_ & 7U, epoch_);
+                reinterpret_cast<__ubuf__ uint32_t*>(HalfOffsets().GetPhyAddr()), lo, hi, role, rank_ & 7U, epoch_);
             Fence<HardEvent::V_S>();
             directReady_ = snapshot.template ReinterpretCast<uint64_t>().GetValue(352U);
             const uint32_t halves = result.GetValue(706U);
@@ -1604,7 +1613,7 @@ class PairedReduce {
             return uint32_t(__builtin_ctzll(todo & ~tried)) & ~7U;
         }
         __aicore__ inline uint32_t Rows(uint32_t first) const { return (todo >> first) & 255U; }
-        __aicore__ inline void Miss(uint32_t first) { tried |= 255ULL << first; }
+        __aicore__ inline void Miss(uint32_t first) { tried = wire::MissedWindow(todo, tried, first); }
         __aicore__ inline void Finish(uint32_t first, uint32_t mask)
         {
             todo &= ~(uint64_t(mask) << first);
@@ -1957,7 +1966,7 @@ class PairedReduce {
                 if (other) SendHalf(3U, set.work, j, posted);
                 else {
                     ProduceRun(set.work, original, j, limit);
-                    limit = 3U;
+                    limit = parallel ? 2U : 3U;
                 }
                 preferRelay = !other;
                 break;
@@ -2270,7 +2279,7 @@ public:
             SendRows(limit);
             if ((DirectTeam() && core >= 5U * lanes) || bs_ > 64U) LoadLengths();
             if (DirectTeam() && core >= 5U * lanes)
-                Relay(1U, core < 6U * lanes ? 0xffffffffULL : 0xffffffff00000000ULL);
+                Relay(1U, wire::LocalRelayRows(core / lanes - 5U));
         }
         // On smaller devices the SQ workspace overlaps the fourth sum.
         // Otherwise overlap NIC completion with independent local folds.
