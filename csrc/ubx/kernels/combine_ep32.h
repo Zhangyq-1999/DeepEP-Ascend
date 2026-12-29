@@ -28,7 +28,12 @@ class PairedReduce {
     StageProfile<Profile>* p_;
     uint32_t rank_, epoch_, q_, bs_, issued_ = 0U;
     uint64_t bank_;
-    GM_ADDR expert_, output_, weights_, ids_, triples_, counts_;
+    GM_ADDR expert_;
+    GM_ADDR output_;
+    GM_ADDR weights_;
+    GM_ADDR ids_;
+    GM_ADDR triples_;
+    GM_ADDR counts_;
     LocalTensor<uint8_t> ub_, a_, b_, packet_, routes_, scratch_;
     LocalTensor<uint32_t> tag_, status_;
     LocalTensor<float> sum_;
