@@ -684,11 +684,10 @@ class PairedReduce {
                                                        table.GetValue(3U * r + 2U));
                 }
                 const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
-                // With a single short row on this core there is no next
-                // load to overlap the codec. Its ordinary ready record
-                // already supports the lossless uncompressed member.
-                const bool oneDirect = rows <= senders && (job & 4095U) < 32U * 8U;
-                if (h < 1024U || peer == rank_ || oneDirect) {
+                // Deliver the first short members before waiting on the
+                // codec pipeline. The receiver already accepts raw rows.
+                const bool early = rows <= 512U && step < 2U && (job & 4095U) < 32U * 8U;
+                if (h < 1024U || peer == rank_ || early) {
                     Direct(peer, job & 16383U, first + r);
                     continue;
                 }

@@ -136,31 +136,28 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
-// Two remote waves prime the inter-host path. Interleave a local wave
-// before the next remote wave so neither local half starves behind W7.
-// Both the compressor and the SQ owner visit buckets in this order.
+// Lead with three remote waves and then alternate hosts. The two
+// remaining local waves overlap the last cross-host returns.
 constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
 {
     const uint32_t pair = g >> 1U;
-    const uint32_t bucket = pair == 0U || pair == 15U ? pair :
-                            (pair & 1U) ? pair + 1U : pair - 1U;
+    const uint32_t bucket = pair < 3U ? 2U * pair : pair >= 14U ? 2U * pair - 15U :
+                            (pair & 1U) ? pair - 2U : pair + 2U;
     return 2U * bucket + (g & 1U);
 }
 constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);
 }
-// Two teams split each long wave into disjoint four-row runs. Alternate
-// the team pair by wave so the last eight rows have two SQ owners while
-// each owner still has at most sixteen sends and private staging slots.
+// Each team gets two adjacent rows per wave, including the final
+// wave. A full lane has eight waves and needs at most sixteen sends.
 constexpr __aicore__ __forceinline__ uint32_t ReturnStart(uint32_t n, uint32_t team)
 {
-    return n > 24U ? (team & 1U) * 4U : team * (n <= 4U ? 1U : 2U);
+    return team * (n <= 4U ? 1U : 2U);
 }
 constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t team)
 {
-    return n > 24U ? 0x000f000f000f000fULL << ((team >> 1U) * 8U + ReturnStart(n, team)) :
-           (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
+    return (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
 }
 // A short remote half can use a team that owns no primary row. Permute
 // only the relay assignment, never the SQ or the host return slot.
