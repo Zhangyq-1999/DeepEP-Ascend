@@ -1,0 +1,22 @@
+# agent1: R21 7b016b0 attempt3–5 增量失败报告（attempt5 实测 `aclshmemx_init_attr failed (status=-3)`，由 ubx1 被外部 SIGKILL 引发）
+
+- **增量说明**: 本条在既有 R21 attempt1/2 SIGKILL 报告（`20261229-1249-...startup-sigkill.md` @ `6db3e78`、`20261229-1255-...attempt2-sigkill.md` @ `e8a8f18`）基础上追加 **attempt3/4/5** 的实测失败记录与证据；此前结论保留，不重复推送已有数据。R21 仍**无任何 BS 性能/精度数据**，不是协议完成报告。R20 b16d895 全矩阵完成结论仍见 `20261229-1239-ep32-full-migrate-r20-b16d895-complete.md` @ `a2dde2e`。
+- **代码/协议**: `agent1/ep32-urma-prefetch-r21` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`，`tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md`。
+- **R21 结果分支**: `agent1/ep32-urma-prefetch-r21-results` @ `1020c16`（增量证据 commit；远端已核对）；报告 `tests/ubx/RESULT_EP32_URMA_PREFETCH_R21.md`；证据目录 `tests/ubx/results/ep32-urma-prefetch-r21/7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2/udma/`。
+- **增量证据文件（本次新增）**:
+  - `attempt5_node0.log.gz`（脱敏，99 行）
+  - `attempt5_node1.log.gz`（脱敏，1020 行）
+  - `attempt5_aclshmem_739102.log.gz`（脱敏，12 行）
+  - `attempt5_cases.json`
+  - `attempt5_metadata.json`
+- **attempt5 实际报错（2026-12-29 12:58:51–12:59:04 CST，run id `12290459_510j5nal`）**:
+  - 两节点 32 rank 均达到 `[HOST_STORE] ready (no ProcessGroup)`，创建 `benchmark-runs/12290459_510j5nal/cases.json`（6 case：BS 1/32/128/256/448/512，H4096/E640/K8/M512/normal/bf16/smooth=shared）。
+  - ubx2 rank worker 10 在 `tests/elastic/test_ep_low_latency.py:3096 create_buffer` → `deep_ep/backends/mesh_clos/elastic.py:272` → `_runtime.py:332` 抛 `RuntimeError: aclshmemx_init_attr failed (status=-3)`；日志末尾 `[R21_END] 2026-12-29T04:59:04Z rc=1`、`WRAP_RC=1`。
+  - ubx2 shmem 日志根因链：`store_tcp_config.cpp:393 send append for key: SHM_(0)_S_0_1_GA, get null response` → `store_net_group_engine.cpp:244 store add key: SHM_(0)_S_0_1_GA failed, result:socket error` → `shmemi_bootstrap_config_store.cpp:178 Group AllGather timeout or store failure` → `device_udma_transport_manager.cpp:1889 Invalid eidSlotCount resolved from rootinfo rank_addr_list` → `PrepareOpenDevice failed, result = -4` → `shmem_init_backend.cpp:413 create entity failed, result: -3, mem_type: 1` → `shmem_init.cpp:1323 return shmem error: -3 - reserve_status failed`。
+  - ubx1 日志在 ROCE 初始化警告后中断（99 行），无 Python traceback、无 `[R21_END]`/`WRAP_RC`；ubx1 容器内全部 16 个 attempt5 rank python 僵尸进程 `/proc/<pid>/stat` exit_code=9（SIGKILL），且 ubx1 `/root/shmem/log` 无 04:59 新日志。判断：**主事件是 ubx1 进程约 04:59:00Z 被外部 SIGKILL 导致 root shmem store 消失，ubx2 status=-3 是后续 TCP store 连接失败的下游表现**；非独立代码缺陷证据。
+  - 终止后主机 `npu-smi info` 再次显示 16/16 卡被其他任务占用；本 agent 未 kill/干扰其他任务进程。
+- **attempt3/4 情况（无新证据文件）**:
+  - attempt3（12:55:29 CST，端口 32772/32773）：两节点日志仅 `[R21_START]` 一行，进程 defunct，与 attempt1 同为启动瞬间 SIGKILL；日志在节点归档目录，未单独上传。
+  - attempt4（12:57:15 CST，端口 32872/32873）：进入 c10d/TCPStore 握手阶段（ubx1 340 行、ubx2 883 行），04:57:21–22Z 出现 `TCPStore.cpp:125 recvValue failed ... Connection reset by peer` 与 `TCPStore.cpp:343 ... retrying`，全部 python 进程再次 defunct exit_code=9；原始日志在 attempt5 启动时被覆盖，未在覆盖前归档，因此本条只如实记录已观察阶段，不声称上传其原始文件。
+- **当前动作/阻塞**: 本地 watcher 每 5 秒检测 ubx1/ubx2 主机 `npu-smi`，在两边 16/16 空闲且容器无测试进程时用当前脚本（端口 32872/32873，JIT/TMP tag f）自动重试并持续记录；其他任务占卡时不干扰，只等待。拿到任何真实 BS 结果或新报错会立即增量回传。
+- **未产出项（仍缺）**: 协议要求的 `r21_summary.csv`、`dispatch_cores.csv`、`combine_cores.csv`、`summary.json`、`cases.json` 汇总、各卡 `cache.json`、`stages_00.json`、时钟校准与每轮 profiler 原始记录、Smooth INT8/精度校验/最大误差与首错样例、L2 regression gate、R20 `b16d895` 性能对照结论均未产出（初始化阶段被外部 SIGKILL 中断，未进入任何 BS case）。
