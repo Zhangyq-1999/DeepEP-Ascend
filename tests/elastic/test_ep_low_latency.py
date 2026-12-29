@@ -1930,10 +1930,16 @@ def replay_with_profile(graph, stream, directory, iterations, operation, prepare
     return graph_replay_perf(directory, iterations, operation)
 
 
+def graph_target_name(operation):
+    if operation.startswith("link_"):
+        return "ep32_link_probe"
+    return "combine_put_jit" if operation == "combine" else DISPATCH_LOGICAL_NAME
+
+
 def graph_replay_perf(root, iterations, operation):
     """Extract only the target kernel and check the one-to-one clock waits."""
-    entries = ("combine_put_jit",) if operation == "combine" else DISPATCH_PROFILER_ENTRIES
-    kernel = "combine_put_jit" if operation == "combine" else DISPATCH_LOGICAL_NAME
+    kernel = graph_target_name(operation)
+    entries = DISPATCH_PROFILER_ENTRIES if operation == "dispatch" else (kernel,)
     rows = profiler_kernel_records(root, (WAIT_PROFILER_ENTRY, *entries))
     waits = [row for row in rows if row["logical"] == WAIT_PROFILER_ENTRY]
     tasks = [row for row in rows if row["logical"] == kernel]
@@ -2167,7 +2173,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
             stage_handle._ubx_profile = stages[index]
         try:
             before_target()
-            return invoke()
+            return invoke(index) if operation.startswith("link_") else invoke()
         finally:
             if stage:
                 del stage_handle._ubx_profile
@@ -2339,8 +2345,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
         )
         if samples is not None:
             gathered = host_gather(args, samples, f"{operation}.graph.perf.{replay_id}")
-            perf = summarize_kernel(gathered, DISPATCH_LOGICAL_NAME if is_dispatch else "combine_put_jit",
-                                    args.perf_tail)
+            perf = summarize_kernel(gathered, graph_target_name(operation), args.perf_tail)
             perf.update(profiled_replay=replay_id, waits_verified=iterations, record_stride_bytes=stride_words * 8)
 
     stripped = [
@@ -2866,6 +2871,11 @@ def run_case(buffer, args, rank, world, m, mode):
         "config": case_config(args, m),
     }
     if args.clock_align and args.clock_align_mode == "graph":
+        if args.case_id == 0 and world == 32 and os.getenv("EP32_LINK_PROBE_LIB"):
+            progress("links.graph")
+            links = runpy.run_path(str(Path(__file__).resolve().parents[1] / "ubx" / "ep32_short_links.py"))
+            links["run"](buffer, clock_alignment_state(buffer)["runtime"], args, rank, world, mode,
+                         graph_clock_alignment, host_barrier, host_gather, ll_clock_model)
         progress("dispatch.graph")
         for stage in ([False, True] if args.ep32_stages else [False]):
             summary = graph_clock_alignment(

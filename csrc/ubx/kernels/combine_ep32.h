@@ -298,6 +298,10 @@ class PairedReduce {
             Publish(peer, L::memberFlag + job.key * 32U, packed);
             p_->Add(prof::same_host_peer_mte_bytes, bytes + 32U);
         }
+        CountMember(peer, packed, bytes);
+    }
+    __aicore__ inline void CountMember(uint32_t peer, bool packed, uint32_t bytes)
+    {
         p_->Add(packed ? prof::packed_members : prof::raw_members);
         const bool fm = (rank_ ^ peer) < 4U;
         p_->First(fm ? prof::fm_first : prof::clos_first);
@@ -305,6 +309,34 @@ class PairedReduce {
         p_->Add(fm ? prof::fm_bytes : prof::clos_bytes, bytes + 32U);
     }
 
+    // A short stripe fits in the existing three input slots. Read it once in
+    // producer order and send raw BF16 without bucket setup or codec startup.
+    __aicore__ inline void SendShort(wire::Stripe part, LocalTensor<int32_t> table)
+    {
+        const uint32_t size = part.end - part.begin;
+        Fence<HardEvent::MTE2_S>();
+        for (uint32_t j = 0; j < size; ++j) {
+            const uint32_t row = part.begin + j, src = table.GetValue(3U * j);
+            const uint32_t peer = wire::Owner(rank_, src);
+            const uint32_t key = L::Slot(wire::Role(rank_, src), table.GetValue(3U * j + 1U),
+                                         table.GetValue(3U * j + 2U));
+            if (peer == rank_) {
+                Publish(rank_, L::memberFlag + key * 32U, firstLocal + row);
+                p_->Add(trace::local_rows);
+                continue;
+            }
+            p_->First(prof::expert_first_read);
+            auto raw = Raw(j);
+            DataCopy(raw, UbxTransport::Tensor(expert_ + uint64_t(row) * L::raw), L::raw);
+            Fence<HardEvent::MTE2_MTE3>();
+            DataCopy(Gm(peer, L::member + key * L::raw), raw, L::raw);
+            Publish(peer, L::memberFlag + key * 32U, 0U);
+            p_->Add(prof::expert_read_bytes, L::raw);
+            p_->Add(prof::same_host_peer_mte_bytes, L::raw + 32U);
+            CountMember(peer, false, L::raw);
+        }
+        p_->Add(prof::members_pushed, size);
+    }
     __aicore__ inline uint32_t ExpertRows()
     {
         auto count = status_.template ReinterpretCast<int32_t>();
@@ -345,6 +377,10 @@ class PairedReduce {
         for (uint32_t first = part.begin; first < part.end; first += tile) {
             const uint32_t size = part.end - first < tile ? part.end - first : tile;
             DataCopyPad(table, triples[first * 3U], {1U, size * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
+            if (!useUdma && part.end - part.begin <= slots) {
+                SendShort(part, table);
+                break;
+            }
             uint32_t head[16U * peers];
             for (uint32_t j = 0; j < 16U * peers; ++j) head[j] = size;
             Fence<HardEvent::MTE2_S>();
@@ -585,7 +621,7 @@ class PairedReduce {
         }
         Fence<HardEvent::V_MTE2>();
     }
-    __aicore__ inline uint32_t StageReturn(uint32_t j, uint64_t dst, uint32_t& formats)
+    __aicore__ inline uint32_t StageReturn(uint32_t j, uint64_t dst, uint32_t& formats, bool compress)
     {
         const uint32_t own = Mask(j, 2U), other = Mask(j, 3U);
         if (!(own | other)) return 0U;
@@ -601,9 +637,12 @@ class PairedReduce {
             ReduceHost(2U, j, own, other);
             PipeBarrier<PIPE_V>();
             Cast(a_.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, h);
-            PipeBarrier<PIPE_V>();
-            packed = Encode();
-            if (packed) data = packet_;
+            packed = false;
+            if (compress) {
+                PipeBarrier<PIPE_V>();
+                packed = Encode();
+                if (packed) data = packet_;
+            }
             Fence<HardEvent::V_MTE3>();
         }
         const uint32_t bytes = wire::RowBytes(packed);
@@ -618,13 +657,16 @@ class PairedReduce {
         PublishRoutes();
         const uint32_t n = ReadRoutes(2U);
         ForwardRoutes(3U, n);
+        // A single wave has no following wave to hide subtotal encoding.
+        // Use the paired source's count, including on unequal-length ranks.
+        const bool compress = n > 8U;
         p_->Mark(prof::partial_begin);
         for (uint32_t j = 0; j < n; j += 2U) {
             const uint32_t t = wire::LaneToken(q_, j);
             const uint32_t off = t * L::raw, tag = (t / 2U) * 32U;
             uint32_t formats = 0U;
-            uint32_t bytes = StageReturn(j, L::tx + off, formats);
-            if (j + 1U < n) bytes += StageReturn(j + 1U, L::tx + off + bytes, formats);
+            uint32_t bytes = StageReturn(j, L::tx + off, formats, compress);
+            if (j + 1U < n) bytes += StageReturn(j + 1U, L::tx + off + bytes, formats, compress);
             if (!bytes) continue;
             if (bytes > L::raw) p_->Add(prof::merged_returns);
             Publish(rank_, L::txFlag + tag, formats);
