@@ -8,21 +8,14 @@ struct Row {
     static constexpr uint32_t elements = deep_ep::ep32_roce::bf16Hidden, width = elements;
     static constexpr uint32_t groups = width / 256U;
     static constexpr uint32_t payload = elements * 2U;
-    static constexpr uint32_t packedBytes = deep_ep::ep32_roce::shortBytes;
     static constexpr uint32_t palette = width + 3U * groups * 32U;
     static constexpr uint32_t body = palette + 8U + groups * 4U;
 };
-constexpr uint32_t wireBytes = Row::packedBytes;
-constexpr uint32_t rawBytes = Row::payload;
+constexpr uint32_t maxPacked = 15U * 512U;
 constexpr uint32_t body = Row::body;
 constexpr uint32_t scratch = 9984U;
 constexpr uint32_t plane = Row::groups * 32U;
-constexpr bool compress = wireBytes < rawBytes;
 static_assert(body + Row::width + 32U <= scratch);
-__aicore__ inline constexpr bool Fits(uint32_t misses)
-{
-    return compress && misses <= wireBytes - body;
-}
 template <uint16_t Blocks>
 __simd_callee__ inline void SamplePalette(__ubuf__ uint8_t* raw, vector_uint8_t& a, vector_uint8_t& palette)
 {
@@ -61,19 +54,18 @@ __simd_callee__ inline void SamplePalette(__ubuf__ uint8_t* raw, vector_uint8_t&
 }
 // Keep all eight low bits. The sign bit plus two indices encode either
 // six signed matches or those same six and the fourth positive bin.
-template <bool Framed, bool ExportCount = false>
-__simd_callee__ inline void EncodeBody(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, __ubuf__ uint32_t* count)
+template <bool Framed>
+__simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, __ubuf__ uint32_t* count)
 {
     const auto bytes = asc_create_mask_b8(PAT_ALL);
     const auto magnitude = asc_duplicate_scalar(uint8_t(127));
     vector_uint8_t a, palette;
-    SamplePalette<(Framed && Row::groups > 1U) ? 2U : 1U>(raw, a, palette);
-    if constexpr (!Framed) {
-        // A fixed-length URMA payload includes the unused tail.
-        const auto padding = asc_duplicate_scalar(uint8_t(0));
-        for (uint16_t i = Row::palette; i < wireBytes; i += 256U) asc_storealign(packet + i, padding, bytes);
-        asc_mem_bar(VST_VST);
-    }
+    SamplePalette<Framed ? 2U : 1U>(raw, a, palette);
+    // The last partial frame must not include stale bytes from the prior
+    // slot occupant. Only the literal area needs padding.
+    const auto padding = asc_duplicate_scalar(uint8_t(0));
+    for (uint16_t i = Row::palette; i < maxPacked; i += 256U) asc_storealign(packet + i, padding, bytes);
+    asc_mem_bar(VST_VST);
     uint32_t paletteBytes = 8U;
     asc_storealign(packet + Row::palette, palette, asc_update_mask_b8(paletteBytes));
     auto* ends = reinterpret_cast<__ubuf__ uint32_t*>(packet + Row::palette + 8U);
@@ -111,15 +103,9 @@ __simd_callee__ inline void EncodeBody(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* 
         asc_storealign_squeeze_status(ends + i);
     }
     // Snapshot the existing counter before finalizing. No packet reload.
-    if constexpr (ExportCount) asc_storealign_squeeze_status(count);
+    asc_storealign_squeeze_status(count);
     asc_squeeze_and_storeunalign_finalize(residual, residualState);
 }
-template <bool ExportCount = false>
-__simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, __ubuf__ uint32_t* count = nullptr)
-{
-    EncodeBody<false, ExportCount>(raw, packet, count);
-}
-
 __simd_callee__ inline void LoadPalette(__ubuf__ uint8_t* packet, vector_uint8_t& p0, vector_uint8_t& p1,
                                         vector_uint8_t& p2, vector_uint8_t& p3)
 {

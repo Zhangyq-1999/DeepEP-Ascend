@@ -42,7 +42,7 @@ struct Sim {
     static constexpr unsigned kEp32Qps=8, kNumMaxTokensPerRank=512, kNumLocalExperts=20;
     static constexpr unsigned kSenderLanes=5, kNumVecCores=56;
     static constexpr auto kData=compactData();
-    static constexpr auto kPrepack=ep32_roce::PlanPrepack(kData,512,28);
+    static constexpr auto kPrepack=ep32_roce::PlanPrepack(kData,512,48);
     struct {struct {alignas(64) uint8_t wire[5*kData.tokenStride];} sender;} buffers;
 };
 constexpr auto d=Sim::kData;

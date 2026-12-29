@@ -66,7 +66,20 @@ static void scheduling() {
         std::array<unsigned, 512> seen{};
         for (unsigned q = 0; q < qps; ++q) {
             auto stripe = Partition(b, q);
-            for (unsigned cores : {8U, 16U, 24U, 28U}) {
+            for (unsigned helpers = 0; helpers <= 3; ++helpers) {
+                const unsigned waves = (b + 63U) / 64U;
+                for (unsigned w = 0; w < waves; ++w) {
+                    const auto worker = FinalOwner(w, waves, helpers);
+                    assert(worker <= helpers);
+                    if (worker) assert(worker <= waves / 2);
+                }
+            }
+            for (unsigned cores : {8U, 16U, 24U, 28U, 32U, 40U, 48U}) {
+                std::array<unsigned, 48> workers{};
+                for (unsigned core = qps; core < cores + qps; ++core) {
+                    const unsigned i = PrepackWorker(core, cores);
+                    assert(i < cores && ++workers[i] == 1U);
+                }
                 auto deps = Producers(stripe, b, cores);
                 unsigned covered = 0;
                 for (unsigned i = 0; i < cores; ++i) {
@@ -104,39 +117,44 @@ static void scheduling() {
             assert((owner ^ (8 * (role & 1))) == (src ^ (role >= 2 ? 16 : 0)));
         }
     }
-    // Eight rows can each be absent, raw or packed. A ready run can end
-    // early at any row. Reconstruct the byte cursor from its first tag only.
-    for (unsigned code = 0; code < 6561; ++code) {
+    // Replay all 6^8 length combinations in reverse arrival order. A
+    // missing, masked or merged-interior slot has no separate signal.
+    for (unsigned code = 0; code < 1679616; ++code) {
+        constexpr unsigned alphabet[] = {0, 1, 12, 13, 14, 15};
         unsigned type[8], digits = code;
-        for (auto& value : type) { value = digits % 3; digits /= 3; }
-        for (unsigned limit = 1; limit <= 8; ++limit) {
+        for (auto& value : type) { value = alphabet[digits % 6]; digits /= 6; }
+        for (unsigned limit = 1; limit <= 3; ++limit) {
             unsigned tag[8]{}, offset[8]{};
             for (unsigned start = 0; start < 8;) {
                 if (!type[start]) { ++start; continue; }
                 unsigned j = start, dst = start * ReduceLayout::raw;
                 while (j < 8 && type[j] && j - start < limit) {
                     offset[j] = dst;
-                    tag[start] |= (256U | unsigned(type[j] == 2)) << j;
-                    dst += RowBytes(type[j] == 2);
+                    tag[start] |= RunField(j, type[j] == 1 ? 0 : type[j]);
+                    dst += type[j] == 1 ? 8192 : type[j] * 512;
                     ++j;
                 }
                 assert(dst <= j * ReduceLayout::raw);
                 start = j;
             }
-            unsigned formats = 0, cursor = 0;
-            for (unsigned i = 0; i < 8; ++i) {
-                if (!type[i]) continue;
-                if (!(formats & (256U << i))) {
-                    formats = tag[i];
-                    cursor = i * ReduceLayout::raw;
+            unsigned formats = 0;
+            for (unsigned start = 8; start-- > 0;) {
+                assert(!(formats & tag[start]));
+                formats |= tag[start];
+                unsigned cursor = start * ReduceLayout::raw;
+                for (unsigned i = start; i < 8 && RunFormat(tag[start], i); ++i) {
+                    assert(cursor == offset[i]);
+                    cursor += RowBytes(RunFormat(tag[start], i), bf16Hidden);
                 }
-                assert(formats & (256U << i));
-                assert(cursor == offset[i]);
-                const bool packed = (formats >> i) & 1U;
-                assert(packed == (type[i] == 2));
-                cursor += RowBytes(packed);
             }
+            for (unsigned i = 0; i < 8; ++i) assert(RunFormat(formats, i) == type[i]);
         }
+    }
+    for (unsigned bytes = 5704; bytes <= 5704 + 4096; ++bytes) {
+        const unsigned n = FrameCount(bytes);
+        assert(n >= 12 && (n <= 15 || n == 17));
+        assert(n * 504 >= (n == 17 ? 8192 : bytes));
+        assert(n * 512 <= ReduceLayout::frameStride);
     }
     // Every K slot contributes exactly once. Exercise all assignments of eight
     // slots to four halves or a masked slot, including an entirely empty row.
@@ -180,8 +198,8 @@ int main() {
     }
     for(unsigned m:{32U,128U,256U,512U,1024U}) {
         auto data=DispatchServerDedupDataLayout(m,4096,8,640,EpServerDedupInputMode::SmoothInt8);
-        auto p=PlanPrepack(data,m,28);
-        assert(p.rx<p.done && p.done<p.tx && p.tx<p.ready && p.ready+28*32+8*512<=p.mirror && p.mirror+2*m*data.tokenStride<=p.mirrorDone && p.mirrorDone+16*512<=p.end);
+        auto p=PlanPrepack(data,m,48);
+        assert(p.rx<p.done && p.done<p.tx && p.tx<p.ready && p.ready+48*32+8*512<=p.mirror && p.mirror+2*m*data.tokenStride<=p.mirrorDone && p.mirrorDone+16*512<=p.end);
         assert(p.end<=data.relayOffset+data.relayBytes);
         assert(p.rx%512==0 && p.tx%512==0 && p.ready%32==0);
         assert(data.relayReadIndexWireOffset != data.readIndexPayloadOffset);

@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+from itertools import groupby
 from pathlib import Path
 from statistics import mean
 
@@ -55,6 +56,11 @@ def core_rows(path, operation, batch, tail):
                 marks += ["udma_quiet_begin", "udma_quiet_end"]
             ticks += ["helper_wait_ticks", "stage_fence_ticks", "reuse_ticks"]
             counts += ["local_rows", "encoder_rows", "expert_read_bytes", "local_mte_bytes", "helper_rows"]
+    overlap = "scatter_read_end_or_prefix_steps" in fields
+    if dispatch and "stripe_poll_begin" in fields:
+        marks += ["stripe_poll_begin", "paired_first_tile", "paired_last_tile", "mirror_remote_tail_arrive"]
+        ticks.append("marker_wait_ticks")
+        counts += ["stripe_probes", "udma_requests"]
     samples = trace["samples"]
     if len(samples) < tail:
         raise ValueError(f"Incomplete trace in {path}")
@@ -69,6 +75,16 @@ def core_rows(path, operation, batch, tail):
                 role = "receive" if core >= len(records) // 2 else "stripe" if core < 8 else "expand"
             else:
                 role = ("remote_reduce", "remote_half", "local_half", "final", "scatter")[row["role"]]
+            if dispatch and role == "receive" and "stripe_poll_begin" in fields:
+                # The receive side uses words 96..107 for task diagnostics.
+                # These are neither queue timestamps nor traffic counters.
+                for name in fields[96:108]:
+                    row[name] = 0
+            if dispatch and "mirror_remote_tail_arrive" in fields:
+                sender = role != "receive"
+                row["paired_last_tile"] = row[fields[30]] if sender else 0
+                row["marker_wait_ticks"] = row[fields[31]] if sender else 0
+                row["udma_requests"] = row[fields[37]] if sender else 0
             out = dict(bs=batch, rank=trace["rank"], iteration=iteration, core=core, role=role,
                        last_core=int(row[end] == last), entry_cycle=row[begin],
                        start_us=(row[begin] - origin) / cycles, end_us=(row[end] - origin) / cycles)
@@ -107,6 +123,45 @@ def core_rows(path, operation, batch, tail):
                 out["member_rows"] = row["members_pushed"] if role == "scatter" else 0
                 out["scatter_peer"] = ((trace["rank"] & ~7) | ((trace["rank"] + core) & 7)
                                        if role == "scatter" and row["total_rows"] > 384 else "")
+                if overlap:
+                    final = scatter or role == "final"
+                    def stamp(name):
+                        return (row[name] - origin) / cycles if row[name] else ""
+                    out["index_end_us"] = stamp("partial_end") if scatter else ""
+                    out["shared_index_bytes"] = row["partial_begin"] if scatter else 0
+                    out["incremental_steps"] = row["scatter_read_end_or_prefix_steps"] if not final else 0
+                    out["prefix_consumed"] = row["half_sent0" if scatter else "packed_members"]
+                    out["frame_consumed"] = row["half_sent1" if scatter else "raw_members"]
+                    out["early_local_inputs"] = row["partial_tokens"] if final else 0
+                    out["first_local_fold_us"] = stamp("partial_first_token") if final else ""
+                    out["second_slot_fold_us"] = stamp("partial_last_token") if final else ""
+                    out["helper_final_tokens"] = row["final_tokens"] if scatter else 0
+                    out["dense_payload_bytes"] = 512 * row["half_sent2"] if scatter else 0
+                    out["dense_map_bytes"] = row["half_sent3"] if scatter else 0
+                    out["return_payload_bytes"] = row["half_sent4"] if role == "remote_reduce" else 0
+                    out["routes_ready_us"] = stamp("half_sent5") if role == "remote_reduce" else ""
+                    if not half:
+                        for i in range(6):
+                            out[f"half_sent{i}_us"] = ""
+                    out["helper_first_publish_us"] = stamp("partial_send_first") if row["helper_begin"] else ""
+                    if row["helper_begin"]:
+                        out["streamed_first_us"] = ""
+                        out["scatter_peer"] = ""
+                        out["role"] = "compressor"
+                    if scatter:
+                        out["partial_begin_us"] = out["partial_end_us"] = ""
+                        for i in range(8):
+                            out[f"member_seen{i}_us"] = stamp(f"subtotal_post{i}")
+                            out[f"subtotal_post{i}_us"] = ""
+                    else:
+                        out["packed_members"] = out["raw_members"] = 0
+                    if final:
+                        out["partial_tokens"] = 0
+                        out["partial_first_token_us"] = out["partial_last_token_us"] = ""
+                    out["half_merged_runs"] = row["merged_returns"] if half else 0
+                    if half:
+                        out["half_multimember_bytes"] = row["raw_returns"]
+                        out["raw_returns"] = out["merged_returns"] = 0
             yield out
 
 
@@ -120,6 +175,53 @@ def write_rows(path, rows):
             writer.writerow(row)
         if writer is None:
             raise ValueError(f"No rows for {path}")
+
+
+def dispatch_tails(path):
+    """Rank-local observations. Never subtract clocks from different ranks."""
+    with path.open(newline="") as stream:
+        batches = groupby(csv.DictReader(stream), lambda r: (r["bs"], r["rank"], r["iteration"]))
+        for (bs, rank, iteration), records in batches:
+            rows = list(records)
+            paired = [r for r in rows if r["paired_stripe_arrive_us"]]
+            mirror = [r for r in rows if r["mirror_remote_arrive_us"]]
+            receivers = [r for r in rows if r["role"] == "receive"]
+
+            def latest(group, field):
+                return max((float(r[field]) for r in group if r.get(field)), default="")
+
+            last = max(rows, key=lambda r: float(r["end_us"]))
+            out = dict(bs=bs, rank=rank, iteration=iteration, last_core=last["core"],
+                       mirror_last=int(last in mirror), end_us=last["end_us"],
+                       paired_seen_us=latest(paired, "paired_stripe_arrive_us"),
+                       first_tile_post_us=latest(paired, "paired_first_tile_us"),
+                       prepack_end_us=latest(rows, "prepack_end_us"),
+                       quantized_rows=sum(int(r["quantized_rows"]) for r in rows),
+                       prepack_workers=sum(int(r["quantized_rows"]) > 0 for r in rows),
+                       stripe_ready_us=latest(rows, "stripe_ready_us"),
+                       last_rdma_post_us=latest(rows, "rdma_last_post_us"),
+                       receive_count_end_us=latest(receivers, "recv_count_end_us"),
+                       receive_buffers_ready_us=latest(receivers, "receive_buffers_ready_us"),
+                       last_tile_post_us=latest(paired, "paired_last_tile_us"),
+                       paired_submit_us=latest(paired, "udma_last_submit_us"),
+                       mirror_seen_us=latest(mirror, "mirror_remote_arrive_us"),
+                       mirror_tail_seen_us=latest(mirror, "mirror_remote_tail_arrive_us"),
+                       mirror_submit_us=latest(mirror, "udma_last_submit_us"),
+                       mirror_quiet_us=latest(mirror, "udma_quiet_end_us"),
+                       mirror_end_us=latest(mirror, "end_us"), receive_end_us=latest(receivers, "end_us"))
+            if mirror and out["mirror_submit_us"] != "":
+                # Freeze other cores. This estimates exposed tail, not the
+                # benefit of cancelling a required completion mechanism.
+                other = latest([r for r in rows if not r["mirror_remote_arrive_us"]], "end_us")
+                out["after_submit_exposed_us"] = max(0., float(last["end_us"]) - max(other, out["mirror_submit_us"]))
+            else:
+                out["after_submit_exposed_us"] = ""
+            for label, group in (("paired", paired), ("mirror", mirror)):
+                for name in ("marker_wait_ticks_us", "directory_wait_ticks_us", "udma_issue_ticks_us"):
+                    out[f"{label}_{name}"] = latest(group, name)
+                for name in ("udma_requests", "udma_batches"):
+                    out[f"{label}_{name}"] = sum(int(r[name]) for r in group if r.get(name))
+            yield out
 
 
 def report(root, summary_csv="r20_summary.csv"):
@@ -163,6 +265,7 @@ def report(root, summary_csv="r20_summary.csv"):
                         raise ValueError(f"Missing cache evidence in {path}")
                     yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
         write_rows(root / f"{op}_cores.csv", rows())
+    write_rows(root / "dispatch_tail.csv", dispatch_tails(root / "dispatch_cores.csv"))
     write_rows(root / summary_csv, summary)
     write_rows(root / "iterations.csv", iterations)
     if cache:

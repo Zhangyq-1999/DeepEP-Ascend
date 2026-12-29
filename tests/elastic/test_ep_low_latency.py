@@ -2051,6 +2051,11 @@ def probe_capture_records(clear, replay, rows, *, iterations, cores, words, stri
 def dispatch_stage_layout(native):
     reference = native.low_latency_reference_profile_layout()
     fields = list(reference["words"])
+    fields[22:24] = ["stripe_poll_begin", "stripe_probes"]
+    fields[30:32] = ["receive_prefix_or_paired_last_tile", "receive_tasks_or_marker_wait_ticks"]
+    fields[37] = "receive_tasks_or_udma_requests"
+    fields[63] = "paired_first_tile"
+    fields[106] = "mirror_remote_tail_arrive"
     fields[96:106] = [
         "udma_first_submit", "udma_last_submit", "udma_batches", "udma_expert_rows", "udma_mirror_runs",
         "udma_issue_ticks", "directory_wait_ticks", "directory_prefetches", "udma_quiet_begin", "udma_quiet_end",
@@ -2069,6 +2074,7 @@ def dispatch_stage_layout(native):
 def ep32_combine_stage_layout(layout):
     # Only applies to the EP32 paired kernel. Do not change the native profile ABI.
     names = {
+        "expert_last_read": "scatter_read_end_or_prefix_steps",
         "direct_begin": "helper_begin", "direct_end": "helper_end",
         "same_host_rdma_bytes": "udma_wqes",
         "direct_ready_first": "udma_quiet_begin", "direct_ready_last": "udma_quiet_end",
@@ -2883,8 +2889,8 @@ def run_case(buffer, args, rank, world, m, mode):
             links = runpy.run_path(str(Path(__file__).resolve().parents[1] / "ubx" / "ep32_short_links.py"))
             links["run"](buffer, clock_alignment_state(buffer)["runtime"], args, rank, world, mode,
                          graph_clock_alignment, host_barrier, host_gather, ll_clock_model)
-        progress("dispatch.graph")
         for stage in ([False, True] if args.ep32_stages else [False]):
+            progress("dispatch.graph.stages" if stage else "dispatch.graph.clean")
             summary = graph_clock_alignment(
                 buffer, dispatch, args, "dispatch", rank, world, mode,
                 check=lambda output: verify_dispatch(output[0], output[3], entries, args, world, m, routes),
@@ -2899,8 +2905,8 @@ def run_case(buffer, args, rank, world, m, mode):
         live = expert_output[:sum(counts)]
         def graph_combine():
             return combine(expert_output, handle, topk_weights=None)
-        progress("combine.graph")
         for stage in ([False, True] if args.ep32_stages else [False]):
+            progress("combine.graph.stages" if stage else "combine.graph.clean")
             summary = graph_clock_alignment(
                 buffer, graph_combine, args, "combine", rank, world, mode,
                 check=None if args.skip_check else check_timed_combine,

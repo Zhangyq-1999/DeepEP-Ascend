@@ -46,6 +46,57 @@ __simt_vf__ __launch_bounds__(32) inline void CompactRoutes(__ubuf__ const uint3
     if (lane == 0U) counts[8] = active;
 }
 
+// Build the route image while the first quantization input is in flight.
+// A lane owns one original K slot. The prefix histogram stops at the core
+// boundary, so duplicates inside this slice must be counted in input order.
+template <uint32_t Local>
+__simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32_t* ids,
+        __ubuf__ const uint16_t* prefix, __ubuf__ const float* weights, __ubuf__ float* saved,
+        __ubuf__ uint32_t* masks, __ubuf__ uint32_t* records, uint32_t rank, uint32_t first, uint32_t n)
+{
+    const uint32_t i = threadIdx.x, t = i >> 3U, k = i & 7U, shift = i & 24U;
+    const uint32_t expert = t < n ? uint32_t(ids[i]) : UINT32_MAX;
+    const bool ok = expert < 32U * Local;
+    const uint32_t mask = (asc_ballot(ok) >> shift) & 255U;
+    uint32_t groups = 0;
+    for (uint32_t g = 0; g < 4U; ++g)
+        if (asc_ballot(ok && expert / (8U * Local) == g) & (255U << shift)) groups |= 1U << g;
+    if (t >= n) return;
+    auto* row = records + t * 32U;
+    if (!k) {
+        row[0] = rank;
+        row[1] = first + t;
+        row[2] = 0U;
+        row[3] = uint32_t(EpServerDedupTokenType::Direct);
+        row[4] = groups;
+        row[5] = __popc(mask);
+        row[6] = mask;
+        row[7] = 0U;
+        masks[t] = mask;
+    }
+    saved[i] = ok ? weights[i] : 0.0f;
+    const uint32_t entry = __popc(mask & ((1U << k) - 1U));
+    if (ok) {
+        uint32_t pos = prefix[(expert / 64U) * 128U + expert % 64U + 1U];
+        for (uint32_t j = 0; j < i; ++j) pos += uint32_t(ids[j]) == expert;
+        row[8U + entry * 2U] = expert | (pos << 16U);
+        reinterpret_cast<__ubuf__ float*>(row)[9U + entry * 2U] = weights[i];
+    }
+    if (k >= __popc(mask)) row[8U + k * 2U] = row[9U + k * 2U] = 0U;
+}
+
+// Scatter the precomputed header directly into its two wire fields.
+__simd_vf__ inline void SetRoute(__ubuf__ uint32_t* header, __ubuf__ uint32_t* index,
+                                 __ubuf__ uint32_t* row)
+{
+    vector_uint32_t meta, routes;
+    asc_loadalign(meta, row);
+    asc_loadalign(routes, row + 8U);
+    uint32_t head = 8U, count = 16U;
+    asc_storealign(header, meta, asc_update_mask_b32(head));
+    asc_storealign(index, routes, asc_update_mask_b32(count));
+}
+
 // The prepack, received stripe and mirror images stay immutable until the
 // owning AIV drains its queues. Each target expert reads the same packet.
 // The destination slot identifies which route in the packet belongs to it.
@@ -69,8 +120,8 @@ struct Fanout {
     __ubuf__ Layout* ub;
     uint32_t used = 0U;
 #ifdef DEEPEP_EP32_STAGES
-    uint64_t first = 0, last = 0, loadWait = 0, issue = 0;
-    uint32_t fm = 0, clos = 0, mirrors = 0, self = 0, submits = 0, runs = 0, prefetch = 0;
+    uint64_t first = 0, last = 0, loadWait = 0, issue = 0, markerWait = 0;
+    uint32_t fm = 0, clos = 0, mirrors = 0, self = 0, submits = 0, runs = 0, prefetch = 0, requests = 0;
 #endif
 
     __aicore__ inline void Submit(uint32_t peer, __gm__ uint8_t* dst, __gm__ uint8_t* src, uint32_t bytes,
@@ -100,6 +151,7 @@ struct Fanout {
 #ifdef DEEPEP_EP32_STAGES
         last = ctx.profile->Clock();
         issue += last - start;
+        ++requests;
 #endif
     }
 
@@ -189,7 +241,7 @@ struct Fanout {
             const uint32_t next = pos + n, other = lane ^ 1U;
             const uint64_t tile = done + ((pos - stripe.begin) / depth) * 32U;
 #ifdef DEEPEP_EP32_STAGES
-            const uint64_t begin = ctx.profile->Clock();
+            uint64_t begin = ctx.profile->Clock();
 #endif
             if (secondary) {
                 // First tile's header was read to discover the source length.
@@ -202,6 +254,14 @@ struct Fanout {
                     } while (words[0] != ctx.magic || words[2] != ~ctx.magic);
                     valid = words[3];
                 }
+#ifdef DEEPEP_EP32_STAGES
+                if (tile != done) {
+                    const uint64_t ready = ctx.profile->Clock();
+                    markerWait += ready - begin;
+                    begin = ready;
+                }
+                if (role == 3U && next == stripe.end) ctx.profile->Detail(106U, begin);
+#endif
                 if (!valid) continue;
                 Load(src, pos, n, lane);
             } else if (next < stripe.end) {
@@ -220,11 +280,30 @@ struct Fanout {
             loadWait += ctx.profile->Clock() - begin;
 #endif
             if (!secondary) Mirror(src, image, tile, count, pos, sizes[8]);
-            for (uint32_t i = 1U; i < 8U; ++i) {
-                const uint32_t p = (rank + i) & 7U;
+#ifdef DEEPEP_EP32_STAGES
+            if (role == 2U && (pos == stripe.begin || next == stripe.end)) {
+                const uint64_t posted = ctx.profile->Clock();
+                if (pos == stripe.begin) ctx.profile->Detail(63U, posted);
+                if (next == stripe.end) ctx.profile->Detail(30U, posted);
+            }
+#endif
+            // Skip empty bins. Serve a single batch before revisiting any
+            // busy peer, keeping the compacted slot order within the queue.
+            const uint32_t start = 1U + ((ctx.core.index + pos / depth) % 7U);
+            uint32_t active = 0U;
+            for (uint32_t i = 0U; i < 7U; ++i) {
+                const uint32_t p = (rank + 1U + ((start - 1U + i) % 7U)) & 7U;
                 const uint32_t total = sizes[p];
-                for (uint32_t j = 0; j < total; j += batch)
-                    Send((rank & ~7U) | p, src, list + p * 64U + j, math::min<uint32_t>(batch, total - j));
+                if (!total) continue;
+                Send((rank & ~7U) | p, src, list + p * 64U, math::min<uint32_t>(batch, total));
+                if (total > batch) active |= 1U << p;
+            }
+            for (uint32_t j = batch; active; j += batch) {
+                for (uint32_t todo = active; todo; todo &= todo - 1U) {
+                    const uint32_t p = __builtin_ctz(todo), left = sizes[p] - j;
+                    Send((rank & ~7U) | p, src, list + p * 64U + j, math::min<uint32_t>(batch, left));
+                    if (left <= batch) active &= ~(1U << p);
+                }
             }
             const uint32_t total = sizes[rank & 7U];
             auto* own = list + (rank & 7U) * 64U;
@@ -264,6 +343,9 @@ struct Fanout {
             used &= used - 1U;
         }
 #ifdef DEEPEP_EP32_STAGES
+        // Sender-only aliases of receive records. Never extend the native layout.
+        ctx.profile->Detail(31U, markerWait);
+        ctx.profile->Detail(37U, requests);
         ctx.profile->Detail(96U, first);
         ctx.profile->Detail(97U, last);
         ctx.profile->Detail(98U, submits);

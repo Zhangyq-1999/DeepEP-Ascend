@@ -703,7 +703,8 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr uint64_t kSameCardDoneBytes = uint64_t(kVecCores / 2U) * 512U;
     // Separate TX and RX arenas: both paired cards may send concurrently.
     static constexpr uint32_t kEp32Qps = ep32_roce::qps;
-    static constexpr auto kPrepack = ep32_roce::PlanPrepack(kRelayData, kTokens, kVecCores / 2U);
+    static constexpr uint32_t kPrepackWorkers = kVecCores > kEp32Qps ? kVecCores - kEp32Qps : 0U;
+    static constexpr auto kPrepack = ep32_roce::PlanPrepack(kRelayData, kTokens, kPrepackWorkers);
     static constexpr uint64_t kPrepackWireOffset = kPrepack.tx;
     static constexpr uint64_t kPrepackReadyOffset = kPrepack.ready;
     static constexpr bool kEp32RankPrepack = kEp32TwoByEight && kSmoothInt8 && kTokens <= 512U &&
@@ -723,9 +724,7 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr int kRdmaStageSlots = kRdma ? int(rdma::kCoreBytes) / kTokenStride : 0;
     static constexpr int kRdmaWorkspaceBytes =
         kRdma ? (kRdmaStageSlots + 1) * int(comm::DispatchRdmaBatch::kWorkspaceBytes) : 0;
-    // Role-exclusive buffer overlays: sender cores own the payload stages and
-    // RDMA workspace, receiver cores own the probe tables. Keeping them apart
-    // preserves the sender lane count admitted by the previous implementation.
+    // Payload and receive phases use the same UB at disjoint times.
     static constexpr int kProbeBytes = layout_t::kNumFlagsBytes + layout_t::kNumSumsBytes +
                                        layout_t::kNumProbeBatch * int(sizeof(uint32_t))
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
@@ -747,7 +746,7 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
 
     alignas(kNumUbAlignmentBytes) uint8_t count_tx[kCountTxBytes];
     alignas(kNumUbAlignmentBytes) layout_t workspace;
-    // Both roles never run on the same core, so their wire and scratch overlay.
+    // EP32 prepack retires sender UB before a receiver reuses the overlay.
     alignas(kNumUbAlignmentBytes) union {
         struct {
             uint8_t wire[kSenderLanes * kTokenStride];
@@ -2040,8 +2039,71 @@ __aicore__ inline void QuantizeSmoothPair(DispatchContext& ctx, __ubuf__ Layout*
     *reinterpret_cast<__ubuf__ float*>(st.input[1] + data.quantCount) = b == 0.0f ? 0.0f : 1.0f / beta;
 }
 
-// Rank prepack: all send cores quantize disjoint rows; exactly eight QP
-// owners then transfer contiguous stripes from the immutable TX arena.
+// One contiguous data PUT per nonempty QP. Read only the intersecting
+// producers in a single snapshot. A completion word covers all their rows.
+template <class Layout>
+__aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& st)
+{
+    constexpr uint32_t stride = Layout::kTokenStride, qps = Layout::kEp32Qps;
+    const uint32_t qp = ctx.core.index, peer = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
+    auto* local = ctx.view.local_ptr() + ctx.window_offset;
+    auto* out = st.out;
+    auto* words = reinterpret_cast<__ubuf__ uint32_t*>(out);
+    const auto stripe = ep32_roce::Partition(ctx.num_tokens, qp);
+    const auto deps = ep32_roce::Producers(stripe, ctx.num_tokens, Layout::kPrepackWorkers);
+    const uint32_t markers = deps.end - deps.begin;
+    const uint64_t offset = uint64_t(stripe.begin) * stride;
+    const uint32_t bytes = (stripe.end - stripe.begin) * stride;
+    const uint64_t done = ctx.window_offset + Layout::kSameCardDoneOffset + qp * 512U;
+    auto* ready = local + Layout::kPrepack.mirror - (qps - qp) * 512U;
+    auto* work = st.rdma_workspace;
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Detail(22U, ctx.profile->Clock());
+    uint32_t probes = 0U;
+#endif
+    if (markers) {
+        auto* flags = local + Layout::kPrepackReadyOffset + uint64_t(deps.begin) * 32U;
+        uint32_t missing;
+        do {
+            asc_copy_gm2ub_align(out, flags, 1U, markers * 32U, 0U, 0U, false,
+                                 asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, markers * 32U, markers * 32U);
+            asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
+            asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
+            missing = 0U;
+            for (uint32_t i = 0; i < markers; ++i)
+                missing |= (words[8U * i] ^ ctx.magic) | (words[8U * i + 1U] ^ ~ctx.magic);
+#ifdef DEEPEP_EP32_STAGES
+            ++probes;
+#endif
+        } while (missing);
+    }
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Detail(23U, probes);
+    const uint64_t first = ctx.profile->Clock();
+    ctx.profile->Detail(110U, first);
+    ctx.profile->Detail(111U, first);
+#endif
+    if (bytes)
+        comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer,
+                  ctx.window_offset + Layout::kSameCardPayloadOffset + offset),
+                  local + Layout::kPrepackWireOffset + offset, bytes, work);
+    words[0] = ctx.magic;
+    words[1] = ctx.num_tokens;
+    words[2] = ~ctx.magic;
+    asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
+    asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
+    asc_copy_ub2gm_align(ready, out, 1U, 32U, asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
+    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
+    comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, done), ready, 32U, work + 128U);
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Detail(112U, ctx.profile->Clock());
+    ctx.profile->Detail(114U, bytes);
+    ctx.profile->Detail(115U, bytes ? 2U : 1U);
+#endif
+}
+
+// All non-QP AIVs prepack disjoint rows before starting their next role.
 template <class Layout, class XType>
 __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ Layout* ub, SenderPhaseState& st) {
     if constexpr (Layout::kEp32RankPrepack) {
@@ -2049,8 +2111,7 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
         if (!st.use_ep32_relay) return;
         using L = typename Layout::layout_t;
         constexpr auto data = L::kData;
-        constexpr uint32_t k = Layout::kNumTopk, qps = Layout::kEp32Qps;
-        constexpr uint32_t senders = Layout::kNumVecCores / 2U;
+        constexpr uint32_t k = Layout::kNumTopk;
         constexpr uint32_t stride = uint32_t(data.tokenStride);
         constexpr uint32_t localExperts = uint32_t(L::kNumLocalExperts);
         auto* local = ctx.view.local_ptr() + ctx.window_offset;
@@ -2070,20 +2131,26 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             Layout::kSenderLanes >= 6;
         if constexpr (paired) {
             if (st.count > 1U) LoadSmoothPair<Layout>(ctx, st, st.start);
-        } else if (st.count) load_smooth_row<Layout, XType>(ctx, ub, st.start);
+        } else load_smooth_row<Layout, XType>(ctx, ub, st.start);
         auto* ordinal = reinterpret_cast<__ubuf__ uint16_t*>(paired ? out + stride : st.input[1]);
         if constexpr (fits) {
             if constexpr (!paired) st.input[1] = st.input[0];
-            if (st.count) {
-                for (uint32_t i = 0U; i < segments; ++i)
-                    histogram_accumulate_u16(ub->workspace.routes, ordinal + i * span,
-                                             int(st.start * k), int(i * bins), int(bins));
-            }
+            for (uint32_t i = 0U; i < segments; ++i)
+                histogram_accumulate_u16(ub->workspace.routes, ordinal + i * span,
+                                         int(st.start * k), int(i * bins), int(bins));
         }
-        if (st.count) {
-            ub::FillPacketFlags(out, uint32_t(data.blockCount));
-            asc_sync_notify(PIPE_MTE3, PIPE_V, EVENT_ID1);
+#ifdef DEEPEP_EP32_UDMA
+        constexpr bool parallel = paired && k == 8U && L::kNumPerCoreTokens <= 32;
+        if constexpr (parallel) {
+            asc_sync_pipe(PIPE_V);
+            asc_vf_call<ep32_roce::RouteHeaders<localExperts>>(
+                dim3(256), ub->workspace.routes + st.start * k, ordinal, sender->route_weights,
+                sender->source_weights, sender->source_masks, sender->direct_tasks,
+                uint32_t(ctx.view.rank), st.start, st.count);
         }
+#endif
+        ub::FillPacketFlags(out, uint32_t(data.blockCount));
+        asc_sync_notify(PIPE_MTE3, PIPE_V, EVENT_ID1);
         for (uint32_t t = st.start; t < st.start + st.count; ++t) {
             if constexpr (paired) {
                 const uint32_t lane = (t - st.start) & 1U;
@@ -2096,40 +2163,53 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             } else {
                 sender_load_token_input<Layout, XType, true>(ctx, ub, st, t);
             }
-            auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.headerPayloadOffset);
-            auto* index = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.readIndexPayloadOffset);
-            uint32_t mask = 0U, groups = 0U, entries = 0U;
-            for (uint32_t j = 0U; j < k; ++j) {
-                const uint32_t expert = uint32_t(ub->workspace.routes[t * k + j]);
-                const uint32_t localIndex = (t - st.start) * k + j;
-                if (expert >= Layout::kNumExperts) {
-                    sender->source_weights[localIndex] = 0.0f;
-                    continue;
+#ifdef DEEPEP_EP32_UDMA
+            if constexpr (!parallel)
+#endif
+            {
+                auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.headerPayloadOffset);
+                auto* index = reinterpret_cast<__ubuf__ uint32_t*>(st.cached_payload + data.readIndexPayloadOffset);
+                uint32_t mask = 0U, groups = 0U, entries = 0U;
+                for (uint32_t j = 0U; j < k; ++j) {
+                    const uint32_t expert = uint32_t(ub->workspace.routes[t * k + j]);
+                    const uint32_t localIndex = (t - st.start) * k + j;
+                    if (expert >= Layout::kNumExperts) {
+                        sender->source_weights[localIndex] = 0.0f;
+                        continue;
+                    }
+                    const float weight = sender->route_weights[localIndex];
+                    sender->source_weights[localIndex] = weight;
+                    mask |= 1U << j;
+                    groups |= 1U << (expert / (8U * localExperts));
+                    uint32_t pos;
+                    if constexpr (fits)
+                        pos = ordinal[(expert / bins) * span + expert % bins + 1U]++;
+                    else
+                        pos = sender_get_expert_count(ub, expert, t * k + j);
+                    index[entries * 2U] = ep32_roce::RouteEntry(expert, pos);
+                    reinterpret_cast<__ubuf__ float*>(index)[entries * 2U + 1U] = weight;
+                    ++entries;
                 }
-                const float weight = sender->route_weights[localIndex];
-                sender->source_weights[localIndex] = weight;
-                mask |= 1U << j;
-                groups |= 1U << (expert / (8U * localExperts));
-                uint32_t pos;
-                if constexpr (fits)
-                    pos = ordinal[(expert / bins) * span + expert % bins + 1U]++;
-                else
-                    pos = sender_get_expert_count(ub, expert, t * k + j);
-                index[entries * 2U] = ep32_roce::RouteEntry(expert, pos);
-                reinterpret_cast<__ubuf__ float*>(index)[entries * 2U + 1U] = weight;
-                ++entries;
+                sender->source_masks[t - st.start] = mask;
+                hdr[0] = uint32_t(ctx.view.rank);
+                hdr[1] = t;
+                hdr[3] = uint32_t(EpServerDedupTokenType::Direct);
+                hdr[4] = groups;
+                hdr[5] = entries;
+                hdr[6] = mask;
             }
-            sender->source_masks[t - st.start] = mask;
-            hdr[0] = uint32_t(ctx.view.rank);
-            hdr[1] = t;
-            hdr[3] = uint32_t(EpServerDedupTokenType::Direct);
-            hdr[4] = groups;
-            hdr[5] = entries;
-            hdr[6] = mask;
             asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
             asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
             asc_sync_wait(PIPE_MTE3, PIPE_V, EVENT_ID1);
             ub::PackPayload(out, st.cached_payload, uint32_t(data.blockCount));
+#ifdef DEEPEP_EP32_UDMA
+            if constexpr (parallel) {
+                asc_sync_pipe(PIPE_V);
+                ep32_roce::SetRoute(reinterpret_cast<__ubuf__ uint32_t*>(out + data.headerWireOffset),
+                                   reinterpret_cast<__ubuf__ uint32_t*>(out + data.relayReadIndexWireOffset),
+                                   sender->direct_tasks + (t - st.start) * 32U);
+            }
+#endif
             ub::SetPacketMarker(out, PacketReceiveLayout::kKeepFlags);
             asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
             asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
@@ -2138,74 +2218,26 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             asc_sync_notify(PIPE_MTE3, PIPE_V, EVENT_ID1);
         }
         auto* words = reinterpret_cast<__ubuf__ uint32_t*>(out);
-        if (st.count) {
-            asc_sync_wait(PIPE_MTE3, PIPE_V, EVENT_ID1);
-            asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
-            asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
-            words[0] = ctx.magic;
-            words[1] = ~ctx.magic;
-            asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
-            asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-            asc_copy_ub2gm_align(local + Layout::kPrepackReadyOffset + uint64_t(ctx.core.index) * 32U,
-                                 out, 1U, 32U, asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
-        }
+        asc_sync_wait(PIPE_MTE3, PIPE_V, EVENT_ID1);
+        asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+        asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
+        words[0] = ctx.magic;
+        words[1] = ~ctx.magic;
+        const uint32_t worker = ep32_roce::PrepackWorker(ctx.core.index, Layout::kPrepackWorkers);
+        asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
+        asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
+        asc_copy_ub2gm_align(local + Layout::kPrepackReadyOffset + uint64_t(worker) * 32U,
+                             out, 1U, 32U, asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
 #ifdef DEEPEP_EP32_STAGES
         ctx.profile->Detail(109U, ctx.profile->Clock());
 #endif
-        if (ctx.core.index < qps) {
-            const auto stripe = ep32_roce::Partition(ctx.num_tokens, ctx.core.index);
-            // Each SQ only depends on producers intersecting its own contiguous stripe.
-            const auto producers = ep32_roce::Producers(stripe, ctx.num_tokens, senders);
-            for (uint32_t i = producers.begin; i < producers.end; ++i) {
-                do {
-                    asc_copy_gm2ub_align(out, local + Layout::kPrepackReadyOffset + uint64_t(i) * 32U,
-                                         1U, 32U, 0U, 0U, false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-                    asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-                    asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-                } while (words[0] != ctx.magic || words[1] != ~ctx.magic);
-            }
-#ifdef DEEPEP_EP32_STAGES
-            ctx.profile->Detail(110U, ctx.profile->Clock());
-#endif
-            const uint32_t peer = uint32_t(ctx.view.rank) ^ Layout::kRelayPeerStride;
-            const uint64_t rx = ctx.window_offset + Layout::kSameCardPayloadOffset + uint64_t(stripe.begin) * stride;
-            const uint64_t tx = Layout::kPrepackWireOffset + uint64_t(stripe.begin) * stride;
-            const uint32_t bytes = (stripe.end - stripe.begin) * stride;
-#ifdef DEEPEP_EP32_STAGES
-            ctx.profile->Detail(114U, bytes);
-            ctx.profile->Detail(115U, bytes ? 2U : 1U);
-            ctx.profile->Detail(111U, ctx.profile->Clock());
-#endif
-            if (bytes != 0U)
-                comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, rx),
-                          local + tx, bytes, st.rdma_workspace);
-            // On HNS 1825 the ready write follows the payload on this same ordered QP.
-            // Its source is distinct from both the paired receive slot and the count image.
-            words[0] = ctx.magic;
-            words[1] = ctx.num_tokens;
-            words[2] = ~ctx.magic;
-            auto* ready = local + Layout::kPrepack.mirror - (qps - ctx.core.index) * 512U;
-            asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
-            asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-            asc_copy_ub2gm_align(ready, out, 1U, 32U, asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-            asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
-            const uint64_t done = ctx.window_offset + Layout::kSameCardDoneOffset + ctx.core.index * 512U;
-            comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, done),
-                      ready, 32U, st.rdma_workspace + 128U);
-#ifdef DEEPEP_EP32_STAGES
-            ctx.profile->Detail(112U, ctx.profile->Clock());
-#endif
-        }
 #endif
     }
 }
 
 // A stripe has four consumers. The two primary consumers (local TX and paired
 // RX) mirror a token at most once to the other eight-rank group on this host.
-// A bitmap per stripe also covers holes and an entirely empty remote half.
+// The valid bitmap covers holes and an entirely empty remote half.
 template <class Layout>
 __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout* ub) {
     using L = typename Layout::layout_t;
@@ -2489,17 +2521,34 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
     const TransportView& view_ = ctx.view;
     profile::DeviceProfile* profile = ctx.profile;
 
-    // 发送工作按运行时 B 分配：静态布局仍按 M，活跃核数恢复为 sendCores。
     const uint32_t tokens = ctx.num_tokens;
-    const uint32_t index = ctx.core.index, base = tokens / sendCores_, remainder = tokens % sendCores_;
-    st.count = base + (index < remainder ? 1U : 0U);
-    st.start = index * base + (index < remainder ? index : remainder);
-    st.work_count = st.count;
-    // EP32 Smooth INT8 uses the same eight-QP prepack protocol at every B.
     st.use_ep32_relay = Layout::kEp32RankPrepack && ctx.view.ranks_per_host == kNumRanksPerHost;
 #ifdef DEEPEP_LL_NO_COMM
     st.use_ep32_relay = false;
+#else
+    if constexpr (Layout::kEp32RankPrepack) {
+        if (st.use_ep32_relay) {
+            if (ctx.core.index < Layout::kEp32Qps) {
+                st.out = ub->buffers.sender.wire;
+                st.rdma_workspace = ub->buffers.sender.rdma_ws;
+                st.has_scratch = true;
+                send_ep32_stripe<Layout>(ctx, st);
+                return;
+            }
+            const uint32_t worker = ep32_roce::PrepackWorker(ctx.core.index, Layout::kPrepackWorkers);
+            const auto rows = ep32_roce::Producer(tokens, worker, Layout::kPrepackWorkers);
+            st.start = rows.begin;
+            st.count = rows.end - rows.begin;
+            if (!st.count) return;
+        }
+    }
 #endif
+    if (!st.use_ep32_relay) {
+        const uint32_t index = ctx.core.index, base = tokens / sendCores_, remainder = tokens % sendCores_;
+        st.count = base + (index < remainder ? 1U : 0U);
+        st.start = index * base + (index < remainder ? index : remainder);
+    }
+    st.work_count = st.count;
     // EP32 large-B traffic uses the same-card cross-host relay.  It does not
     // use the old full-mesh FIRST_HOP route.  With the 2x8 policy Group is 8,
     // so this remains false without adding a runtime branch.
@@ -3164,9 +3213,19 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
     count_send<ub_layout_t>(context, ub, count_state);
     profile_state.Mark<7>();
 
-    if (core.index < send_cores) {
+    const bool sender_core = core.index < send_cores;
+    // The latter half borrows the sender overlay until its metadata stores
+    // retire. Count TX uses a separate buffer throughout this phase.
+    bool pack = sender_core;
+#ifndef DEEPEP_LL_NO_COMM
+    if constexpr (ub_layout_t::kEp32RankPrepack)
+        pack = sender_core || context.view.ranks_per_host == kNumRanksPerHost;
+#endif
+    if (pack) {
         profile_state.Mark<8>();
         send_stage<ub_layout_t, XType>(context, ub, sender_state);
+    }
+    if (sender_core) {
         if constexpr (ub_layout_t::kEp32RankPrepack) {
             if (sender_state.use_ep32_relay) {
                 expand_ep32_stripes<ub_layout_t>(context, ub);
@@ -3177,7 +3236,7 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
 #ifdef DEEPEP_EP32_STAGES
                     profile_state.Detail(107U, profile_state.Clock());
 #endif
-                    comm::Quiet(peer, sender_state.rdma_workspace + 256U);
+                    comm::Quiet(peer, sender_state.rdma_workspace + 512U);
 #ifdef DEEPEP_EP32_STAGES
                     profile_state.Detail(113U, profile_state.Clock());
 #endif

@@ -36,6 +36,13 @@ constexpr __aicore__ __forceinline__ Stripe Producers(Stripe s, uint32_t b, uint
     const uint32_t base = b / n, extra = b % n;
     return {ProducerId(s.begin, base, extra), ProducerId(s.end - 1U, base, extra) + 1U};
 }
+// Reserve AIV 0..7 for the paired QPs. Interleave remaining cores across
+// stripes so the other remote Count senders (8..15) are not on one QP.
+constexpr __aicore__ __forceinline__ uint32_t PrepackWorker(uint32_t core, uint32_t workers)
+{
+    const uint32_t i = core - qps;
+    return Producer(workers, i % qps, qps).end - 1U - i / qps;
+}
 struct PrepackLayout {
     uint64_t rx, done, tx, ready, mirror, mirrorDone, end;
 };
@@ -44,7 +51,7 @@ constexpr __aicore__ __forceinline__ PrepackLayout PlanPrepack(EpServerDedupData
 {
     const uint64_t rx = data.relayOffset;
     const uint64_t done = rx + uint64_t(capacity) * data.tokenStride;
-    const uint64_t tx = done + uint64_t(senders) * 512U;
+    const uint64_t tx = done + uint64_t(qps) * 512U;
     const uint64_t ready = tx + uint64_t(capacity) * data.tokenStride;
     const uint64_t mirror = DispatchDedupAlign(ready + uint64_t(senders) * 32U, 512U) + qps * 512U;
     const uint64_t mirrorDone = mirror + 2ULL * capacity * data.tokenStride;
@@ -90,9 +97,23 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
-constexpr __aicore__ __forceinline__ uint32_t RowBytes(bool packed)
+// Four bits per K-reduced row. Zero means absent, one is uncompressed.
+constexpr __aicore__ __forceinline__ uint32_t RunField(uint32_t j, uint32_t frames)
 {
-    return packed ? shortBytes : bf16Hidden * 2U;
+    return (frames ? frames : 1U) << (4U * (j & 7U));
+}
+constexpr __aicore__ __forceinline__ uint32_t RunFormat(uint32_t fields, uint32_t j)
+{
+    return (fields >> (4U * (j & 7U))) & 15U;
+}
+constexpr __aicore__ __forceinline__ uint32_t RowBytes(uint32_t format, uint32_t width)
+{
+    return format == 1U ? width * 2U : format * 512U;
+}
+constexpr __aicore__ __forceinline__ uint32_t FrameCount(uint32_t bytes)
+{
+    const uint32_t n = (bytes + 503U) / 504U;
+    return n < 16U ? n : 17U;
 }
 // All offsets are relative to the selected symmetric window. Never use a
 // rank's actual BS as a pitch. Keep immutable TX records until the SQ drains.
@@ -112,14 +133,23 @@ struct ReduceLayout {
     static constexpr uint64_t rxFlag = txFlag + rows * 32U;
     // Raw rows keep their original slot. The dense region contains only
     // encodable rows, in (token,K) order, for one producer and one wave.
-    static constexpr uint32_t groups = 32U, groupSlots = 512U, denseRows = 160U;
-    static constexpr uint32_t directories = 8U * groups, directoryBytes = 128U;
-    static constexpr uint64_t denseStride = uint64_t(denseRows) * shortBytes;
+    static constexpr uint32_t groups = 32U, groupSlots = 512U, denseRows = 128U;
+    static constexpr uint32_t directories = 8U * groups, directoryBytes = 512U;
+    static constexpr uint64_t denseStride = uint64_t(denseRows) * 15U * 512U;
     static constexpr uint64_t txDirectory = rxFlag + rows * 32U;
     static constexpr uint64_t rxDirectory = txDirectory + directories * directoryBytes;
     static constexpr uint64_t stage = rxDirectory + directories * directoryBytes;
     static constexpr uint64_t dense = stage + directories * denseStride;
-    static constexpr uint64_t end = dense + directories * denseStride;
+    // A compressed prefix has a private format map and SO record, both
+    // immutable until Quiet. MTE frames never alias the raw or dense lanes.
+    static constexpr uint32_t frameStride = 17U * 512U;
+    static constexpr uint64_t frames = dense + directories * denseStride;
+    static constexpr uint64_t halfTx = frames + 4ULL * rows * slots * frameStride;
+    static constexpr uint64_t halfTxFlag = halfTx + 2ULL * rows * raw;
+    static constexpr uint64_t sharedIndex = halfTxFlag + 2ULL * rows * 32U;
+    static constexpr uint64_t indexStride = groups * (groupSlots * 4U + 64U);
+    static constexpr uint64_t indexReady = sharedIndex + qps * indexStride;
+    static constexpr uint64_t end = indexReady + qps * 32U;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;
@@ -150,6 +180,14 @@ constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
     if (n > 32U) return {q, LaneRows(n, q), 1U, 0U, 0U};
     if (slices == 1U) return {q, (n + 7U - q) / 8U, 1U, 0U, 8U};
     return {q / slices, uint32_t(q / slices < n), slices, q % slices, 1U};
+}
+// Keep every run (up to three rows, one head marker) on the same
+// consumer. Dedicated reducers take the first waves, then rotate across
+// complete groups of eight available scatter workers.
+constexpr __aicore__ __forceinline__ uint32_t FinalOwner(uint32_t wave, uint32_t waves, uint32_t helpers)
+{
+    const uint32_t first = (waves + 1U) / 2U;
+    return !helpers || wave < first ? 0U : 1U + (wave - first) % helpers;
 }
 static_assert(ReduceLayout::end <= kEpServerDedupWindowUsableBytes, "EP32 paired reduction exceeds bank");
 }  // namespace deep_ep::ep32_roce
