@@ -9,7 +9,7 @@
 ## 1. 结论摘要
 
 - 正确性：BS1 / BS32 / BS512 六项算子全部 **passed**（`operator_status={"dispatch":"passed","combine":"passed"}`，`errors={}`，`combine_input=dispatch`），无回退、无错误回传。
-- 运行完整性：两机 runner 退出码均 0；`report_ep32_r20.py` 退出 0；192/192 份 `clock_alignment.json` 验收通过；`admission.csv` 未生成（六项全过，无部分准入）。
+- 运行完整性：两机 runner 退出码均 0；`report_ep32_r20.py` 退出 0；384/384 份 `clock_alignment.json` 验收通过（主快照 192 + stages 快照 192）；`admission.csv` 未生成（六项全过，无部分准入）。
 - 性能（clean，单位 µs）：
 
 | BS | dispatch | 相对目标 <31.462 / <36.417 / <203.713 | 相对 R33(461c909) | combine | 相对目标 <30.324 / <39.341 / <224.899 | 相对 R33(461c909) | D+C |
@@ -48,7 +48,7 @@
 
 - `case_00000/00001/00002/normal/result.json`：BS1/BS32/BS512 全部 `operator_status={'dispatch':'passed','combine':'passed'}`、`errors={}`、`combine_input='dispatch'`。
 - 负向对照：本轮未配置 `EP32_COMBINE_EXCHANGE_FOR_TEST` 等负向注入（协议默认不启用），不适用；报告脚本完整性检查（iter 10、rapid 5、每 rank 证据、数据存在、`clock_sync_aligned` 全真）全部通过。
-- 时钟：`clock_alignment.json` 共 192 份（3 BS × 2 op × 32 rank），**192/192 accepted**（`records_complete=true, all_cores_waited=true, no_early_release=true, replays_verified=1, count_outputs_checked=10, accepted=true`），无 warning/error。
+- 时钟：`clock_alignment.json` 共 384 份（主快照 192 份 = 3 BS × 2 op × 32 rank，stages 快照 192 份），**384/384 accepted**（`records_complete=true, all_cores_waited=true, no_early_release=true, replays_verified=1, count_outputs_checked=10, accepted=true`），无 warning/error。`environment.json` 中 `clock_alignment.files/accepted=192` 为主快照口径；stages 快照另行核对 192/192 通过。
 - 报告解析：`python tests/ubx/report_ep32_r20.py /data00/zyq/r34-merged/12292024_iuedmdpc --summary-csv r34_summary.csv` 退出 0，无 warning；`admission.csv` 不生成（六点均通过正确性）。
 
 ## 4. Dispatch 证据（stages 详细数据取后五轮 5–9）
