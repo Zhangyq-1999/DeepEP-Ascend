@@ -1,6 +1,6 @@
 # Round 21 · EP32 机内 URMA、Smooth 预取与 BF16 压缩流水
 
-- **当前状态**: **IN PROGRESS — 首次启动尝试被外部 SIGKILL 中断，尚未产出性能/精度数据；已保留失败证据并继续等待空闲重试**
+- **当前状态**: **IN PROGRESS — 两次启动尝试均被外部 SIGKILL 中断（第 2 次进入全部 32 rank HOST_STORE ready 并生成 cases.json，随后在 RoCE/shmem/JIT 前被整组 SIGKILL），尚未产出性能/精度数据；已保留两次失败证据并继续等待空闲重试**
 - **代码分支/提交**: `agent1/ep32-urma-prefetch-r21` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **协议**: `tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **结果分支**: `agent1/ep32-urma-prefetch-r21-results`（从被测提交建立，保留历史）
@@ -16,6 +16,17 @@
   - `udma/startup_sigkill_node1.log`（脱敏，0 B）
   - `udma/startup_sigkill_metadata.json`
 - 后续：已更新运行脚本（新端口 32672/32673、新 JIT/TMP 目录 `r21-jit-cache-20261229d`、记录 `[R21_START]/[R21_END]` 与退出码），并继续 5 秒轮询等待两节点 NPU 空闲后自动重试；拿到结果/新的报错后将立即追加回传，不覆盖本条记录。
+
+## 第 2 次启动失败记录（2026-12-29 12:50:39–12:52:51 CST）
+
+- 2026-12-29 12:50:39 CST 再次在 ubx1/ubx2 16/16 NPU 空闲窗口启动（新端口 32672/32673，新 JIT/TMP 目录 `r21-jit-cache-20261229d`），run id `12290450_l3ranz_t`。
+- 进展：日志出现 `[R21_START]`、全部 32 rank `[HOST_STORE] started/ready`、`[ROCE]` 初始化输出（含 `Failed to open file(/var/log/hinic5/hiroce5/libhiroce5_version)` 与 libibverbs warnings，与已有运行环境相符）；创建 `benchmark-runs/12290450_l3ranz_t/cases.json`（6 case：BS 1/32/128/256/448/512，H4096/E640/K8/M512/normal/bf16/smooth=shared）。
+- 实际错误：12:52:51 CST watcher 观察到两节点测试进程全部消失；容器内 wrapper/bash、`timeout` 与 rank Python 全部变为 defunct，`/proc/<pid>/stat` exit_code=9（SIGKILL）；日志无 `[R21_END]`、无 `WRAP_RC`、无 Python traceback；`r21-jit-cache-20261229d` 为空，未进入任何 BS case、未产生 JIT/性能/精度数据。容器 cgroup `memory.events oom_kill=0`、host 可用内存 >700 GB，排除容器 OOM。
+- 现场：终止后主机 `npu-smi info` 再次显示 16/16 卡被其他任务的 16×python3 占用（每卡 27009 MB HBM）；本 agent 未 kill/干扰其他任务进程。第 2 次证据文件：
+  - `udma/attempt2_sigkill_node0.log.gz`（脱敏，99 行）
+  - `udma/attempt2_sigkill_node1.log.gz`（脱敏，65 行）
+  - `udma/attempt2_cases.json`
+  - `udma/attempt2_sigkill_metadata.json`
 
 ## 对照与待回传
 

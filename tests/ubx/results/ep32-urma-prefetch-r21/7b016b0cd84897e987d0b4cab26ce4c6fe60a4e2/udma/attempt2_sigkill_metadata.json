@@ -1,0 +1,68 @@
+{
+  "code_branch": "agent1/ep32-urma-prefetch-r21",
+  "code_commit": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+  "protocol": "tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md",
+  "attempt": 2,
+  "attempt_timestamp_utc": "2026-12-29T04:50:39Z",
+  "finished_observed_utc": "2026-12-29T04:52:51Z",
+  "run_id": "12290450_l3ranz_t",
+  "nodes": {
+    "<NODE0>": {
+      "log_file": "attempt2_sigkill_node0.log.gz",
+      "log_lines": 99,
+      "observed_exit": "SIGKILL exit_code=9; timeout/python/wrapper all defunct, no R21_END/WRAP_RC"
+    },
+    "<NODE1>": {
+      "log_file": "attempt2_sigkill_node1.log.gz",
+      "log_lines": 65,
+      "observed_exit": "SIGKILL exit_code=9; timeout/python/wrapper all defunct, no R21_END/WRAP_RC"
+    }
+  },
+  "progress": {
+    "phases_in_log": [
+      "R21_START",
+      "[HOST_STORE] started/ready on all 32 ranks",
+      "[ROCE] init warnings (Failed to open file(/var/log/hinic5/hiroce5/libhiroce5_version), libibverbs warnings)",
+      "run directory created with cases.json (6 cases: BS 1/32/128/256/448/512, H4096/E640/K8/M512/normal/bf16/smooth=shared)",
+      "no case_id/BS progress lines, no JIT cache files generated, no accuracy/perf samples"
+    ],
+    "case_count_in_cases_json": 6,
+    "benchmark_run_dir_created": "benchmark-runs/12290450_l3ranz_t/cases.json only",
+    "jit_cache_dir": "<WORK>/r21-jit-cache-20261229d (empty at termination)"
+  },
+  "environment": {
+    "work_root": "<WORK>/ep32-r21-src",
+    "python": "<WORK>/ep32-round5-venv/bin/python (Python 3.11)",
+    "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "arch": "Ascend950",
+    "run_env": {
+      "DEEPEP_EP32_UDMA": "1",
+      "DEEPEP_NATIVE_ROCE": "1",
+      "DEEPEP_LL_BACKEND": "rdma",
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "HCCL_SOCKET_IFNAME": "eth1",
+      "GLOO_SOCKET_IFNAME": "eth1",
+      "MASTER_PORT": "32672",
+      "DEEPEP_SHMEM_ENDPOINT": "tcp://<IP>:32673",
+      "EP_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229d",
+      "DJ_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229d",
+      "TMPDIR": "<WORK>/r21-tmp-20261229d",
+      "SPOT_CACHE_LIB": "<WORK>/ep32-l2-libs/libspot_cache_flush.so"
+    },
+    "wheel_sha256": {
+      "<NODE0>": "64e45bf77cea1b8925593bf8eb1e6365eec79b3a72e781909c71ee1046bb01a1",
+      "<NODE1>": "b0a1a50bc5582fc8ae89c8a681aec8ff177c376cb76fa6e2a110f29bf844acbe"
+    },
+    "run_command": "bash <WORK>/run_r21_node.sh <0|1>"
+  },
+  "failure": {
+    "stage": "after all-rank HOST_STORE ready and cases.json creation, during RoCE/shmem/communicator setup before first BS case and before any JIT compile",
+    "observed": "all wrapper/bash/timeout/rank Python processes became defunct with exit_code=9 (SIGKILL); no Python traceback; no [R21_END]/WRAP_RC appended; container cgroup memory.events oom_kill=0, host free memory >700GB, so not container OOM",
+    "context": "host npu-smi after termination shows all 16 NPUs occupied again by other task 16 python3 processes (27009 MB HBM each); previous attempt1 also SIGKILL exit_code=9; no process killed by this agent",
+    "status": "retry_pending_after_npu_becomes_idle"
+  },
+  "limitations": [
+    "No R21 case reached; no performance/precision/cache/JIT data produced by attempt 2. Evidence is real startup failure log, not protocol completion."
+  ]
+}
