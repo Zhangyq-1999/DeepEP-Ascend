@@ -1125,7 +1125,15 @@ def test_ep32_cold_graph_plan(monkeypatch, tmp_path):
     for k, v in dict(PYTHON=str(stub), MASTER_ADDR="127.0.0.1", MASTER_PORT="29352", NODE_RANK="1",
                      DEEPEP_SHMEM_ENDPOINT="loopback", SPOT_CACHE_LIB=str(stub)).items():
         monkeypatch.setenv(k, v)
+    wheel = tmp_path / "r33.whl"
+    wheel.touch()
+    monkeypatch.setenv("EP32_WHEEL", str(wheel))
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
     command = subprocess.check_output(["bash", script], text=True).splitlines()
+    target = Path(command[command.index("--target") + 1])
+    assert target.parent.parent.resolve() == tmp_path.resolve()
+    assert "--no-index" in command and "--ignore-installed" in command
+    assert str(wheel) in command
     assert "--ep32-warm-compare" not in command and "--ep32-stages" in command
     assert command[command.index("--num-tokens") + 1:command.index("--num-max-tokens-per-rank")] == ["1", "32", "512"]
     assert plan["sampling"]["cache_steps"] == [
@@ -1333,3 +1341,17 @@ def test_ep32_partial_report_separates_isolated_combine(tmp_path, monkeypatch):
         assert [r["bs"] for r in csv.DictReader(f)] == ["512"]
     with (tmp_path / "admission.csv").open() as f:
         assert sum(r["status"] == "failed" for r in csv.DictReader(f)) == 2
+
+
+def test_ep32_jit_headers_reject_an_old_wheel(tmp_path):
+    package = tmp_path / "pkg/deep_ep"
+    package.mkdir(parents=True)
+    (package / "include").symlink_to(st.PROJECT_ROOT / "deep_ep/include")
+    shutil.copytree(st.PROJECT_ROOT / "csrc", package / "_kernel_src/csrc",
+                    ignore=shutil.ignore_patterns("*.cpp", "*.o", "*.so"))
+    hashes = st.ep32_package_identity(package)
+    assert "deep_ep/include/deep_ep/impls/ep/dispatch.hpp" in hashes
+    assert "deep_ep/include/deep_ep/comm/device_profile.hpp" in hashes
+    (package / "_kernel_src/csrc/ubx/kernels/combine_ep32.h").write_text("older kernel")
+    with pytest.raises(RuntimeError, match="combine_ep32.h"):
+        st.ep32_package_identity(package)

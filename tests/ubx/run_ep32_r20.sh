@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start once on each host from the matching installation of the public branch.
+# Start once on each host. Do not replace the shared Python environment.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export DEEPEP_LL_BACKEND=rdma
@@ -18,6 +18,17 @@ else
     [[ -r "$SPOT_CACHE_LIB" ]] || { echo "Missing cache library: $SPOT_CACHE_LIB" >&2; exit 2; }
 fi
 [[ "$DEEPEP_EP32_UDMA" =~ ^[01]$ && "$NODE_RANK" =~ ^[01]$ ]] || exit 2
+if [[ -z "$plan" ]]; then
+    : "${EP32_WHEEL:?set EP32_WHEEL to the wheel built from the tested checkout}"
+    [[ -f "$EP32_WHEEL" && "$EP32_WHEEL" == *.whl ]] || { echo "Invalid EP32_WHEEL: $EP32_WHEEL" >&2; exit 2; }
+    run_root="$(mktemp -d "${TMPDIR:-/tmp}/ep32-dc.XXXXXXXX")"
+    export EP32_PACKAGE_ROOT="$run_root/pkg" EP_JIT_CACHE_DIR="$run_root/jit" DJ_JIT_CACHE_DIR="$run_root/jit"
+    export EP32_WHEEL_SHA256="$(sha256sum "$EP32_WHEEL" | cut -d' ' -f1)"
+    echo "EP32 wheel=$EP32_WHEEL_SHA256 root=$run_root source=$DEEPEP_LL_RUN_REVISION"
+    "${PYTHON:-python3}" -m pip --isolated install --no-index --no-deps --no-compile --ignore-installed \
+        --target "$EP32_PACKAGE_ROOT" "$EP32_WHEEL"
+    export PYTHONPATH="$EP32_PACKAGE_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+fi
 # Standalone node launcher, not a torchrun child.
 unset LOCAL_RANK LOCAL_WORLD_SIZE RANK WORLD_SIZE
 if [[ $# == 0 ]]; then set -- 1 32 512; fi

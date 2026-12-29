@@ -2914,6 +2914,8 @@ def run_case(buffer, args, rank, world, m, mode):
         raise AssertionError(f"Cannot audit native/SDK mappings: {classes}")
     libraries = {paths[0]: hashlib.sha256(Path(paths[0]).read_bytes()).hexdigest() for paths in classes}
     live = {"pid": os.getpid(), "session": os.getsid(0), "rank": rank, "libraries": libraries}
+    if getattr(args, "ep32_headers", None):
+        live.update(wheel_sha256=os.environ["EP32_WHEEL_SHA256"], jit_headers=args.ep32_headers)
     (Path(args.run_directory) / f"loaded_rank_{rank:03d}.json").write_text(json.dumps(live))
     progress("dispatch.check")
     completion_boundary(args)
@@ -3241,6 +3243,24 @@ def run_case(buffer, args, rank, world, m, mode):
     return result
 
 
+def ep32_package_identity(package, root=PROJECT_ROOT):
+    """Check the headers that DeepJIT actually consumes, before starting any ranks."""
+    hashes = {}
+    for name in ("deep_ep/include/deep_ep/impls/ep/dispatch.hpp",
+                 "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp",
+                 "deep_ep/include/deep_ep/comm/device_profile.hpp",
+                 "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp",
+                 "csrc/kernels/ep/dispatch.hpp", "csrc/ubx/launch.hpp",
+                 "csrc/ubx/kernels/combine_entry.h", "csrc/ubx/kernels/combine_ep32.h",
+                 "csrc/ubx/kernels/combine_ep32_codec.h"):
+        installed = package / ("_kernel_src/" + name if name.startswith("csrc/") else name.removeprefix("deep_ep/"))
+        digest = hashlib.sha256(installed.read_bytes()).hexdigest()
+        if digest != hashlib.sha256((root / name).read_bytes()).hexdigest():
+            raise RuntimeError(f"EP32 wheel and checkout disagree on {name} ({installed}). Rebuild the wheel.")
+        hashes[name] = digest
+    return hashes
+
+
 def worker(local_rank, args):
     import torch
     import torch.distributed as dist
@@ -3253,8 +3273,16 @@ def worker(local_rank, args):
     cases = list(matrix_cases(args))
     torch.npu.set_device(local_rank)
     torch.set_num_threads(1)
-    helpers = runpy.run_path(str(Path(__file__).with_name("test_dispatch.py")))
-    deep_ep = helpers["_import_installed_deep_ep"]()
+    if getattr(args, "ep32_headers", None):
+        # The generic loader searches sysconfig locations even with PYTHONPATH set.
+        target = Path(os.environ["EP32_PACKAGE_ROOT"]).resolve()
+        sys.path.insert(0, str(target))
+        import deep_ep
+        if Path(deep_ep.__file__).resolve().parent != target / "deep_ep":
+            raise RuntimeError(f"EP32 loaded another package: {deep_ep.__file__}, expected {target}")
+    else:
+        helpers = runpy.run_path(str(Path(__file__).with_name("test_dispatch.py")))
+        deep_ep = helpers["_import_installed_deep_ep"]()
     if rank == 0:
         print(f"[LL ST] Python: {sys.executable}; installed package: {deep_ep.__file__}", flush=True)
     from deep_ep._native import require_native
@@ -3330,6 +3358,8 @@ def worker(local_rank, args):
                 reference_profile_schema=native.low_latency_reference_profile_layout()["schema"],
                 installed_source_sha256=info.get("source_sha256"),
             )
+        if getattr(args, "ep32_headers", None):
+            capability.update(ep32_headers=args.ep32_headers, checkout=os.environ["DEEPEP_LL_RUN_REVISION"])
         capabilities = host_gather(args, capability, "capability.all_gather")
         if any(item != capabilities[0] for item in capabilities):
             raise RuntimeError("LL AIV/group/protocol/timer build differs across ranks")
@@ -3573,6 +3603,10 @@ def main(argv=None):
             )
         )
         return
+    if world == 32 and args.ep32_stages and os.getenv("EP32_PACKAGE_ROOT"):
+        package = Path(os.environ["EP32_PACKAGE_ROOT"]).resolve() / "deep_ep"
+        args.ep32_headers = ep32_package_identity(package)
+        print(f"[EP32] verified wheel JIT headers {json.dumps(args.ep32_headers)}", flush=True)
     configure_endpoints(args, os.environ)
     if local is not None:
         worker(local, args)

@@ -7,7 +7,11 @@
 
 ## 本次复测顺序与失败处理
 
-两机都使用本分支包含本次改动的最新提交（在 `68a30a8` 之后），重建 wheel，使用空 JIT 缓存。原始 `1e9b16b` 在 Combine 输出检查失败，`8601309` 在 BS1 Dispatch 后读到全零的 fold。两者均无有效性能。新实现让短序列的专家分发和依赖记录复用同一份 UB 包头。打点版在每个来源的长度块空闲位置保留首个输入包头的摘要。不要修改容差、跳过检查或给失败的 handle 回填数据。
+本次复测使用 **本分支 f5c891c 之后带独立 wheel 启动器的最新提交**。两机使用同一代码 SHA。保留首次和后续失败记录，结果仍追加到 `agent1/ep32-overlap-r33-results`。只重跑 BS1、32、512。
+
+[上轮结果 7d2c2da](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/7d2c2da/tests/ubx/RESULT_EP32_OVERLAP_R33.md) 标注源码 f5c891c。96 个 Dispatch 失败快照的 5376 个打点核均符合 R27 旧布局，word 64 为 1，65–95 全零。32 卡实际映射的四个库按文件名逐一比对，哈希全部与 R27 的 05ba6dc 归档相同。R27 没有生产 fold，也没有当前的逐批 RoCE 时间线。该次 Dispatch、isolated Combine 耗时及解析错误均不能作为 R33 算子结论。保留现有设备实现和精度阈值，先排除错包。严禁用旧环境直接启动测试脚本。
+
+启动器在每台机器的独立空目录安装本次 `EP32_WHEEL`，隔离 JIT 缓存，启动前逐一核对 9 份实际 JIT 与启动头文件。各 worker 显式从独立目录导入，复用已有的跨 rank 配置核对。**不要在共享 venv 上覆盖安装，也不要只设置 PYTHONPATH 后绕过启动器**。出现 wheel 不匹配或导入路径错误立即回传两端构建、启动日志和文件哈希。若使用 `/tmp` 禁止加载动态库，请将 `TMPDIR` 指向本机允许加载动态库的目录。
 
 每个 BS 均按以下顺序执行，完成后立即进入下一个 BS。
 
@@ -19,7 +23,7 @@
 
 ## 判断标准
 
-[已回传的 R32 冷测](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/fa20fe1/tests/ubx/RESULT_EP32_REMOTE_FIRST_R32.md) 与参考头文件目标如下，单位 µs。目标取自用户提供的参考算子截图，计时条件有别，需单列说明。BS512 Dispatch 已优于参考值，应保持 R32 水平。D+C 只统计两项都通过且真实串联的 BS，为两个 clean kernel 的均值之和，不含专家运算。计划生成成本计入 Dispatch。
+[已回传的 R32 冷测](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/fa20fe1/tests/ubx/RESULT_EP32_REMOTE_FIRST_R32.md) 与参考头文件目标如下，单位 µs。每项必须严格小于表中参考时延。同一提交、真实串联、精度通过的 clean 六项全部达标才算达标。逐项回传实测值和相对目标的差值，禁止用总和抵消单项回退。参考截图的计时条件有别，需单列说明。BS512 Dispatch 已优于参考值，应保持 R32 水平。D+C 只统计两项都通过且真实串联的 BS，为两个 clean kernel 的均值之和，不含专家运算。计划生成成本计入 Dispatch。
 
 | BS | R32 Dispatch | R32 Combine | R32 D+C | 参考 Dispatch 上限 | 参考 Combine 上限 |
 |---:|---:|---:|---:|---:|---:|
@@ -61,12 +65,12 @@ export SHMEM_ROOT="$PWD/third-party/shmem/install/shmem"
 export LD_LIBRARY_PATH="$SHMEM_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 sha256sum third-party/patches/shmem-ep16-udma.patch "$SHMEM_ROOT/lib/libshmem.so"
 WHL="$(mktemp -d)"
-python -m pip wheel . --no-build-isolation --no-deps --wheel-dir "$WHL"
-sha256sum "$WHL"/*.whl
-python -m pip install --force-reinstall --no-deps "$WHL"/*.whl
+python -m pip wheel . --no-cache-dir --no-build-isolation --no-deps --wheel-dir "$WHL"
+wheels=("$WHL"/*.whl)
+test "${#wheels[@]}" -eq 1
+export EP32_WHEEL="${wheels[0]}"
+sha256sum "$EP32_WHEEL"
 export PYTHON="$(command -v python)"
-export EP_JIT_CACHE_DIR="$(mktemp -d)"
-export DJ_JIT_CACHE_DIR="$(mktemp -d)"
 bash tests/ubx/run_ep32_r20.sh --plan 1 32 512
 rc=0
 bash tests/ubx/run_ep32_r20.sh 1 32 512 || rc=$?
@@ -77,7 +81,7 @@ echo "R33 runner exit=$rc"
 
 ## 回传与供数定位
 
-保存两机的 runner 退出码。即使为非零也要回传现有文件。合并两机 `benchmark-runs/<run>` 下 rank 000–031 的文件。将 `RUN_DIR` 指向包含 `summary.json` 的合并目录后执行以下命令。
+回传两端的 runner 退出码、wheel SHA、启动时的 9 份头文件哈希和全部 `loaded_rank_*.json`。核对各节点的 wheel SHA 与各自生成的包一致，两端头文件哈希一致，日志中实际导入位置在本轮独立目录下。不要用构建目录的 SHMEM 哈希代替实际映射库哈希。若打点解析失败，补传对应 BS、rank 的完整 `stages_00.json` 与报错日志。即使为非零也要回传现有文件。合并两机 `benchmark-runs/<run>` 下 rank 000–031 的文件。将 `RUN_DIR` 指向包含 `summary.json` 的合并目录后执行以下命令。
 
 ```bash
 python tests/ubx/report_ep32_r20.py "$RUN_DIR" --summary-csv r33_summary.csv
