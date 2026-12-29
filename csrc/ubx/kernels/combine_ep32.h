@@ -237,13 +237,17 @@ __simt_vf__ __launch_bounds__(64) inline void DecodeWindow(__ubuf__ uint32_t* re
             packed = half[2] << (4U * i);
         }
     }
+    // Sender mode is uniform within this launch. Remembering a peer
+    // avoids probing the MTE fallback on every still-in-flight SO.
+    const uint32_t udma = asc_ballot(i < 8U && (i == self ||
+        (records[8U * i] == epoch && records[8U * i + 1U] == ~epoch)));
     const uint32_t halves = asc_ballot(found);
     const uint32_t blocked = asc_ballot(role == 2U && owner && !found && (routes[10U * i + 8U] >> 24U));
     #pragma unroll
     for (uint32_t d = 1U; d < 8U; d <<= 1U)
         packed |= asc_shfl(packed, int32_t((i & 31U) ^ d), 32);
     if (!i) {
-        records[706] = halves | (blocked << 8U);
+        records[706] = halves | (blocked << 8U) | (udma << 16U);
         records[707] = packed;
     }
     // One bit per row, computed independently in each warp.
@@ -296,10 +300,10 @@ __simt_vf__ __launch_bounds__(32) inline void StampFrames(__ubuf__ uint32_t* dat
     tag[0] = epoch;
     tag[1] = ~epoch ^ n;
 }
-// One warp per active slot. Read squeeze counts in UB, stamp the rows,
-// and build all three bit planes before the sender reads a single word.
-__simt_vf__ __launch_bounds__(64) inline void StampBatch(__ubuf__ uint32_t* first, __ubuf__ uint32_t* second,
-        __ubuf__ uint32_t* sizes, __ubuf__ uint32_t* flags, uint32_t keys, uint32_t rows, uint32_t epoch)
+// One warp per active slot. Build the directory for both formats,
+// displacing payload bytes only for independently consumable frames.
+__simt_vf__ __launch_bounds__(64) inline void DescribeBatch(__ubuf__ uint32_t* first, __ubuf__ uint32_t* second,
+        __ubuf__ uint32_t* sizes, __ubuf__ uint32_t* flags, uint32_t keys, uint32_t rows, uint32_t epoch, bool ordered)
 {
     const uint32_t i = threadIdx.x, slot = i >> 5U, lane = i & 31U;
     if (slot >= rows) return;
@@ -313,15 +317,17 @@ __simt_vf__ __launch_bounds__(64) inline void StampBatch(__ubuf__ uint32_t* firs
         sizes[1] = lengths;
     }
     if (n == WaveCodec::rawFrames || lane >= n) return;
-    auto* row = slot ? second : first;
-    auto* tag = row + lane * 128U + 126U;
-    if (lane + 1U < n) {
-        auto* dst = row + n * 126U + lane * 2U;
-        dst[0] = tag[0];
-        dst[1] = tag[1];
+    if (!ordered) {
+        auto* row = slot ? second : first;
+        auto* tag = row + lane * 128U + 126U;
+        if (lane + 1U < n) {
+            auto* dst = row + n * 126U + lane * 2U;
+            dst[0] = tag[0];
+            dst[1] = tag[1];
+        }
+        tag[0] = epoch;
+        tag[1] = ~epoch ^ n;
     }
-    tag[0] = epoch;
-    tag[1] = ~epoch ^ n;
     if (!lane) {
         const uint32_t key = (keys >> (slot * 9U)) & 511U, bit = 1U << (key & 31U);
         auto* word = flags + key / 32U;
@@ -759,10 +765,11 @@ class PairedReduce {
         auto current = IssuePair(group, base, word, queued, todo);
         while (current.size) {
             PipeBarrier<PIPE_V>();
-            asc_vf_call<StampBatch>(dim3(current.size * 32U), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(Packet(base))),
+            asc_vf_call<DescribeBatch>(dim3(current.size * 32U), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(Packet(base))),
                     reinterpret_cast<__ubuf__ uint32_t*>(Ptr(Packet(base + 1U))),
                     reinterpret_cast<__ubuf__ uint32_t*>(Format(base).GetPhyAddr()),
-                    reinterpret_cast<__ubuf__ uint32_t*>(Ptr(ub_[formatUb])), current.keys, current.size, epoch_);
+                    reinterpret_cast<__ubuf__ uint32_t*>(Ptr(ub_[formatUb])), current.keys, current.size, epoch_,
+                    wire::OrderedDense(group));
             SetFlag<HardEvent::V_S>(4U);
             SetFlag<HardEvent::V_MTE3>(4U);
             // Queue the next two GM loads and VFs before reading this pair.
@@ -970,7 +977,7 @@ class PairedReduce {
             // from the expert tensor while helpers prepare the next groups.
             p_->Add(trace::launch_rows, n);
         } else {
-            const uint32_t prefix = n < 8U ? 0U : n < 16U ? n / 2U : 8U;
+            const uint32_t prefix = wire::OrderedDense(g) || n < 8U ? 0U : n < 16U ? n / 2U : 8U;
             packed = EncodeGroup(peer, g, prefix, submitted);
         }
         aclshmemx_submit_state_t state{};
@@ -1056,8 +1063,7 @@ class PairedReduce {
             }
             if (n) {
                 FlushDirect();
-                constexpr uint32_t assisted = wire::EncoderBuckets(0U) | wire::EncoderBuckets(1U);
-                SendGroup(peer, g, n, team && (assisted & (1U << g)));
+                SendGroup(peer, g, n, team && wire::OrderedDense(g));
                 posted = true;
             }
         }
@@ -1186,7 +1192,7 @@ class PairedReduce {
     uint32_t activeRole_ = UINT32_MAX;
     uint32_t loaded_ = 0U, encoded_ = 0U, wave_ = UINT32_MAX, halfReady_ = 0U, halfPacked_ = 0U;
     uint64_t directReady_ = 0U;
-    uint32_t frames_ = 0U, prefixes_ = 0U;
+    uint32_t frames_ = 0U, prefixes_ = 0U, udmaPeers_ = 0U;
     uint32_t completeRows_ = 0U;
     static constexpr uint32_t snapshotUb = rxMaps + 512U;
     // Put all four reads on MTE2 before the single handoff to SIMT.
@@ -1241,9 +1247,10 @@ class PairedReduce {
             Fence<HardEvent::V_S>();
             directReady_ = snapshot.template ReinterpretCast<uint64_t>().GetValue(352U);
             const uint32_t halves = result.GetValue(706U);
+            udmaPeers_ |= halves >> 16U;
             halfReady_ = halves & 255U;
             halfPacked_ = result.GetValue(707U);
-            completeRows_ = (result.GetValue(708U) | (result.GetValue(709U) << 4U)) & ~(halves >> 8U);
+            completeRows_ = (result.GetValue(708U) | (result.GetValue(709U) << 4U)) & ~((halves >> 8U) & 255U);
             if constexpr (Profile) {
                 if (GetBlockIdx() < groupCores)
                     p_->Add(trace::windows, (uint64_t(__builtin_popcountll(directReady_)) << 32U) + 1U);
@@ -1313,6 +1320,7 @@ class PairedReduce {
         if (frames_ & bit) return FrameReady(framedAt, i);
         if (!(loaded_ & bit)) {
             if (Probe(tag + signalOffset, prof::member_poll_ticks)) {
+                udmaPeers_ |= bit;
                 const uint32_t format = status_.GetValue(2);
                 if (format && !(encoded_ & bit)) {
                     if (!ReadMap(p, tag, word, false)) return false;
@@ -1320,9 +1328,11 @@ class PairedReduce {
                 }
                 loaded_ |= bit;
             } else if (!(encoded_ & bit)) {
-                if (group >= 3U && ReadMap(p, tag, word, false)) encoded_ |= bit;
+                const bool rolling = group >= 3U && !wire::OrderedDense(group);
+                if (rolling && ReadMap(p, tag, word, false)) encoded_ |= bit;
                 else if (!(prefixes_ & bit)) {
-                    if (group >= 3U && ReadMap(p, tag, word, true)) prefixes_ |= bit;
+                    if (rolling && ReadMap(p, tag, word, true)) prefixes_ |= bit;
+                    else if (udmaPeers_ & bit) return false;
                     else {
                         // A rank chooses one transport from its actual row
                         // count. Only a complete tagged row identifies MTE.
@@ -1390,14 +1400,16 @@ class PairedReduce {
     }
     // Probe once. A miss leaves the wave pending so a different role or
     // wave can use the core. One ordered FP32 prefix survives such switches.
-    __aicore__ inline uint32_t TryPick(uint32_t role, uint32_t first, uint32_t pending)
+    __aicore__ inline uint32_t TryPick(uint32_t role, uint32_t first, uint32_t pending, bool snapshot)
     {
         uint32_t best = UINT32_MAX, take = 0U;
         for (; pending; pending &= pending - 1U) {
             const uint32_t j = first + uint32_t(__builtin_ctz(pending));
             const uint32_t mask = Mask(j, role) & ~(Saved(role, j) ? heldMask_ : 0U);
-            const uint32_t prefix = Prefix(role, j, mask);
-            if (prefix == mask && (role != 2U || !Mask(j, 3U) || HalfReady(role, j))) return j;
+            const uint32_t prefix = snapshot ?
+                wire::ReadyPrefix(mask, uint32_t(directReady_ >> ((j & 7U) * 8U))) : Prefix(role, j, mask);
+            if (prefix == mask && (role != 2U || !Mask(j, 3U) ||
+                (snapshot ? (halfReady_ & (1U << (j & 7U))) != 0U : HalfReady(role, j)))) return j;
             if (prefix && !take && (!heldMask_ || Saved(role, j))) {
                 best = j;
                 take = prefix;
@@ -1436,6 +1448,13 @@ class PairedReduce {
             const uint32_t info = LocalRows().GetValue(i);
             if (!info) {
                 DataCopy(out, Payload(rank_, L::member + slot * L::raw), rawBytes);
+            } else if (!(frames_ & (1U << p)) && wire::OrderedDense(L::Group(role, t))) {
+                // The peer's ordered commit covers both directory and data.
+                // The original codec image goes straight into the reducer.
+                packed = info & 255U;
+                const uint64_t at = Rx(p, L::Group(role, t)) + uint64_t(info >> 8U) * 512U;
+                DataCopy(out, Payload(rank_, at), packed * 512U);
+                p_->Add(GetBlockIdx() >= groupCores ? prof::last_wqe : trace::frame_rows, 1ULL << 32U);
             } else {
                 const uint32_t n = info & 255U;
                 const uint64_t at = (frames_ & (1U << p)) ? L::frames + uint64_t(slot) * L::frameStride :
@@ -1684,6 +1703,7 @@ class PairedReduce {
     __aicore__ inline uint32_t Choose(Pending& work, uint32_t role)
     {
         const uint32_t first = work.Next();
+        const bool refresh = activeRole_ != role || wave_ != first / 8U;
         StartWave(first, lane_.count, role);
         uint32_t pending = work.Rows(first);
         if (pending & completeRows_) return first + uint32_t(__builtin_ctz(pending & completeRows_));
@@ -1698,7 +1718,12 @@ class PairedReduce {
             pending = fresh & (0U - fresh);
             work.probed |= uint64_t(pending) << first;
         }
-        const uint32_t j = TryPick(role, first, pending);
+        // A new snapshot already covers every possible input for this
+        // ordered bucket. A revisit without a fresh DMA must poll again.
+        const uint32_t token = lane_.token(first);
+        const bool cached = refresh && h >= 1024U && token >= 32U && udmaPeers_ == 255U &&
+                            wire::OrderedDense(L::Group(role, token));
+        const uint32_t j = TryPick(role, first, pending, cached);
         if (j == UINT32_MAX) work.Miss(first);
         return j;
     }

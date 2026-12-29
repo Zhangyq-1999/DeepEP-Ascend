@@ -60,6 +60,26 @@ static void returnSchedule() {
     constexpr auto a = EncoderBuckets(0), b = EncoderBuckets(1), sq = EncoderBuckets(2);
     static_assert(!(a & b) && !((a | b) & sq));
     static_assert((a | b | sq) == (UINT32_MAX << 3));
+    // Ordered delivery is a property of the group, even if this peer
+    // runs a smaller team or a helper has to return an uncompressed row.
+    for (unsigned group = 0; group < 32; ++group) {
+        assert(OrderedDense(group) == bool((a | b) & (1U << group)));
+        assert(!OrderedDense(group) || !(sq & (1U << group)));
+        if (group >= 4 && !(group & 2)) assert(OrderedDense(group));
+    }
+    // Reusing a fresh snapshot must consume exactly the K prefix that
+    // a scalar walk could consume. Do not skip over a missing member.
+    for (unsigned slots = 0; slots < 256; ++slots) {
+        for (unsigned arrived = 0; arrived < 256; ++arrived) {
+            unsigned expected = 0;
+            for (unsigned bits = slots; bits; bits &= bits - 1U) {
+                const unsigned bit = bits & (0U - bits);
+                if (!(arrived & bit)) break;
+                expected |= bit;
+            }
+            assert(ReadyPrefix(slots, arrived) == expected);
+        }
+    }
     for (unsigned wave=1; wave<8; ++wave) {
         assert((a >> (4*wave) & 3U) == 1U);
         assert((b >> (4*wave) & 3U) == 2U);

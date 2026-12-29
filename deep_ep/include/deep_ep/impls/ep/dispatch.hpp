@@ -2699,28 +2699,41 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
     auto* dst = ctx.view.peer_ptr(other) + ctx.window_offset;
     auto* wire = ub->buffers.sender.wire;
     uint64_t foldTicks = 0U;
-    // Prefetch one packet ahead. Keep a whole window in the existing wire
-    // lanes, so fold and fanout use exactly the same bytes. No second GM read.
-    for (uint32_t first = stripe.begin; first < stripe.end; first += Layout::kSenderLanes) {
-        const uint32_t end = math::min<uint32_t>(first + Layout::kSenderLanes, stripe.end);
-        asc_copy_gm2ub_align(wire, src + uint64_t(first) * stride, 1U, stride, 0U, 0U, false,
-                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
-        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
+    // Reserve a private ticket in the last wire lane. The mirror reads
+    // headers only, so its completion does not depend on expert fanout.
+    constexpr uint32_t window = Layout::kSenderLanes - 1U;
+    auto* ticket = wire + window * stride;
+    uint32_t first = stripe.begin;
+    do {
+        const uint32_t end = math::min<uint32_t>(first + window, stripe.end);
+        const uint32_t rows = end - first;
+        if (rows) {
+            const uint32_t bytes = rows * stride;
+            asc_copy_gm2ub_align(wire, src + uint64_t(first) * stride, 1U, bytes, 0U, 0U, false,
+                                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+            Sync<PIPE_MTE2, PIPE_S>();
+            Sync<PIPE_S, PIPE_MTE3>();
+            asc_copy_ub2gm_align(dst + image + first * stride + header, wire + header, rows, meta,
+                                 asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+        }
+        if (end == stripe.end) {
+            Sync<PIPE_MTE3, PIPE_S>();
+            auto* mark = reinterpret_cast<__ubuf__ uint32_t*>(ticket);
+            mark[0] = ctx.magic;
+            mark[1] = count;
+            mark[2] = ~ctx.magic;
+            Sync<PIPE_S, PIPE_MTE3>();
+            comm::Packet(ctx.view, other, ctx.window_offset + done, ticket, 32U, 7U, false);
+        }
+        // Empty stripes publish the length too, with no expert or fold rows.
+        if (!rows) {
+            Sync<PIPE_MTE3, PIPE_MTE2>();
+            break;
+        }
         for (uint32_t i = first; i < end; ++i) {
-            const uint32_t lane = (i - first) & 1U;
             auto* row = wire + (i - first) * stride;
-            if (i + 1U < end) {
-                asc_copy_gm2ub_align(row + stride, src + uint64_t(i + 1U) * stride, 1U, stride, 0U, 0U, false,
-                                     asc_load_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
-                asc_sync_notify(PIPE_MTE2, PIPE_S, event_t(lane ^ 1U));
-            }
-            asc_sync_wait(PIPE_MTE2, PIPE_S, event_t(lane));
             auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(row + header);
             auto* idx = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
-            asc_sync_notify(PIPE_S, PIPE_MTE3, event_t(lane));
-            asc_sync_wait(PIPE_S, PIPE_MTE3, event_t(lane));
-            asc_copy_ub2gm_align(dst + image + i * stride + header, row + header, 1U, meta,
-                                 asc_store_l2_cache_mode::NOTALLOC_CLEAN, meta, meta);
             uint32_t sent = 0U;
             for (uint32_t j = 0U; j < hdr[5]; ++j) {
                 const uint32_t entry = idx[j * 2U], expert = ep32_roce::RouteExpert(entry), peer = expert / experts;
@@ -2739,19 +2752,11 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         // The fold's V -> MTE3 -> MTE2 chain also retires all outbound
         // packet reads before the next window can overwrite these lanes.
         save_ep32_folds<Layout, true>(ctx, ub, input, role, qp, count, {first, end}, ~0ULL, &foldTicks);
-    }
+        first = end;
+    } while (first < stripe.end);
 #ifdef DEEPEP_EP32_STAGES
     if (stripe.begin != stripe.end) ctx.profile->Detail(89U + role, foldTicks);
 #endif
-    // Lane two may still be a packet source until the last window drains.
-    Sync<PIPE_MTE3, PIPE_S>();
-    auto* mark = reinterpret_cast<__ubuf__ uint32_t*>(wire + 2U * stride);
-    mark[0] = ctx.magic;
-    mark[1] = count;
-    mark[2] = ~ctx.magic;
-    Sync<PIPE_S, PIPE_MTE3>();
-    comm::Packet(ctx.view, other, ctx.window_offset + done, wire + 2U * stride, 32U, 7U, false);
-    Sync<PIPE_MTE3, PIPE_MTE2>();
 }
 
 template <class Layout>

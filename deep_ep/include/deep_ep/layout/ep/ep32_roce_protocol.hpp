@@ -158,6 +158,19 @@ constexpr __aicore__ __forceinline__ uint32_t EncoderBuckets(uint32_t helper)
     }
     return mask;
 }
+// A helper stages a complete bucket. Only the SQ owner's rolling
+// buckets need in-band generation words to permit pre-SO consumption.
+// The choice follows the group even on a smaller team without helpers.
+constexpr __aicore__ __forceinline__ bool OrderedDense(uint32_t group)
+{
+    constexpr uint32_t assisted = EncoderBuckets(0U) | EncoderBuckets(1U);
+    return (assisted & (1U << group)) != 0U;
+}
+constexpr __aicore__ __forceinline__ uint32_t ReadyPrefix(uint32_t mask, uint32_t arrived)
+{
+    const uint32_t missing = mask & ~arrived;
+    return mask & ((missing & (0U - missing)) - 1U);
+}
 constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);

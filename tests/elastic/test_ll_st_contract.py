@@ -1233,7 +1233,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         source_begin=22000, output_done=26000, final_tokens=3)
     put(41, helper_begin=4000, helper_end=18000, helper_rows=25)
     put(48, route_post=(8192 << 32) | 1, cross_host_rdma_bytes=(8192 << 32) | 65536,
-        first_wqe=12, last_wqe=13, half_sent0=21200, half_sent1=26000)
+        first_wqe=12, last_wqe=(21 << 32) | 13, half_sent0=21200, half_sent1=26000)
     p = tmp_path / "overlap.json"
     st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
     posts = []
@@ -1270,6 +1270,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert tail["half_tokens_before_quiet"] == 0 and tail["half_last_quiet_us"] == 19
     assert tail["remote_helper_candidates"] == 27 and tail["remote_helper_packed"] == 23
     assert tail["remote_helper_late"] == tail["member_helper_late_rows"] == 3
+    assert cores[48]["ordered_dense_reads"] == tail["ordered_dense_reads"] == 21
+    assert tail["framed_reads"] == 13 and tail["prefix_reads"] == 12
     assert tail["member_helper_packed_rows"] == 25 and tail["last_member_helper_us"] == 17
     put(19, quiet_end=0)
     with pytest.raises(AssertionError, match="send/Quiet"):

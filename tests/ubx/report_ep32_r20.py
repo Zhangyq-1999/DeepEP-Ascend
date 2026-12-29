@@ -89,6 +89,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
     mixed = row["route_post"] if late else 0
     stats = row["cross_host_rdma_bytes"] if late else 0
     probes = row["same_host_peer_mte_bytes"] if not scatter else 0
+    member_reads = row["last_wqe" if scatter else "raw_members"]
     runs = row["helper_rows"] if qp else 0
     sizes = [(runs >> (16 * i)) & 65535 for i in range(3)]
     payload = row["push_begin"] if qp else 0
@@ -109,7 +110,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         local_member_first_submit_us=stamp("half_sent5") if sender else "",
         final_half_seen7_us=stamp("half_seen7" if scatter else "expert_first_read"),
         prefix_consumed=row["first_wqe" if scatter else "packed_members"],
-        frame_consumed=row["last_wqe" if scatter else "raw_members"],
+        frame_consumed=member_reads & 0xffffffff, ordered_dense_reads=member_reads >> 32,
         incremental_steps=row["scatter_read_end_or_prefix_steps"] if not scatter else 0,
         early_local_inputs=(row["partial_tokens"] >> (0 if scatter else 16)) & 65535,
         final_ahead_tokens=row["partial_tokens"] >> 32, helper_final_tokens=row["final_tokens"],
@@ -570,6 +571,11 @@ def combine_tails(path):
                        remote_helper_candidates=total(rows, "remote_helper_candidates"),
                        remote_helper_packed=total(rows, "remote_helper_packed"),
                        remote_helper_late=total(rows, "remote_helper_late"),
+                       ordered_dense_reads=total(rows, "ordered_dense_reads"),
+                       framed_reads=total(rows, "frame_consumed"),
+                       prefix_reads=total(rows, "prefix_consumed"),
+                       gather_member_poll_max_us=edge(owners, "member_poll_ticks_us"),
+                       gather_half_tail_us=edge(owners, "half_sent7_us"),
                        last_member_helper_us=edge(rows, "helper_end_us"),
                        first_final_worker_us=edge(rows, "source_begin_us", min),
                        last_core_quiet_begin_us=last.get("quiet_begin_us", ""),
