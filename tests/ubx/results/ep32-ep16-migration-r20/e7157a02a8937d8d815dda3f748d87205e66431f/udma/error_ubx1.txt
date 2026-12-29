@@ -1,0 +1,38 @@
+  Building wheel for ascend-deepep (pyproject.toml): started
+  Building wheel for ascend-deepep (pyproject.toml): finished with status 'error'
+  error: subprocess-exited-with-error
+  
+  × Building wheel for ascend-deepep (pyproject.toml) did not run successfully.
+  │ exit code: 1
+      86 warnings generated.
+      In file included from <WORK>/ep32-r20-src/csrc/kernels/combine/low_latency.cpp:15:
+      <WORK>/ep32-r20-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:2313:75: error: use of undeclared identifier 'topk'
+                                            (uint64_t(token) * routesPerToken + topk) * strideBytes;
+                                                                                ^
+      97 warnings generated.
+            ^
+      In file included from <WORK>/ep32-r20-src/csrc/kernels/combine/low_latency.cpp:15:
+      <WORK>/ep32-r20-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:2313:75: error: use of undeclared identifier 'topk'
+                                            (uint64_t(token) * routesPerToken + topk) * strideBytes;
+                                                                                ^
+      86 warnings generated.
+      [ 42%] Building CXX object CMakeFiles/deepep_clos_kernels.dir<WORK>/ep32-r20-src/csrc/direct/kernels/combine/combine.cpp.o
+      97 warnings and 1 error generated.
+      gmake[5]: *** [CMakeFiles/deepep_kernel_ll_plain.dir/build.make:93: CMakeFiles/deepep_kernel_ll_plain.dir<WORK>/ep32-r20-src/csrc/kernels/combine/low_latency.cpp.o] Error 1
+      gmake[5]: *** Waiting for unfinished jobs....
+      [ 50%] Building CXX object CMakeFiles/deepep_clos_kernels.dir<WORK>/ep32-r20-src/csrc/direct/kernels/combine/combine_udma.cpp.o
+      In file included from <WORK>/ep32-r20-src/csrc/direct/kernels/dispatch/dispatch_udma.cpp:5:
+      In file included from <WORK>/pr45-dc-20261223/src/third-party/shmem/install/shmem/include/shmem.h:16:
+                                   ^
+      1 warning generated.
+      gmake[4]: *** [CMakeFiles/Makefile2:92: CMakeFiles/deepep_kernel_ll_plain.dir/all] Error 2
+      gmake[4]: *** Waiting for unfinished jobs....
+      In file included from <WORK>/ep32-r20-src/csrc/direct/kernels/combine/combine.cpp:5:
+      In file included from <WORK>/pr45-dc-20261223/src/third-party/shmem/install/shmem/include/shmem.h:16:
+      In file included from <WORK>/pr45-dc-20261223/src/third-party/shmem/install/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+      [ 57%] Linking CXX shared library libdeepep_clos_kernels.so
+      [ 57%] Built target deepep_clos_kernels
+      gmake[3]: *** [Makefile:91: all] Error 2
+      gmake[2]: *** [CMakeFiles/device_build.dir/build.make:70: CMakeFiles/device_build] Error 2
+      gmake[1]: *** [CMakeFiles/Makefile2:91: CMakeFiles/device_build.dir/all] Error 2
+      gmake: *** [Makefile:136: all] Error 2

@@ -1,0 +1,45 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_EP16_MIGRATION_R20.md",
+  "branch": "agent1/ep32-ep16-full-migrate-r19",
+  "commit": "e7157a02a8937d8d815dda3f748d87205e66431f",
+  "status": "blocked_at_build",
+  "build_result": "failed",
+  "nodes": {
+    "ubx1": {
+      "container": "zyq_deepep_ubx1",
+      "git_status_dirty_tracked": 0,
+      "build_log": "/data00/zyq/build_r20_node0.log"
+    },
+    "ubx2": {
+      "container": "zyq_deepep",
+      "git_status_dirty_tracked": 0,
+      "build_log": "/data00/zyq/build_r20_node1.log"
+    }
+  },
+  "environment": {
+    "hardware": "2x Ascend 950 UBX, 16 NPU per node, EP32",
+    "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "python": "3.11.18",
+    "venv": "/data00/zyq/ep32-round5-venv/bin/python",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+    "shmem_submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_libsha256": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+    "spot_cache_libsha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250"
+  },
+  "command": "cd /data00/zyq/ep32-r20-src && /data00/zyq/ep32-round5-venv/bin/python -m pip install . --no-build-isolation --no-deps --no-cache-dir --force-reinstall",
+  "first_error": {
+    "file": "deep_ep/include/deep_ep/impls/ep/dispatch.hpp",
+    "line": 2313,
+    "column": 75,
+    "message": "error: use of undeclared identifier 'topk'",
+    "target": "deepep_kernel_ll_plain (csrc/kernels/combine/low_latency.cpp)",
+    "source_line": "(uint64_t(token) * routesPerToken + topk) * strideBytes;"
+  },
+  "runtime": {
+    "r20_plan_run": false,
+    "bs_runs": [],
+    "npu_used": false,
+    "wheel_built": false
+  }
+}
