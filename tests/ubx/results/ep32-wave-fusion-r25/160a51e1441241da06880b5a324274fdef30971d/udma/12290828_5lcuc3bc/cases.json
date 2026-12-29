@@ -1,0 +1,107 @@
+{
+  "world_size": 32,
+  "case_count": 7,
+  "routes": [
+    "normal"
+  ],
+  "cases": [
+    {
+      "case_id": 0,
+      "config": {
+        "B": 1,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 1,
+      "config": {
+        "B": 32,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 2,
+      "config": {
+        "B": 64,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 3,
+      "config": {
+        "B": 128,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 4,
+      "config": {
+        "B": 256,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 5,
+      "config": {
+        "B": 448,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 6,
+      "config": {
+        "B": 512,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    }
+  ]
+}

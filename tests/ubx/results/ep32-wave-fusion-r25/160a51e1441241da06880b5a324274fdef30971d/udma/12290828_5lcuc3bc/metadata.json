@@ -1,0 +1,42 @@
+{
+  "all_correctness": "passed",
+  "backend": "rdma",
+  "cann": "9.2.T101",
+  "cases_bs": [
+    1,
+    32,
+    64,
+    128,
+    256,
+    448,
+    512
+  ],
+  "clock_alignment": "all rows state=ready, records_complete=true (see clock_alignment.csv)",
+  "command": "bash /work/run_r25_node.sh <0|1> -> timeout -k 30 3300 bash tests/ubx/run_ep32_r20.sh 1 32 64 128 256 448 512",
+  "env": {
+    "DEEPEP_EP32_UDMA": "1",
+    "DEEPEP_LL_BACKEND": "rdma",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "MASTER_PORT": "33200"
+  },
+  "exit_rc": 0,
+  "l2_cache_lib_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250",
+  "model": "H4096 E640 TopK8 cap512 normal seed0 BF16; dispatch smooth shared INT8; combine BF16 expert output",
+  "nodes": 2,
+  "npu": "Ascend950 16 per node, 2x16 (NODE_RANK 0/1)",
+  "profile_method": "StaticKernel + ACLGraph, clock-align graph, cache flush per iteration, 5 warmup + 10 measured, tail5 32-rank mean, only target kernel",
+  "python_version": "3.11.18",
+  "raw_evidence_kept_on_nodes": true,
+  "run_id": "12290828_5lcuc3bc",
+  "schema": "deepep_ep32_r25_result_metadata.v1",
+  "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809 (v1.7.0-79-gb41a8fa5)",
+  "source_branch": "agent1/ep32-wave-fusion-r25",
+  "source_commit": "160a51e1441241da06880b5a324274fdef30971d",
+  "torch_npu_version": "2.7.1.post11.dev20261111",
+  "torch_version": "2.7.1+cpu",
+  "wheel_node0_sha256": "36b856330663463de094167732b3d5307baeb869056aabdc96dc57a6b2e6e250",
+  "wheel_node1_sha256": "42456894d3b22e7737b198b81db9a6c2527a328125c53a449641cf3d95a4b878",
+  "world_size": 32
+}
