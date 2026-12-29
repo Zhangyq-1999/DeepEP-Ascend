@@ -90,6 +90,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
     stats = row["cross_host_rdma_bytes"] if late else 0
     probes = row["same_host_peer_mte_bytes"] if not scatter else 0
     member_reads = row["last_wqe" if scatter else "raw_members"]
+    progress = row["scatter_read_end_or_prefix_steps"] if not scatter else 0
     runs = row["helper_rows"] if qp else 0
     sizes = [(runs >> (16 * i)) & 65535 for i in range(3)]
     payload = row["push_begin"] if qp else 0
@@ -111,7 +112,9 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         final_half_seen7_us=stamp("half_seen7" if scatter else "expert_first_read"),
         prefix_consumed=row["first_wqe" if scatter else "packed_members"],
         frame_consumed=member_reads & 0xffffffff, ordered_dense_reads=member_reads >> 32,
-        incremental_steps=row["scatter_read_end_or_prefix_steps"] if not scatter else 0,
+        incremental_steps=progress & 65535,
+        owner_prefetches=(progress >> 16) & 65535, relay_prefetches=(progress >> 32) & 65535,
+        prefetch_ready=(progress >> 48) & 65535,
         early_local_inputs=(row["partial_tokens"] >> (0 if scatter else 16)) & 65535,
         final_ahead_tokens=row["partial_tokens"] >> 32, helper_final_tokens=row["final_tokens"],
         first_local_fold_us=stamp("partial_first_token"), second_slot_fold_us=stamp("partial_last_token"),
@@ -491,6 +494,12 @@ def dispatch_tails(path):
                 for name in ("prefix_join_end_us", "prefix_ready_us", "prefix_loaded_us", "tasks_built_us"):
                     out[name] = latest(receivers, name)
                 out["max_task_build_us"] = latest(receivers, "task_build_us")
+                # Compare matched cores. Subtracting two rank maxima can
+                # silently compare the count time and task time of different cores.
+                for label, begin, end in (("count_to_tasks_max_us", "recv_count_end_us", "tasks_built_us"),
+                                          ("ready_to_scan_max_us", "prefix_ready_us", "prefix_loaded_us")):
+                    out[label] = max((float(r[end]) - float(r[begin]) for r in receivers
+                                      if r.get(begin) and r.get(end)), default="")
             if "paired_route_seen_us" in rows[0]:
                 out.update(paired_route_seen_us=latest(paired, "paired_route_seen_us"),
                            direct_fanout_end_us=latest(rows, "direct_fanout_end_us"),
@@ -574,6 +583,9 @@ def combine_tails(path):
                        ordered_dense_reads=total(rows, "ordered_dense_reads"),
                        framed_reads=total(rows, "frame_consumed"),
                        prefix_reads=total(rows, "prefix_consumed"),
+                       owner_prefetches=total(owners, "owner_prefetches"),
+                       relay_prefetches=total(owners, "relay_prefetches"),
+                       prefetch_ready=total(owners, "prefetch_ready"),
                        gather_member_poll_max_us=edge(owners, "member_poll_ticks_us"),
                        gather_half_tail_us=edge(owners, "half_sent7_us"),
                        last_member_helper_us=edge(rows, "helper_end_us"),

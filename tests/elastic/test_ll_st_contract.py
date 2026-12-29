@@ -1221,7 +1221,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         put(i, entry=1000, end=30000 + i, role=0 if i < 32 else 4, magic=layout["magic"], bs=512)
     # One two-row run, including a negative signed int64 trace word.
     raw_post = 1250 | (448 << 17) | (200 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
-    put(19, init_done=3000, helper_begin=raw_post - (1 << 64))
+    put(19, init_done=3000, helper_begin=raw_post - (1 << 64),
+        scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
     put(19, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
         helper_rows=1 << 16, push_begin=14336, partial_send_first=23000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
@@ -1272,6 +1273,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert tail["remote_helper_late"] == tail["member_helper_late_rows"] == 3
     assert cores[48]["ordered_dense_reads"] == tail["ordered_dense_reads"] == 21
     assert tail["framed_reads"] == 13 and tail["prefix_reads"] == 12
+    assert cores[19]["incremental_steps"] == 3
+    assert (tail["owner_prefetches"], tail["relay_prefetches"], tail["prefetch_ready"]) == (4, 5, 6)
     assert tail["member_helper_packed_rows"] == 25 and tail["last_member_helper_us"] == 17
     put(19, quiet_end=0)
     with pytest.raises(AssertionError, match="send/Quiet"):

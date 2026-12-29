@@ -756,6 +756,10 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
                           kSameCardDoneOffset + kSameCardDoneBytes <= kRelayData.relayOffset + kRelayData.relayBytes),
                      "Dispatch same-card relay exceeds relay reserve");
     static constexpr int kCountTxBytes = layout_t::kCountTxBytes;
+    // One warp keeps a contiguous slice per lane in registers. Receiver 0
+    // reuses the retired count TX allocation for the public expert totals.
+    static constexpr bool kLocalPrefix = kEp32RankPrepack && kExperts % 32U == 0 &&
+        kExperts <= 1024U && layout_t::kNumLocalExperts * sizeof(int64_t) <= kCountTxBytes;
     static constexpr int kPayloadBytes = int(layout_t::kData.packedPayloadBytes);
     static constexpr int kTokenStride = int(layout_t::kData.tokenStride);
     // Receiver lanes carry the metadata tail right after the packet.
@@ -880,10 +884,10 @@ __aicore__ inline void count_stage_begin(DispatchContext& ctx, CountPhaseState& 
     // 表现为 ready 轮询多等十几微秒。
     __gm__ uint8_t* local = ctx.view.local_ptr() + st.state_offset;
     st.state_gm = local;
-    // EP32 receivers can acquire the actual output prefix after the same
-    // per-fragment commit. The output remains immutable until Combine.
-    st.recv_cnt_workspace_gm = Layout::kEp32RankPrepack ? ctx.send_counts :
-                               local + layout_t::kCountLayout.prefixOffset;
+    // Local scans need immutable counts until the last receiver loads them.
+    // Only the final inclusive scan is exposed through send_counts.
+    st.recv_cnt_workspace_gm = Layout::kEp32RankPrepack && !Layout::kLocalPrefix ?
+        ctx.send_counts : local + layout_t::kCountLayout.prefixOffset;
     // Memory's count reductions add integer bit patterns as FP32 subnormals.
     st.original_overflow_mode = uint64_t(asc_get_ctrl()) & (1ULL << 60U);
     asc_set_ctrl(uint64_t(asc_get_ctrl()) & ~(1ULL << 60U));
@@ -1435,7 +1439,7 @@ __aicore__ inline void count_wait_cumsum_flag(DispatchContext& ctx, __ubuf__ Lay
     // This barrier opens only after every receiver has completed GetCumSum, so
     // each publisher may reclaim its own subtotal slot. The next use of this
     // bank then starts from zeros without an extra epoch tag.
-    if (newAivId < activeCumSumCores_) {
+    if (!Layout::kLocalPrefix && newAivId < activeCumSumCores_) {
         Store(stateGM_ + layout_t::kCountLayout.cumsumOffset + newAivId * UB_ALIGN,
               clean_ + newAivId * UB_ALIGN_DATA_COUNT, UB_ALIGN);
     }
@@ -1529,6 +1533,12 @@ __aicore__ inline void count_gather_recv_sum(DispatchContext& ctx, __ubuf__ Layo
 
     Sync<PIPE_S, PIPE_V>();
     GatherWords(dense_, snapshot_, recStatusNumPerCore_, 1);
+    if constexpr (Layout::kLocalPrefix) {
+        Sync<PIPE_V, PIPE_MTE3>();
+        Store(st.recv_cnt_workspace_gm + st.start_status_index * sizeof(uint32_t),
+              dense_, recStatusNumPerCore_ * sizeof(uint32_t));
+        return;
+    }
     Sync<PIPE_V, PIPE_S>();
 
     // Compute the relative prefix while outgoing cnt may still be in flight.
@@ -1562,30 +1572,21 @@ __aicore__ inline void count_complete_recv_prefix(DispatchContext& ctx, __ubuf__
 
     if (recStatusNumPerCore_ == 0U) return;
     uint32_t newAivId = aivId_ - aivUsedAllToAll_;
-    // 当前 UB 中是片段内前缀；先等待所有片段总数，再累加编号更小接收核的总数。
-    // 这样得到全 rank 接收表中的基址，各核可独立修正自己负责的片段。
-    if (profile_) profile_->Mark<26>();  // w26: cumsum_peer_join_begin
-    const uint32_t offset = count_get_cumsum(ctx, ub, st, newAivId);
-    if (profile_) profile_->Mark<27>();  // w27: cumsum_peer_join_clear_issue_end
-    if (layout_t::kPackedFrames) count_clear_dispatch_status(ctx, ub, st);
-
-    if (recStatusNumPerCore_ != 0U) {
-        for (uint32_t i = 0; i < recStatusNumPerCore_; ++i) {
-            dense_[i] += offset;
-        }
+    if (profile_) profile_->Mark<26>();
+    if constexpr (!Layout::kLocalPrefix) {
+        const uint32_t offset = count_get_cumsum(ctx, ub, st, newAivId);
+        if (layout_t::kPackedFrames) count_clear_dispatch_status(ctx, ub, st);
+        for (uint32_t i = 0; i < recStatusNumPerCore_; ++i) dense_[i] += offset;
         Sync<PIPE_S, PIPE_MTE3>();
-        // sendCountsOut 写的是累计前缀，而非单条记录的原始发送数量。
         Store(sendCountsOutGM_ + startStatusIndex_ * sizeof(int32_t), dense_, recStatusNumPerCore_ * sizeof(int32_t));
-
         if constexpr (!Layout::kEp32RankPrepack)
             Store(recvCntWorkspaceGM_ + startStatusIndex_ * sizeof(int32_t), dense_,
                   recStatusNumPerCore_ * sizeof(int32_t));
+        Sync<PIPE_MTE3, PIPE_V>();  // sumSlot_ held the asynchronous subtotal
     }
-
-    // 发布前缀完成标记前，先等待旧片段总数发送不再读取 sumSlot_，
-    // 再复用它构造标记；前缀写入与完成标记之间保留原 MTE3 顺序约束。
-    // This is the first overwrite of the asynchronous local-sum publication.
-    Sync<PIPE_MTE3, PIPE_V>();
+    if (profile_) profile_->Mark<27>();
+    // All fragments must be visible before their ready words. Local scans
+    // publish counts here and need no earlier cross-core subtotal exchange.
     Fill(sumSlot_, 1U, math::align(aivUsedCumSum_, 8U) * UB_ALIGN_DATA_COUNT);
     Sync<PIPE_V, PIPE_MTE3>();
     asc_sync_pipe(PIPE_MTE3);
@@ -1640,6 +1641,11 @@ __aicore__ inline void count_complete_cumsum(DispatchContext& ctx, __ubuf__ Layo
     if (profile_) profile_->Mark<28>();  // w28: prefix_ready_wait_begin
     count_wait_cumsum_flag(ctx, ub, st);
     if (profile_) profile_->Mark<29>();  // w29: prefix_ready_wait_clear_issue_end
+    if constexpr (Layout::kLocalPrefix) {
+        // Every receiver has consumed its input frames before publishing.
+        if (layout_t::kPackedFrames) count_clear_dispatch_status(ctx, ub, st);
+        return;
+    }
     // 仅接收组的第 0 核写公开专家计数，避免多核重复写同一输出。
     // 每个专家最后一个来源 rank 的前缀即该专家结束位置，直接输出累计数。
     if (receiver == 0U) {
@@ -3570,6 +3576,34 @@ __aicore__ inline void receiver_export_packet_trace(DispatchContext&, __ubuf__ L
 }
 #endif
 
+// One contiguous slice per lane. Integer sums preserve empty bins and
+// repeated destinations in the original expert-major, source-minor order.
+template <uint32_t Width>
+__simt_vf__ __launch_bounds__(32) inline void ScanReceiveCounts(
+        __ubuf__ int32_t* counts, __ubuf__ int64_t* totals, bool publish)
+{
+    const uint32_t lane = threadIdx.x, base = lane * Width;
+    int32_t sums[Width], carry = 0;
+    #pragma unroll
+    for (uint32_t j = 0; j < Width; ++j) {
+        carry += counts[base + j];
+        sums[j] = carry;
+    }
+    #pragma unroll
+    for (uint32_t d = 1U; d < 32U; d <<= 1U) {
+        const int32_t prev = asc_shfl_up(carry, d, 32);
+        if (lane >= d) carry += prev;
+    }
+    const int32_t before = carry - sums[Width - 1U];
+    #pragma unroll
+    for (uint32_t j = 0; j < Width; ++j) counts[base + j] = before + sums[j];
+    if (publish) {
+        asc_syncthreads();
+        if (lane < Width)
+            totals[lane] = counts[lane * 32U + 31U] - (lane ? counts[lane * 32U - 1U] : 0);
+    }
+}
+
 template <class Layout>
 __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, ReceiverPhaseState& st,
                                    __gm__ uint8_t* prefixGM) {
@@ -3587,8 +3621,19 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
     // Count UB users are drained; the receiver section reuses that space.
     st.receiver = ctx.core.index - recvCoreNum_;
     count_ub::Load(prefix_, prefixGM, experts_ * sizeof(int32_t));
-    asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-    asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
+    if constexpr (Layout::kLocalPrefix) {
+        auto* totals = reinterpret_cast<__ubuf__ int64_t*>(ub->count_tx);
+        Sync<PIPE_MTE2, PIPE_V>();
+        asc_vf_call<ScanReceiveCounts<experts_ / 32U>>(dim3(32), prefix_, totals, !st.receiver);
+        if (!st.receiver) {
+            Sync<PIPE_V, PIPE_MTE3>();
+            count_ub::Store(ctx.send_counts, prefix_, experts_ * sizeof(int32_t));
+            count_ub::Store(ctx.expert_token_nums, totals, (experts_ / 32U) * sizeof(int64_t));
+        }
+        Sync<PIPE_V, PIPE_S>();
+    } else {
+        Sync<PIPE_MTE2, PIPE_S>();
+    }
     if (profile) profile->Mark<30>();  // w30: receive_prefix_loaded_after_MTE2_S
     // Physical source slots are capacity-M partitions. The PUT inbox is B-based,
     // so TERMINAL metadata must decode each row with this same M stride.

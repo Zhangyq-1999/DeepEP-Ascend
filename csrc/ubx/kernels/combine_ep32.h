@@ -1195,21 +1195,43 @@ class PairedReduce {
     uint32_t frames_ = 0U, prefixes_ = 0U, udmaPeers_ = 0U;
     uint32_t completeRows_ = 0U;
     static constexpr uint32_t snapshotUb = rxMaps + 512U;
-    // Put all four reads on MTE2 before the single handoff to SIMT.
-    __aicore__ inline void ReadWindow(uint32_t j, uint32_t role, uint32_t begin, uint32_t count)
+    // A Gather alternates two independent sources. Queue the next
+    // snapshot while MTE3 drains the current payload or RoCE posts its
+    // descriptors. The publication path never waits for the new VF.
+    bool queuedWindow_ = false;
+    __aicore__ inline void IssueWindow(uint32_t j, uint32_t role, const wire::Lane& source,
+                                       LocalTensor<uint8_t> routes)
     {
-        const uint32_t t = lane_.token(j);
+        const uint32_t t = source.token(j), count = source.count - j < 8U ? source.count - j : 8U;
+        auto snapshot = ub_[snapshotUb];
+        auto* words = reinterpret_cast<__ubuf__ uint32_t*>(Ptr(snapshot));
+        auto* slots = reinterpret_cast<__ubuf__ uint32_t*>(LocalRows().GetPhyAddr());
+        Fence<HardEvent::S_MTE2>();
+        if (t < 32U || h < 1024U) {
+            const uint32_t step = source.step ? source.step : 1U;
+            DataCopy(snapshot, Gm(rank_, L::memberFlag + L::Slot(role, t, 0U) * 32U),
+                     DataCopyParams{uint16_t(count), 8U, uint16_t(8U * (step - 1U)), 0U});
+            Fence<HardEvent::MTE2_V>();
+            asc_vf_call<Snapshot>(dim3(64), words, slots, 8U * count, epoch_);
+            return;
+        }
+        const bool paired = role >= 2U && DirectTeam();
+        const uint32_t lo = paired ? wire::ReturnStart(source.count, GetBlockIdx() / lanes) : 0U;
+        const uint32_t hi = paired && lo + 2U < count ? lo + 2U : count;
         const uint64_t base = RxTag(0U, L::Group(role, t));
         const DataCopyParams peers{8U, 1U, uint16_t(L::groups * L::directoryBytes / 32U - 1U), 0U};
-        DataCopy(ub_[snapshotUb], Gm(rank_, base + signalOffset), peers);
-        DataCopy(ub_[snapshotUb + 256U], Gm(rank_, base + mapOffset + ((t >> 3U) & 7U) * 32U), peers);
-        // Keep the directory's original bit positions. Only fetch the
-        // local and half records belonging to this consumer.
-        DataCopy(ub_[snapshotUb + 512U + begin * 256U],
-                 Gm(rank_, L::memberFlag + L::Slot(role, t + begin, 0U) * 32U), count * 256U);
-        if (!(role & 1U))
-            DataCopy(ub_[snapshotUb + 2560U + begin * 32U],
-                     Gm(rank_, L::halfFlag + HalfKey(role, j + begin) * 32U), count * 32U);
+        DataCopy(snapshot, Gm(rank_, base + signalOffset), peers);
+        DataCopy(snapshot[256U], Gm(rank_, base + mapOffset + ((t >> 3U) & 7U) * 32U), peers);
+        DataCopy(snapshot[512U + lo * 256U], Gm(rank_, L::memberFlag + L::Slot(role, t + lo, 0U) * 32U),
+                 (hi - lo) * 256U);
+        if (!(role & 1U)) {
+            const uint32_t key = (role >> 1U) * L::rows + source.index(j + lo);
+            DataCopy(snapshot[2560U + lo * 32U], Gm(rank_, L::halfFlag + key * 32U), (hi - lo) * 32U);
+        }
+        Fence<HardEvent::MTE2_V>();
+        asc_vf_call<DecodeWindow>(dim3(64), words,
+            reinterpret_cast<__ubuf__ const uint32_t*>(Ptr(routes[j * 40U])), slots,
+            reinterpret_cast<__ubuf__ uint32_t*>(HalfOffsets().GetPhyAddr()), lo, hi, role, rank_ & 7U, epoch_);
     }
     __aicore__ inline void StartWave(uint32_t j, uint32_t n, uint32_t role)
     {
@@ -1218,33 +1240,18 @@ class PairedReduce {
         wave_ = j / 8U;
         loaded_ = encoded_ = halfReady_ = halfPacked_ = completeRows_ = 0U;
         frames_ = prefixes_ = 0U;
-        const uint32_t t = lane_.token(j), count = n - j < 8U ? n - j : 8U;
+        directReady_ = 0U;
+        // A short lane gives a Gather team at most one token. Reuse the
+        // K-prefix probe for just its live slots and skip the full-lane VF.
+        if (role >= 2U && DirectTeam() && lane_.step && n <= 4U) return;
+        const uint64_t begin = p_->Clock();
+        if (!queuedWindow_) IssueWindow(j, role, lane_, routes_);
+        Fence<HardEvent::V_S>();
         auto snapshot = ub_[snapshotUb];
         auto result = snapshot.template ReinterpretCast<uint32_t>();
-        auto* words = reinterpret_cast<__ubuf__ uint32_t*>(Ptr(snapshot));
-        auto* slots = reinterpret_cast<__ubuf__ uint32_t*>(LocalRows().GetPhyAddr());
-        const auto begin = p_->Clock();
-        Fence<HardEvent::S_MTE2>();
-        if (t < 32U || h < 1024U) {
-            const uint32_t step = lane_.step ? lane_.step : 1U;
-            DataCopy(snapshot, Gm(rank_, L::memberFlag + L::Slot(role, t, 0U) * 32U),
-                     DataCopyParams{uint16_t(count), 8U, uint16_t(8U * (step - 1U)), 0U});
-            Fence<HardEvent::MTE2_V>();
-            asc_vf_call<Snapshot>(dim3(64), words, slots, 8U * count, epoch_);
-            Fence<HardEvent::V_S>();
+        if (lane_.token(j) < 32U || h < 1024U) {
             directReady_ = snapshot.template ReinterpretCast<uint64_t>().GetValue(256U);
         } else {
-            // Only Gather roles use the pair assignment. A final reducer
-            // or a local relay can consume the entire eight-row window.
-            const bool paired = role >= 2U && DirectTeam();
-            const uint32_t lo = paired ? wire::ReturnStart(n, GetBlockIdx() / lanes) : 0U;
-            const uint32_t hi = paired && lo + 2U < count ? lo + 2U : count;
-            ReadWindow(j, role, lo, hi - lo);
-            Fence<HardEvent::MTE2_V>();
-            asc_vf_call<DecodeWindow>(dim3(64), words,
-                reinterpret_cast<__ubuf__ const uint32_t*>(Ptr(routes_[j * 40U])), slots,
-                reinterpret_cast<__ubuf__ uint32_t*>(HalfOffsets().GetPhyAddr()), lo, hi, role, rank_ & 7U, epoch_);
-            Fence<HardEvent::V_S>();
             directReady_ = snapshot.template ReinterpretCast<uint64_t>().GetValue(352U);
             const uint32_t halves = result.GetValue(706U);
             udmaPeers_ |= halves >> 16U;
@@ -1256,6 +1263,7 @@ class PairedReduce {
                     p_->Add(trace::windows, (uint64_t(__builtin_popcountll(directReady_)) << 32U) + 1U);
             }
         }
+        queuedWindow_ = false;
         p_->Elapsed(prof::member_poll_ticks, begin);
     }
     __aicore__ inline uint32_t Producer(uint32_t j, uint32_t k)
@@ -1704,9 +1712,15 @@ class PairedReduce {
     {
         const uint32_t first = work.Next();
         const bool refresh = activeRole_ != role || wave_ != first / 8U;
+        const bool usedPrefetch = queuedWindow_;
         StartWave(first, lane_.count, role);
         uint32_t pending = work.Rows(first);
-        if (pending & completeRows_) return first + uint32_t(__builtin_ctz(pending & completeRows_));
+        if (pending & completeRows_) {
+            if constexpr (Profile) {
+                if (role >= 2U && usedPrefetch) p_->Add(trace::incremental, 1ULL << 48U);
+            }
+            return first + uint32_t(__builtin_ctz(pending & completeRows_));
+        }
         // Bound time spent on a blocked wave. Rotate misses within each
         // wave as well as across waves, including incomplete MTE senders.
         if (activeBs_ >= 256U) {
@@ -1727,7 +1741,18 @@ class PairedReduce {
         if (j == UINT32_MAX) work.Miss(first);
         return j;
     }
-    __aicore__ inline void SendHalf(uint32_t role, Pending& work, uint32_t j, bool& posted)
+    // An outstanding read always belongs to the next nonempty role.
+    // Its pending set cannot change until the next Choose on this core.
+    __aicore__ inline void PrefetchOther(RouteSet& next, uint32_t role)
+    {
+        if (!next.work.todo || next.lane.step || !DirectTeam()) return;
+        const uint32_t first = next.work.Next();
+        IssueWindow(first, role, next.lane, ub_[role == 2U ? hostRoutesUb : halfRoutesUb]);
+        queuedWindow_ = true;
+        if constexpr (Profile) p_->Add(trace::incremental, 1ULL << (role == 2U ? 16U : 32U));
+    }
+    __aicore__ inline void SendHalf(uint32_t role, Pending& work, uint32_t j, bool& posted,
+                                    RouteSet* owner = nullptr)
     {
         const uint32_t key = HalfKey(role, j), offset = key * L::raw, first = j & ~7U;
 #if defined(DEEPEP_EP32_UDMA)
@@ -1753,6 +1778,7 @@ class PairedReduce {
         const uint32_t rows = r - j;
         bytes += StoreHalf(role, r - 1U, rows - 1U, offset + bytes, queue, previous);
         work.Finish(first, ((1U << rows) - 1U) << (j & 7U));
+        if (owner) PrefetchOther(*owner, 2U);
         const uint32_t marks = rows * 32U;
         // MTE-only relays publish a single contiguous ready range after
         // all its payloads. Never wait for a second token to fill a pair.
@@ -1941,7 +1967,8 @@ class PairedReduce {
     // The 56-AIV shape has one physical QP per block. Each of the
     // four teams owns disjoint rows in a common eight-token window.
     __aicore__ inline bool DirectTeam() { return GetBlockNum() == 56U; }
-    __aicore__ inline void ProduceRun(Pending& work, uint64_t original, uint32_t j, uint32_t limit)
+    __aicore__ inline void ProduceRun(Pending& work, uint64_t original, uint32_t j, uint32_t limit,
+                                      RouteSet& relay)
     {
         const uint32_t first = j & ~7U;
         const uint32_t base = DirectTeam() ? wire::ReturnStart(lane_.count, GetBlockIdx() / lanes) : 0U;
@@ -1969,6 +1996,7 @@ class PairedReduce {
             r = joinRow_;
         } while (r != UINT32_MAX);
         bytes += StoreReturn(prior, rows - 1U, L::tx + off + bytes, formats, previous);
+        PrefetchOther(relay, 3U);
         PostRun(off, tag, bytes, formats, rows);
         WaveEnd(prof::subtotal_post0, first / 8U);
     }
@@ -2021,9 +2049,9 @@ class PairedReduce {
                 SelectSet(set, other ? halfRoutesUb : hostRoutesUb);
                 const uint32_t j = Choose(set.work, other ? 3U : 2U);
                 if (j == UINT32_MAX) continue;
-                if (other) SendHalf(3U, set.work, j, posted);
+                if (other) SendHalf(3U, set.work, j, posted, &host);
                 else {
-                    ProduceRun(set.work, original, j, limit);
+                    ProduceRun(set.work, original, j, limit, relay);
                     limit = parallel ? 2U : 3U;
                 }
                 preferRelay = !other;
