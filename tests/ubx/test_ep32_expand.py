@@ -228,6 +228,16 @@ int main() {
             unsigned src=rank^(role*8), count=actual[src>>3];
             auto image=role&1 ? plan.mirror+(role/2)*512*pitch : role ? plan.rx : plan.tx;
             for(unsigned t=0;t<count;++t) {
+                if ((role&1) && Sim::DirectStripe(count)) {
+                    auto* f=reinterpret_cast<unsigned*>(local+image+t*64);
+                    for(unsigned k=0;k<8;++k) if(enabled(t,k)) {
+                        auto peer=expertOf(src,t,k)/20;
+                        f[k]=1000+k;
+                        f[8]|=1U<<(((peer^src)/8)*8+k);
+                        f[9]|=(peer%8)<<(k*3);
+                    }
+                    continue;
+                }
                 auto row=local+image+t*pitch;
                 auto h=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
                 auto idx=reinterpret_cast<unsigned*>(row+d.relayReadIndexWireOffset);
@@ -294,9 +304,9 @@ int main() {
                 if(!(role&1)) {
                     assert(posted[src>>4][t]==unsigned(!direct && mirror));
                     if(direct) {
-                        auto image=plan.mirror+(role/2)*512*pitch+t*pitch+d.headerWireOffset;
+                        auto image=plan.mirror+(role/2)*512*pitch+t*64;
                         auto* meta=reinterpret_cast<unsigned*>(counts[(rank^8)&15]+image);
-                        assert(meta[0]==src && meta[1]==t && meta[3]==1);
+                        assert(std::equal(meta,meta+10,f));
                     }
                 }
             }

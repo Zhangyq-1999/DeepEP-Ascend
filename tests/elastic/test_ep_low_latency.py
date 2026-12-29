@@ -1156,9 +1156,11 @@ def verify_ep32_folds(words, capacity, rank, routes, experts):
             if role & 1 and not ((expected[8] >> (role * 8)) & 255) and actual == [0] * 10:
                 continue
             if actual != expected:
+                first_rows = [words[at:at + 10] for at in
+                              (32 + r * min(capacity, 8) * pitch for r in range(4))]
                 raise AssertionError(f"EP32 fold rank={rank} source={source} role={role} token={t} "
                                      f"lane={lane} row={row} byte={4 * start} headers={headers} "
-                                     f"words={actual} expected={expected}")
+                                     f"words={actual} expected={expected} first_rows={first_rows}")
 
 
 def verify_group4_source_metadata(handle, args, world, rank, routes):

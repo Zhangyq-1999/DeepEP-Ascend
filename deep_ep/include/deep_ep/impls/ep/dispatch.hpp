@@ -2538,7 +2538,8 @@ __simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__ubuf__ const uint
 
 template <class Layout>
 __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub, uint64_t input,
-        uint32_t role, uint32_t qp, uint32_t count, ep32_roce::Stripe stripe, uint64_t valid)
+        uint32_t role, uint32_t qp, uint32_t count, ep32_roce::Stripe stripe, uint64_t valid,
+        uint64_t mirrorImage = 0U)
 {
     if constexpr (Layout::kNumTopk == 8U) {
         using L = typename Layout::layout_t;
@@ -2555,20 +2556,42 @@ __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub
         // packets and QP workspace untouched until their transfers retire.
         auto* headers = reinterpret_cast<__ubuf__ uint8_t*>(&ub->workspace.phases);
         auto* rows = headers + n * meta;
-        if (n) {
-            auto* src = ctx.view.local_ptr() + ctx.window_offset + input +
-                        uint64_t(stripe.begin) * data.tokenStride + data.headerWireOffset;
-            asc_copy_gm2ub_align(headers, src, n, meta, 0U, 0U, false,
-                                 asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, data.tokenStride, meta);
+        // Short sources send the same logical plan to the other local
+        // half. Its stripe already has token order, so no second SIMT pass.
+        // Each active row uses 40 B in a private 64 B slot of the old image.
+        const uint64_t offset = uint64_t(stripe.begin) * 64U;
+        if (mirrorImage && (role & 1U)) {
+            if (n)
+                asc_copy_gm2ub_align(rows + 32U, ctx.view.local_ptr() + ctx.window_offset + mirrorImage + offset,
+                                     n, 40U, 0U, 0U, false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, 64U, 64U);
+            Sync<PIPE_MTE2, PIPE_S>();
+            if (!qp) {
+                auto* length = reinterpret_cast<__ubuf__ uint32_t*>(rows);
+                length[0] = count + 1U;
+                for (uint32_t i = 1; i < 8U; ++i) length[i] = 0U;
+            }
+            Sync<PIPE_S, PIPE_MTE3>();
+        } else {
+            if (n) {
+                auto* src = ctx.view.local_ptr() + ctx.window_offset + input +
+                            uint64_t(stripe.begin) * data.tokenStride + data.headerWireOffset;
+                asc_copy_gm2ub_align(headers, src, n, meta, 0U, 0U, false,
+                                     asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, data.tokenStride, meta);
+            }
+            // Also orders reuse after the previous stripe when QP0 has only a length.
+            Sync<PIPE_MTE2, PIPE_V>();
+            const uint32_t threads = n > 28U ? 256U : n ? ((n + 3U) >> 2U) * 32U : 32U;
+            asc_vf_call<StoreFoldRows<L::kNumLocalExperts, meta / 4U, index / 4U>>(
+                dim3(threads), reinterpret_cast<__ubuf__ const uint32_t*>(headers),
+                reinterpret_cast<__ubuf__ uint32_t*>(rows), uint32_t(ctx.view.rank) ^ (role << 3U),
+                count, stripe.begin, n, valid);
+            Sync<PIPE_V, PIPE_MTE3>();
+            if (mirrorImage && n) {
+                auto* peer = ctx.view.peer_ptr(uint32_t(ctx.view.rank) ^ 8U) + ctx.window_offset;
+                asc_copy_ub2gm_align(peer + mirrorImage + offset, rows + 32U, n, 40U,
+                                     asc_store_l2_cache_mode::NOTALLOC_CLEAN, 64U, 64U);
+            }
         }
-        // Also orders reuse after the previous stripe when QP0 has only a length.
-        Sync<PIPE_MTE2, PIPE_V>();
-        const uint32_t threads = n > 28U ? 256U : n ? ((n + 3U) >> 2U) * 32U : 32U;
-        asc_vf_call<StoreFoldRows<L::kNumLocalExperts, meta / 4U, index / 4U>>(
-            dim3(threads), reinterpret_cast<__ubuf__ const uint32_t*>(headers),
-            reinterpret_cast<__ubuf__ uint32_t*>(rows), uint32_t(ctx.view.rank) ^ (role << 3U),
-            count, stripe.begin, n, valid);
-        Sync<PIPE_V, PIPE_MTE3>();
         auto* dst = ctx.relay_read_index;
         if (!qp)
             asc_copy_ub2gm_align(dst + role * 32U, rows, 1U, 32U,
@@ -2590,24 +2613,30 @@ __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub
     }
 }
 
-// Direct fanout for a short source. Only the header and K directory
+// Direct fanout for a short source. Only the encoded fold rows
 // cross to the opposite local reducer. Expert packets never bounce there.
 // The receiver expands repeated destinations using the existing slot planes.
 template <class Layout>
 __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ uint8_t* wire,
         uint32_t source, uint32_t count, ep32_roce::Stripe stripe,
-        uint64_t input, uint64_t image, uint64_t done,
+        uint64_t input, uint64_t done,
         uint32_t& fm, uint32_t& clos, uint32_t& self)
 {
     using L = typename Layout::layout_t;
     constexpr auto data = L::kData;
     constexpr uint32_t stride = uint32_t(data.tokenStride), experts = L::kNumLocalExperts;
     constexpr uint32_t header = data.headerWireOffset;
-    constexpr uint32_t meta = data.relayReadIndexWireOffset - header + 64U;
     const uint32_t rank = ctx.view.rank, other = rank ^ 8U;
     auto* src = ctx.view.local_ptr() + ctx.window_offset + input;
-    auto* dst = ctx.view.peer_ptr(other) + ctx.window_offset;
     auto* mark = reinterpret_cast<__ubuf__ uint32_t*>(wire + 2U * stride);
+    // Mirror consumers, including empty lanes, need only the directory.
+    // Do not serialize their plan on expert packet delivery.
+    mark[0] = ctx.magic;
+    mark[1] = count;
+    mark[2] = ~ctx.magic;
+    Sync<PIPE_MTE3, PIPE_S>();
+    Sync<PIPE_S, PIPE_MTE3>();
+    comm::Packet(ctx.view, other, ctx.window_offset + done, wire + 2U * stride, 32U, 7U, false);
     uint32_t busy = 0U;
     if (stripe.begin < stripe.end) {
         asc_copy_gm2ub_align(wire, src + stripe.begin * stride, 1U, stride, 0U, 0U, false,
@@ -2631,8 +2660,6 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ uint8_t* wire
         auto* idx = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
         asc_sync_notify(PIPE_S, PIPE_MTE3, event_t(lane));
         asc_sync_wait(PIPE_S, PIPE_MTE3, event_t(lane));
-        asc_copy_ub2gm_align(dst + image + i * stride + header, row + header, 1U, meta,
-                             asc_store_l2_cache_mode::NOTALLOC_CLEAN, meta, meta);
         uint32_t sent = 0U;
         for (uint32_t j = 0U; j < hdr[5]; ++j) {
             const uint32_t entry = idx[j * 2U], expert = ep32_roce::RouteExpert(entry), peer = expert / experts;
@@ -2652,12 +2679,6 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ uint8_t* wire
     }
     for (uint32_t lane = 0; lane < 2U; ++lane)
         if (busy & (1U << lane)) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(lane));
-    mark[0] = ctx.magic;
-    mark[1] = count;
-    mark[2] = ~ctx.magic;
-    Sync<PIPE_MTE3, PIPE_S>();
-    Sync<PIPE_S, PIPE_MTE3>();
-    comm::Packet(ctx.view, other, ctx.window_offset + done, wire + 2U * stride, 32U, 7U, false);
     Sync<PIPE_MTE3, PIPE_MTE2>();
 }
 
@@ -2736,13 +2757,12 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
         if (direct) {
-            save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
+            save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL, image);
             if (!mirror) {
-                short_fanout<Layout>(ctx, wire, source, count, stripe, input, image, done, fm, clos, self);
+                short_fanout<Layout>(ctx, wire, source, count, stripe, input, done, fm, clos, self);
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(94U, ctx.profile->Clock());
-                constexpr uint32_t headerBytes = data.relayReadIndexWireOffset - data.headerWireOffset + 64U;
-                ctx.profile->Detail(95U, (stripe.end - stripe.begin) * headerBytes + 32U);
+                ctx.profile->Detail(95U, (stripe.end - stripe.begin) * 40U + 32U);
 #endif
             }
             continue;
