@@ -136,6 +136,7 @@ static void scheduling() {
             unsigned relay = RelayTeam(n, team);
             assert(relay < 4);
             auto group = valid & ReturnRows(n, relay);
+            assert(__builtin_popcountll(group) <= 16);
             assert(!(covered & group));
             if (n <= 2 && group) assert(!(valid & ReturnRows(n, team)));
             covered |= group;

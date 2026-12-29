@@ -301,3 +301,37 @@ int main() {
     subprocess.run([compiler, "-std=c++17", "-O2", *(["-DDEEPEP_EP32_STAGES"] if stages else []),
                     "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True, timeout=10)
+
+
+def test_paired_count_records(tmp_path):
+    compiler = shutil.which("c++")
+    if not compiler:
+        pytest.skip("Requires C++17")
+    root = Path(__file__).resolve().parents[2]
+    code = (root / "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp").read_text()
+    start = code.index("inline void EmitPairCounts")
+    function = code[start:code.index("\n}", start) + 2]
+    source = tmp_path / "count.cpp"
+    source.write_text(r"""
+#include <cassert>
+#include <cstdint>
+#include <initializer_list>
+#define __ubuf__
+struct { unsigned x; } threadIdx;
+""" + function + r"""
+int main() {
+    uint16_t hist[128] = {};
+    uint32_t counts[322];
+    for (auto& x:counts) x=~0U;
+    for(unsigned n: {0U, 1U, 32U, 512U}) {
+        for(unsigned i=1;i<=40;++i) hist[i] = (n*i) % 513;
+        for(threadIdx.x=0;threadIdx.x<64;++threadIdx.x) EmitPairCounts(counts,hist);
+        for(unsigned i=0;i<320;++i)
+            assert(counts[i] == (i%8==0 ? 0x3f800000U : i%8==1 ? hist[i/8+1] : 0U));
+        assert(counts[320]==~0U && counts[321]==~0U);
+    }
+}
+""")
+    exe = tmp_path / "count"
+    subprocess.run([compiler, "-std=c++17", str(source), "-o", str(exe)], check=True)
+    subprocess.run([exe], check=True)

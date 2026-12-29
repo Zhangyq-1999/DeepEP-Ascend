@@ -1971,7 +1971,10 @@ class PairedReduce {
                     ProduceRun(set.work, original, j, limit);
                     limit = 3U;
                 }
-                preferRelay = !other;
+                // Keep a completed neighbour on the same snapshot. An
+                // incomplete wave always yields to the opposite role.
+                const uint32_t ready = set.work.Rows(j & ~7U) & completeRows_;
+                preferRelay = ready ? other : !other;
                 break;
             }
         }

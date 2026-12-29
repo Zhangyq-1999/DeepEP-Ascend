@@ -2478,13 +2478,25 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, count * 32U, count * 32U);
             Sync<PIPE_MTE2, PIPE_V>();
         }
-        CountPhaseState state{};
-        const uint32_t local = ctx.num_tokens;
-        ctx.num_tokens = count;
-        count_slots(ctx, ub, state, reinterpret_cast<__ubuf__ uint32_t*>(wire), peer * L::kNumLocalExperts,
-                    2U * L::kNumLocalExperts, false, false);
-        ctx.num_tokens = local;
-        Sync<PIPE_S, PIPE_MTE3>();
+#ifdef DEEPEP_EP32_UDMA
+        if (L::kNumLocalExperts == 20U && count * Layout::kNumTopk <= Layout::kNumMaxTokensPerRank) {
+            auto* histogram = ub->workspace.phases.count.histogram;
+            histogram_accumulate_u16(ub->workspace.routes, histogram, int(count * Layout::kNumTopk),
+                                     int(peer * L::kNumLocalExperts), 40);
+            asc_sync_pipe(PIPE_V);
+            asc_vf_call<ep32_roce::EmitPairCounts>(dim3(64), reinterpret_cast<__ubuf__ uint32_t*>(wire), histogram);
+            Sync<PIPE_V, PIPE_MTE3>();
+        } else
+#endif
+        {
+            CountPhaseState state{};
+            const uint32_t local = ctx.num_tokens;
+            ctx.num_tokens = count;
+            count_slots(ctx, ub, state, reinterpret_cast<__ubuf__ uint32_t*>(wire), peer * L::kNumLocalExperts,
+                        2U * L::kNumLocalExperts, false, false);
+            ctx.num_tokens = local;
+            Sync<PIPE_S, PIPE_MTE3>();
+        }
     } else {
         asc_copy_gm2ub_align(wire, rx, 1U, bytes, 0U, 0U, false,
                              asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);

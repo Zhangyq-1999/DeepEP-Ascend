@@ -9,6 +9,19 @@
 namespace deep_ep::ep32_roce {
 inline constexpr aclshmemx_udma_op_config_t deferRo{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_RO};
 
+// Convert the histogram into 40 count records in parallel. The caller
+// bounds the whole route list by capacity, including duplicate experts.
+__simt_vf__ __launch_bounds__(64) inline void EmitPairCounts(__ubuf__ uint32_t* out,
+        __ubuf__ const uint16_t* histogram)
+{
+    const uint32_t i = threadIdx.x;
+    if (i >= 40U) return;
+    out[i * 8U] = 0x3f800000U;
+    out[i * 8U + 1U] = histogram[i + 1U];
+#pragma unroll
+    for (uint32_t j = 2U; j < 8U; ++j) out[i * 8U + j] = 0U;
+}
+
 // Each generation half is encoded as an exact FP32 integer in [65536,131071].
 // Opposite pairs cancel in the existing eight-word flag sum. No frame clear,
 // extra wire bytes or change to the expert receive decoder.

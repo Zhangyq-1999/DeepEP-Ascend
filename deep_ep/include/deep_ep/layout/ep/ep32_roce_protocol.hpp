@@ -150,16 +150,16 @@ constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);
 }
-// The lane still owns one contiguous 8-token receive window. When it
-// has four or more waves, distribute whole waves to retain long runs.
-// For short lanes, use independent slices of each window instead.
+// Two teams split each long wave into disjoint four-row runs. Alternate
+// the team pair by wave so the last eight rows have two SQ owners while
+// each owner still has at most sixteen sends and private staging slots.
 constexpr __aicore__ __forceinline__ uint32_t ReturnStart(uint32_t n, uint32_t team)
 {
-    return n > 24U ? 0U : team * (n <= 4U ? 1U : 2U);
+    return n > 24U ? (team & 1U) * 4U : team * (n <= 4U ? 1U : 2U);
 }
 constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t team)
 {
-    return n > 24U ? LaneWave(team) | LaneWave(team + 4U) :
+    return n > 24U ? 0x000f000f000f000fULL << ((team >> 1U) * 8U + ReturnStart(n, team)) :
            (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
 }
 // A short remote half can use a team that owns no primary row. Permute
