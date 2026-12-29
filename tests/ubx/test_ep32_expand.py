@@ -335,3 +335,80 @@ int main() {
     exe = tmp_path / "count"
     subprocess.run([compiler, "-std=c++17", str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True)
+
+
+def test_local_fm_delivery(tmp_path):
+    """Replay actual UBMem and UDMA peer selection including repeated tokens."""
+    compiler = shutil.which("c++")
+    if not compiler:
+        pytest.skip("Requires C++17")
+    root = Path(__file__).resolve().parents[2]
+    code = (root / "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp").read_text()
+    start = code.index("    __aicore__ inline void CopyRows")
+    end = code.index("    // The paired card can forward", start)
+    source = tmp_path / "fanout.cpp"
+    source.write_text(r"""
+#include <algorithm>
+#include <cstdint>
+#include <cassert>
+#include <cstring>
+#define __gm__
+#define __ubuf__
+#define __aicore__
+#define DEEPEP_EP32_STAGES
+#define asc_copy_gm2ub_align(dst,src,n,size,...) std::memcpy(dst,src,size)
+#define asc_copy_ub2gm_align(dst,src,n,size,...) std::memcpy(dst,src,size)
+#define asc_sync_notify(...) ((void)0)
+#define asc_sync_wait(...) ((void)0)
+using event_t=unsigned;
+namespace math {using std::min;}
+constexpr unsigned stride=64;
+struct View {
+    unsigned rank;
+    uint8_t dst[32][64*stride];
+    uint8_t* peer_ptr(unsigned r){return dst[r];}
+};
+struct Fanout {
+    struct {View view; unsigned window_offset; struct {unsigned index;} core;} ctx;
+    struct {unsigned dispatchOffset;} data;
+    struct UB {struct {struct {uint8_t wire[2*stride];} sender;} buffers;} scratch, *ub=&scratch;
+    static constexpr unsigned qps=8,depth=8,batch=8;
+    unsigned self=0, fm=0, issued[32]={};
+    void Send(unsigned p,uint8_t* src,uint32_t* list,unsigned n) {
+        assert((p>>3)==(ctx.view.rank>>3));
+        assert((p^ctx.view.rank)>(ctx.core.index<8 ? 2U:0U));
+        issued[p]+=n;
+        for(unsigned j=0;j<n;++j)
+            std::memcpy(ctx.view.dst[p]+(list[j]>>9)*stride,src+(list[j]&511)*stride,stride);
+    }
+""" + code[start:end] + r"""
+};
+int main(){
+    uint8_t src[64*stride];
+    for(unsigned t=0;t<64;++t) std::memset(src+t*stride,t+1,stride);
+    for(unsigned rank=0;rank<32;++rank) for(unsigned core=0;core<24;++core) {
+        Fanout f{};
+        f.ctx.view.rank=rank;
+        f.ctx.core.index=core;
+        unsigned list[512]={},sizes[8],slot=0,busy=0;
+        for(unsigned i=0;i<8;++i){
+            sizes[i]=(rank*3+i*7+core)%19;
+            for(unsigned j=0;j<sizes[i];++j) list[64*i+j]=(j<<9)+(j/2+i);
+        }
+        f.Serve(src,list,sizes,16,slot,busy);
+        unsigned direct=0;
+        for(unsigned i=0;i<8;++i){
+            unsigned p=(rank&~7u)|i;
+            bool viaMte=(rank^p)<=(core<8 ? 2U : 0U);
+            if(viaMte && p!=rank) direct+=sizes[i];
+            assert(f.issued[p]==(viaMte ? 0 : sizes[i]));
+            for(unsigned j=0;j<sizes[i];++j)
+                assert(!std::memcmp(f.ctx.view.dst[p]+stride*j,src+(j/2+i)*stride,stride));
+        }
+        assert(f.self==sizes[rank&7] && f.fm==direct);
+    }
+}
+""")
+    exe = tmp_path / "fanout"
+    subprocess.run([compiler, "-std=c++17", "-O2", str(source), "-o", str(exe)], check=True)
+    subprocess.run([exe], check=True)
