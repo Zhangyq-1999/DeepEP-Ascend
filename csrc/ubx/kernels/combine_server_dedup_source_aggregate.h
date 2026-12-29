@@ -9,6 +9,7 @@
 #include <ubx/kernels/ep_memory_server_dedup_combine_config.h>
 #include <ubx/kernels/dispatch_dedup_types.h>
 #include <ubx/kernels/combine_profile.h>
+#include <ubx/kernels/combine_server_dedup_reduce.h>
 
 namespace UbxCombine {
 using namespace AscendC;
@@ -234,28 +235,20 @@ private:
         SetFlag<HardEvent::MTE2_V>(lane);
     }
     template <class T>
-    __aicore__ inline void Aggregate(uint32_t token, uint32_t mask, uint32_t completed)
+    __aicore__ inline void AggregateScalar(uint32_t token, uint32_t mask)
     {
-        prof_->First(UbxCombineProfile::final_first_token);
-        prof_->Last(UbxCombineProfile::final_last_token);
-        prof_->Add(UbxCombineProfile::final_tokens);
-        uint32_t nextK = 0U, loaded = 0U;
+        uint32_t nextK = 0U, loaded = 0U, member = 0U;
         for (; nextK < k_ && loaded < inputLanes_; ++nextK)
             if (!enableDedup_ || ((mask >> nextK) & 1U)) Load(token, nextK, loaded++);
-        uint32_t member = 0U;
         for (uint32_t k = 0U; k < k_; ++k)
             if (!enableDedup_ || ((mask >> k) & 1U)) {
                 const uint32_t lane = (inputSequence_ + member) % inputLanes_;
-
                 WaitFlag<HardEvent::MTE2_V>(lane);
-
                 Cast(cast_, inputs_[finalLayout_.inputOffsets[lane] / 2U].template ReinterpretCast<T>(),
                      RoundMode::CAST_NONE, h_);
                 SetFlag<HardEvent::V_MTE2>(lane);
-
                 while (enableDedup_ && nextK < k_ && ((mask >> nextK) & 1U) == 0U) ++nextK;
                 if (nextK < k_) Load(token, nextK++, loaded++);
-
                 PipeBarrier<PIPE_V>();
                 const float weight = weights_.GetValue((token - begin_) * k_ + k);
                 if (member == 0U)
@@ -266,10 +259,95 @@ private:
                     Add(sum_, sum_, product_, h_);
                 }
                 PipeBarrier<PIPE_V>();
-
                 ++member;
             }
         inputSequence_ += member;
+    }
+    template <class T>
+    __aicore__ inline void Aggregate(uint32_t token, uint32_t mask, uint32_t completed)
+    {
+        prof_->First(UbxCombineProfile::final_first_token);
+        prof_->Last(UbxCombineProfile::final_last_token);
+        prof_->Add(UbxCombineProfile::final_tokens);
+        if (inputLanes_ < 2U || (h_ & 63U)) AggregateScalar<T>(token, mask);
+        else {
+        uint32_t slots[32U];
+        uint32_t members = 0U;
+        for (uint32_t k = 0U; k < k_; ++k)
+            if (!enableDedup_ || ((mask >> k) & 1U)) slots[members++] = k;
+
+        const uint32_t preload = members < inputLanes_ ? members : inputLanes_;
+        for (uint32_t i = 0U; i < preload; ++i) Load(token, slots[i], i);
+
+        uint32_t member = 0U;
+        while (member + 1U < members) {
+            const uint32_t laneA = (inputSequence_ + member) % inputLanes_;
+            const uint32_t laneB = (inputSequence_ + member + 1U) % inputLanes_;
+            WaitFlag<HardEvent::MTE2_V>(laneA);
+            WaitFlag<HardEvent::MTE2_V>(laneB);
+
+            const float weightA = weights_.GetValue((token - begin_) * k_ + slots[member]);
+            const float weightB = weights_.GetValue((token - begin_) * k_ + slots[member + 1U]);
+            auto rowA = inputs_[finalLayout_.inputOffsets[laneA] / 2U].template ReinterpretCast<T>();
+            auto rowB = inputs_[finalLayout_.inputOffsets[laneB] / 2U].template ReinterpretCast<T>();
+            if (dtype_ == UbxDispatch::DISPATCH_DEDUP_DATA_TYPE_FP16) {
+                if (member == 0U)
+                    ServerDedupReduction::AddTwo<true, true>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                             reinterpret_cast<__ubuf__ uint8_t*>(rowA.GetPhyAddr()),
+                                                             reinterpret_cast<__ubuf__ uint8_t*>(rowB.GetPhyAddr()), weightA,
+                                                             weightB, h_);
+                else
+                    ServerDedupReduction::AddTwo<true, false>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                              reinterpret_cast<__ubuf__ uint8_t*>(rowA.GetPhyAddr()),
+                                                              reinterpret_cast<__ubuf__ uint8_t*>(rowB.GetPhyAddr()), weightA,
+                                                              weightB, h_);
+            } else {
+                if (member == 0U)
+                    ServerDedupReduction::AddTwo<false, true>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                              reinterpret_cast<__ubuf__ uint8_t*>(rowA.GetPhyAddr()),
+                                                              reinterpret_cast<__ubuf__ uint8_t*>(rowB.GetPhyAddr()), weightA,
+                                                              weightB, h_);
+                else
+                    ServerDedupReduction::AddTwo<false, false>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                               reinterpret_cast<__ubuf__ uint8_t*>(rowA.GetPhyAddr()),
+                                                               reinterpret_cast<__ubuf__ uint8_t*>(rowB.GetPhyAddr()), weightA,
+                                                               weightB, h_);
+            }
+            SetFlag<HardEvent::V_MTE2>(laneA);
+            SetFlag<HardEvent::V_MTE2>(laneB);
+            if (member + inputLanes_ < members) Load(token, slots[member + inputLanes_], member + inputLanes_);
+            if (member + 1U + inputLanes_ < members)
+                Load(token, slots[member + 1U + inputLanes_], member + 1U + inputLanes_);
+            member += 2U;
+        }
+        if (member < members) {
+            const uint32_t lane = (inputSequence_ + member) % inputLanes_;
+            WaitFlag<HardEvent::MTE2_V>(lane);
+            const float weight = weights_.GetValue((token - begin_) * k_ + slots[member]);
+            auto row = inputs_[finalLayout_.inputOffsets[lane] / 2U].template ReinterpretCast<T>();
+            if (dtype_ == UbxDispatch::DISPATCH_DEDUP_DATA_TYPE_FP16) {
+                if (member == 0U)
+                    ServerDedupReduction::AddOne<true, true>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                             reinterpret_cast<__ubuf__ uint8_t*>(row.GetPhyAddr()), weight, h_);
+                else
+                    ServerDedupReduction::AddOne<true, false>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                              reinterpret_cast<__ubuf__ uint8_t*>(row.GetPhyAddr()), weight,
+                                                              h_);
+            } else {
+                if (member == 0U)
+                    ServerDedupReduction::AddOne<false, true>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                              reinterpret_cast<__ubuf__ uint8_t*>(row.GetPhyAddr()), weight, h_);
+                else
+                    ServerDedupReduction::AddOne<false, false>(reinterpret_cast<__ubuf__ float*>(sum_.GetPhyAddr()),
+                                                               reinterpret_cast<__ubuf__ uint8_t*>(row.GetPhyAddr()), weight,
+                                                               h_);
+            }
+            SetFlag<HardEvent::V_MTE2>(lane);
+            if (member + inputLanes_ < members) Load(token, slots[member + inputLanes_], member + inputLanes_);
+        }
+        PipeBarrier<PIPE_V>();
+        inputSequence_ += members;
+        }
         const uint32_t outputLane = finalLayout_.outputSlots[completed % outputLanes_];
 
         WaitFlag<HardEvent::MTE3_V>(outputLane);

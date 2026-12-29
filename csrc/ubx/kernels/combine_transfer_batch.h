@@ -3,7 +3,6 @@
 #pragma once
 #include <ubx/kernels/ll_transport.h>
 
-#include <ubx/kernels/combine_wqe_prepare.h>
 
 namespace UbxCombine {
 // One quiet per used peer before any GM slot is recycled. M5 may overlap
@@ -20,7 +19,6 @@ class TransferBatch {
         AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(7U);
     }
     AscendC::LocalTensor<uint8_t> workspace_, quiet_;
-    bool partial_ = false;
     __aicore__ inline void Retire()
     {
         if (!count_) return;
@@ -48,18 +46,8 @@ class TransferBatch {
         SetFlag<HardEvent::MTE3_S>(7U);
 
         auto scratch = workspace_[count_ * 128U];
-        PreparedWrite write;
-        bool prepared = false;
-        if (partial_) {
-            prepared = write.Prepare(peer, UbxTransport::RemoteAddress(args_, peer, offset), src, bytes_, scratch);
-        }
-
         WaitStage();
-
-        if (prepared)
-            write.Publish();
-        else
-            UbxTransport::Put(args_, peer, UbxTransport::RemoteAddress(args_, peer, offset), src, bytes_, scratch);
+        UbxTransport::Put(args_, peer, UbxTransport::RemoteAddress(args_, peer, offset), src, bytes_, scratch);
 
         peers_[peer / 32U] |= 1U << (peer % 32U);
         if (++count_ == capacity_) Retire();
@@ -85,7 +73,8 @@ public:
     }
     __aicore__ inline void EnablePrepare()
     {
-        partial_ = true;
+        // Public UDMA owns SQ construction and completion. Keep this method
+        // as a source-compatible no-op for the shared partial/relay path.
     }
     __aicore__ inline bool Pending() const
     {
