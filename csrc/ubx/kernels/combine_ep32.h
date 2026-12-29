@@ -684,7 +684,11 @@ class PairedReduce {
                                                        table.GetValue(3U * r + 2U));
                 }
                 const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
-                if (h < 1024U || peer == rank_) {
+                // With a single short row on this core there is no next
+                // load to overlap the codec. Its ordinary ready record
+                // already supports the lossless uncompressed member.
+                const bool oneDirect = rows <= senders && (job & 4095U) < 32U * 8U;
+                if (h < 1024U || peer == rank_ || oneDirect) {
                     Direct(peer, job & 16383U, first + r);
                     continue;
                 }
@@ -1923,26 +1927,34 @@ class PairedReduce {
             if (!planned_) PublishRoutes();
             else if (bs_ > 64U) Publish(rank_, RouteFlag(0U), 0U);
         }
+        bool primary = true, mirror = parallel;
+        uint32_t relayTeam = team;
         if (planned_ && parallel) {
             const uint32_t a = Source(lengths_[2]).count, b = Source(lengths_[3]).count;
-            if (wire::ReturnStart(a, team) >= a && wire::ReturnStart(b, team) >= b) return;
+            relayTeam = wire::RelayTeam(b, team);
+            primary = wire::ReturnStart(a, team) < a;
+            mirror = wire::ReturnStart(b, relayTeam) < b;
+            if (!primary && !mirror) return;
         }
-        const uint32_t n = ReadRoutes(2U);
+        const uint32_t n = primary ? ReadRoutes(2U) : 0U;
         if (!team && !planned_) ForwardRoutes(3U, n);
         p_->Mark(prof::partial_begin);
         RouteSet host, relay;
-        host.bs = activeBs_;
-        host.lane = lane_;
-        const uint64_t original = ActiveRows(2U, n) & (parallel ? wire::ReturnRows(n, team) : ~0ULL);
-        host.work.todo = original;
-        if (parallel) {
+        uint64_t original = 0U;
+        if (primary) {
+            host.bs = activeBs_;
+            host.lane = lane_;
+            original = ActiveRows(2U, n) & (parallel ? wire::ReturnRows(n, team) : ~0ULL);
+            host.work.todo = original;
+        }
+        if (mirror) {
             // Neither this half nor the paired owner waits for another
             // wave. Relay tasks only depend on expert rows.
             routes_ = ub_[halfRoutesUb];
             const uint32_t count = ReadRoutes(3U);
             relay.bs = activeBs_;
             relay.lane = lane_;
-            relay.work.todo = ActiveRows(3U, count) & wire::ReturnRows(count, team);
+            relay.work.todo = ActiveRows(3U, count) & wire::ReturnRows(count, relayTeam);
         }
         bool posted = false, preferRelay = true;
         uint32_t limit = 1U;

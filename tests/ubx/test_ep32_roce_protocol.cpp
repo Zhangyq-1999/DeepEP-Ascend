@@ -129,6 +129,19 @@ static void dispatchFolds() {
 }
 
 static void scheduling() {
+    for (unsigned n = 0; n <= 64; ++n) {
+        const uint64_t valid = n == 64 ? ~0ULL : (1ULL << n) - 1;
+        uint64_t covered = 0;
+        for (unsigned team = 0; team < 4; ++team) {
+            unsigned relay = RelayTeam(n, team);
+            assert(relay < 4);
+            auto group = valid & ReturnRows(n, relay);
+            assert(!(covered & group));
+            if (n <= 2 && group) assert(!(valid & ReturnRows(n, team)));
+            covered |= group;
+        }
+        assert(covered == valid);
+    }
     for (unsigned n : {8U, 16U, 24U, 28U}) {
         std::array<unsigned, 4 * qps> owners{};
         for (unsigned core = 0; core < n; ++core)

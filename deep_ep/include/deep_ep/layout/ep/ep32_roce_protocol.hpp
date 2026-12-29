@@ -162,6 +162,12 @@ constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t te
     return n > 24U ? LaneWave(team) | LaneWave(team + 4U) :
            (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
 }
+// A short remote half can use a team that owns no primary row. Permute
+// only the relay assignment, never the SQ or the host return slot.
+constexpr __aicore__ __forceinline__ uint32_t RelayTeam(uint32_t rows, uint32_t team)
+{
+    return rows <= 2U ? (team ^ rows) : team;
+}
 // Four bits per K-reduced row. Zero means absent, one is uncompressed.
 constexpr __aicore__ __forceinline__ uint32_t RunField(uint32_t j, uint32_t frames)
 {
