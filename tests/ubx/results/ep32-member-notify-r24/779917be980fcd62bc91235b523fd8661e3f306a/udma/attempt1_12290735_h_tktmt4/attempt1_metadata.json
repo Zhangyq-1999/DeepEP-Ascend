@@ -1,0 +1,42 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_MEMBER_NOTIFY_R24.md",
+  "round": "R24",
+  "attempt": "1",
+  "status": "failed_silent_process_termination_during_bs256_dispatch_graph",
+  "source_branch": "agent1/ep32-member-notify-r24",
+  "source_commit": "779917be980fcd62bc91235b523fd8661e3f306a",
+  "results_branch": "agent1/ep32-member-notify-r24-results",
+  "run_id": "12290735_h_tktmt4",
+  "environment": {
+    "nodes": "ubx1 + ubx2, 2x16 Ascend 950, world 32",
+    "config": "H4096 E640 TopK8 M512 BF16 Smooth shared INT8 dispatch, normal route seed 0",
+    "env": "DEEPEP_NATIVE_ROCE=1 DEEPEP_LL_BACKEND=rdma DEEPEP_EP32_UDMA=1 DEEPEP_LL_REFERENCE_PROFILE=OFF MASTER_ADDR=28.138.108.122 MASTER_PORT=33194 DEEPEP_SHMEM_ENDPOINT=tcp://28.138.108.122:33195",
+    "command": "bash /data00/zyq/run_r24_node.sh <0|1> -> bash tests/ubx/run_ep32_r20.sh 256 448 512 1 32 128",
+    "cann": "/usr/local/Ascend/cann-9.2.T101",
+    "python": "/data00/zyq/ep32-round5-venv/bin/python (3.11)",
+    "wheel": "ascend_deepep-0.1.0.dev5-cp311-cp311-linux_x86_64.whl",
+    "build": "python scripts/build_shmem.py --rebuild; pip wheel . --no-build-isolation --no-deps; pip install --force-reinstall --no-deps",
+    "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28ec0bf"
+  },
+  "timeline_utc": {
+    "launch": "2026-12-29T07:34:35Z",
+    "case0_bs256_prepare": "2026-12-29T07:35Z",
+    "case0_dispatch_check": "2026-12-29T07:38:09Z",
+    "case0_combine_check_0": "2026-12-29T07:38:24Z",
+    "case0_combine_check_1": "2026-12-29T07:38:45Z",
+    "case0_dispatch_graph_started": "2026-12-29T07:38:46Z",
+    "last_log_line_both_nodes": "2026-12-29T07:39:06Z",
+    "processes_gone_both_nodes": "~2026-12-29T07:39:36Z",
+    "roce_driver_mr_release_burst": "ubx1 15:39:36-15:39:39 CST; ubx2 15:39:59 CST",
+    "detected_by_poll": "2026-12-29T07:42:41Z"
+  },
+  "first_failure_stage": "case_00000 (BS256) phase dispatch.graph, after dispatch.check and combine.check.0/1 passed",
+  "error_observed": "none in logs; all rank processes and wrapper became defunct/SIGKILL-style on both nodes within seconds; no WRAP_RC, no traceback, no NPU/device error in /root/ascend/log, no OOM (cgroup memory.events oom_kill=0), cards 16/16 free after",
+  "passed_cases": [],
+  "evidence": {
+    "node0": "node0/ (log gz, plan, build log, run partial tgz with loaded_rank and progress jsonl, clock_graph dirs list)",
+    "node1": "node1/ (log gz, plan, build log, run partial tgz)",
+    "node_paths": "ubx1 /data00/zyq/r24_run_node0.log; ubx2 /data00/zyq/r24_run_node1.log; benchmark-runs/12290735_h_tktmt4"
+  },
+  "next_step": "retry attempt2 with fresh run_id, new port/shmem endpoint, fresh JIT cache"
+}
