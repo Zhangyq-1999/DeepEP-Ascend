@@ -12,6 +12,56 @@ def slices(batch):
     return 8 if batch == 1 else 4 if batch == 2 else 2 if batch <= 4 else 1
 
 
+def mixed_returns(out, row, role, core, cores, stamp):
+    """Decode the EP32 mixed workers without double-counting an SQ or a send."""
+    qp = role == "remote_reduce"
+    resident = role in ("remote_half", "local_half")
+    late = cores == 56 and 40 <= core < 56 and row["bs"] >= 256
+    mixed = resident or late
+    feed = row["route_post"] if mixed else 0
+    out.update(
+        feed_packed=feed & 0xffffffff, feed_raw=feed >> 32,
+        feed_first_us=stamp("first_wqe") if mixed else "",
+        feed_last_us=stamp("last_wqe") if mixed else "",
+        role_switches=row["rdma_packets"] if mixed else 0,
+        bypass_runs=row["quiet_begin"] if mixed else 0,
+        qp_wave_bypasses=row["half_sent0"] if qp else 0,
+        qp_assisted_rows=row["half_sent1"] if qp else 0,
+        qp_probe_count=row["half_sent2"] if qp else 0,
+        qp_live_probes=row["half_sent3"] if qp else 0,
+        final_ahead_tokens=row["partial_tokens"] >> 32,
+        early_local_inputs=(row["partial_tokens"] >> (16 if resident else 0)) & 65535,
+        first_local_fold_us=stamp("partial_first_token"),
+        second_slot_fold_us=stamp("partial_last_token"),
+        helper_final_tokens=row["final_tokens"] if role != "final" else 0,
+        relay_role=("remote" if core in range(8, 16) or core in range(40, 48) else "local") if mixed else "",
+    )
+    # Member reads on mixed cores may belong to either role. The two
+    # completion edges above identify the interval for prepared runs.
+    for i in range(8):
+        out.pop(f"feed_seen{i}_us", None)
+    if mixed:
+        out["route_post_us"] = out["quiet_begin_us"] = ""
+        out["first_wqe_us"] = out["last_wqe_us"] = ""
+        out["cross_host_rdma_bytes"] = out["rdma_packets"] = 0
+    out["partial_first_token_us"] = out["partial_last_token_us"] = ""
+    if late:
+        counts = row["cross_host_rdma_bytes"]
+        out["half_packed"] = counts & 65535
+        out["half_raw"] = (counts >> 16) & 65535
+        out["half_multimember_bytes"] = counts >> 32
+        out["partial_tokens"] = row["half_sent4"] & 0xffffffff
+        out["half_payload_bytes"] = row["half_sent4"] >> 32
+        for i in range(5, 8):
+            out[f"half_sent{i}_us"] = stamp(f"half_sent{i}")
+    elif resident:
+        out["partial_tokens"] = row["partial_tokens"] & 65535
+        out["half_payload_bytes"] = row["clos_bytes"] - 32 * out["partial_tokens"]
+    else:
+        out["partial_tokens"] = 0
+    out["half_single"] = out["partial_tokens"] - out["half_packed"] - out["half_raw"]
+
+
 def core_rows(path, operation, batch, tail):
     trace = json.loads(path.read_text())
     layout = trace["layout"]
@@ -204,6 +254,8 @@ def core_rows(path, operation, batch, tail):
                     if half:
                         out["half_multimember_bytes"] = row["raw_returns"]
                         out["raw_returns"] = out["merged_returns"] = 0
+                    if layout.get("mixed_returns"):
+                        mixed_returns(out, row, role, core, len(records), stamp)
             yield out
 
 

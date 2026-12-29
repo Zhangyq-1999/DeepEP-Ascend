@@ -43,6 +43,60 @@ static void codecModel(const std::vector<uint16_t>& raw, unsigned base, bool exp
     }
     assert(r==literals);
 }
+static void returnSchedule() {
+    // Verify that send reordering preserves bucket ownership, especially
+    // the partial last wave and sparse rows on a shorter paired source.
+    unsigned visited = 0U;
+    for (unsigned step = 0; step < ReduceLayout::groups; ++step) {
+        unsigned g = MemberOrder(step);
+        assert(g < 32 && !(visited & (1U << g)));
+        visited |= 1U << g;
+        if (step % 8 < 4) assert(g % 4 < 2);
+    }
+    assert(visited == UINT32_MAX);
+    uint64_t helpers = 0;
+    for (unsigned group : {1U, 2U, 5U, 6U}) {
+        const uint64_t assignment = FeedWaves(group);
+        assert(__builtin_popcountll(assignment) == 8 && !(helpers & assignment));
+        helpers |= assignment;
+    }
+    assert(helpers == assisted && helpers == 0xff00ff00ff00ff00ULL);
+    assert(lateHalves == 0xffffff0000000000ULL);
+
+    // Delayed rows may be packed later than higher row IDs. Physical
+    // offsets must still point to distinct, consecutive reservations.
+    std::mt19937 rng(29);
+    for (unsigned bs = 0; bs <= 512; ++bs) {
+        for (unsigned q = 0; q < qps; ++q) {
+            const auto lane = SourceLane(bs, q);
+            uint64_t valid = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
+            valid &= (uint64_t(rng()) << 32U) | rng();
+            uint64_t seen = 0;
+            for (uint64_t assignment : {~assisted, FeedWaves(1), FeedWaves(2), FeedWaves(5), FeedWaves(6)}) {
+                const uint64_t group = valid & assignment;
+                assert(!(seen & group));
+                seen |= group;
+                uint64_t used = 0;
+                for (uint64_t todo = group; todo;) {
+                    uint64_t ready = todo & ((uint64_t(rng()) << 32) | rng());
+                    if (!ready) ready = todo;
+                    const unsigned j = __builtin_ctzll(ready), first = j & ~7U;
+                    unsigned rows = (ready >> first) & 255U;
+                    unsigned pos = first + __builtin_popcount(unsigned((group ^ todo) >> first) & 255U);
+                    for (unsigned i = 0; rows && i < (lane.step ? 1U : 3U); ++i, rows &= rows - 1U) {
+                        const unsigned at = lane.step ? j : pos++;
+                        assert(at < lane.count && !(used & (1ULL << at)));
+                        assert(lane.token(at) < bs);
+                        used |= 1ULL << at;
+                        todo &= ~(1ULL << (first + __builtin_ctz(rows)));
+                    }
+                }
+            }
+            assert(seen == valid);
+        }
+    }
+}
+
 static void scheduling() {
     for (unsigned n : {8U, 16U, 24U, 28U}) {
         std::array<unsigned, 4 * qps> owners{};
@@ -209,6 +263,7 @@ static void scheduling() {
     }
 }
 int main() {
+    returnSchedule();
     // Every possible set of K holes. Include repeated ranks, same low
     // nibble across hosts, first and last exactly representable alias.
     for (unsigned mask = 0; mask < 256; ++mask)
