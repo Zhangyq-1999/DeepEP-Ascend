@@ -15,7 +15,9 @@ def test_expansion(tmp_path, stages):
     root = Path(__file__).resolve().parents[2]
     src = (root / "deep_ep/include/deep_ep/impls/ep/dispatch.hpp").read_text()
     start = src.index("template <class Layout>\n__aicore__ inline void expand_paired_counts")
-    function = src[start:src.index("template <class Layout, class XType>", start)]
+    mapper = src[src.index("template <uint32_t Experts, uint32_t Capacity, uint32_t Stride>"):
+                 src.index("// Stable physical slot positions")]
+    function = mapper + src[start:src.index("template <class Layout, class XType>", start)]
     # Two nodes, two eight-rank groups per node. The host model stores the
     # selected source image only. Expert destinations are checked on delivery.
     test = r"""
@@ -114,14 +116,21 @@ struct DispatchContext {
     uint8_t* relay_read_index=nullptr;
 };
 struct CountPhaseState {};
+// Model the vector histogram on the host. Check both the VF and the
+// capacity-checked path against the original route sequence below.
+template<unsigned Bins>
+void PairedCountRecords(const unsigned* ids, unsigned entries, unsigned first, unsigned* out) {
+    std::fill_n(out,8*Bins,0U);
+    for(unsigned i=0;i<Bins;++i) out[8*i]=0x3f800000;
+    for(unsigned i=0;i<entries;++i) {
+        unsigned bin=ids[i]-first;
+        if(bin<Bins) ++out[8*bin+1];
+    }
+}
 void count_slots(DispatchContext& ctx, Sim* sim, CountPhaseState&, uint32_t* out, unsigned start,
                  unsigned n, bool, bool) {
-    assert(ctx.num_tokens<=128);
-    for(unsigned i=0;i<n;++i) {
-        out[8*i]=0x3f800000; out[8*i+1]=(start+i)%320;
-        for(unsigned j=0;j<8*ctx.num_tokens;++j)
-            assert(sim->workspace.routes[j]==j+1);
-    }
+    assert(ctx.num_tokens<=128 && n==40);
+    PairedCountRecords<40>(sim->workspace.routes,8*ctx.num_tokens,start,out);
 }
 unsigned seen[4][512][8], posted[2][512], actual[4], packets[2][512];
 unsigned expertOf(unsigned source, unsigned token, unsigned slot) {
@@ -166,6 +175,25 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
 }
 """ + function + r"""
 int main() {
+    // Exercise the device mapper with empty runs and more rows per
+    // receiver than threads in one SIMT launch.
+    for (unsigned rank: {0U,13U,31U}) {
+        int32_t prefix[640];
+        std::vector<unsigned> expected;
+        for(unsigned e=0;e<640;++e) {
+            unsigned size=e%7<3 ? 0U : (e*13+7)%63;
+            for(unsigned j=0;j<size;++j)
+                expected.push_back(((e/32)+((e%32+rank)%32)*20)*512+j);
+            prefix[e]=expected.size();
+        }
+        for(unsigned r=0;r<28;++r) {
+            unsigned n=(expected.size()+27-r)/28;
+            std::vector<unsigned> slots(n,~0U),pending(n,~0U);
+            asc_vf_call<MapReceiveRows<640,512,28>>(256U,prefix,slots.data(),pending.data(),rank,r,n);
+            for(unsigned j=0;j<n;++j)
+                assert(slots[j]==expected[r+j*28] && pending[j]==j);
+        }
+    }
     std::vector<uint8_t> arena(plan.end-plan.rx+16*Sim::kPairCountBytes);
     // Shift all data addresses by a fixed window offset in the mock instead
     // of allocating an entire per-rank device window.
@@ -266,7 +294,13 @@ int main() {
         }
         for(unsigned i=0;i<16;++i){
             auto* frame=reinterpret_cast<unsigned*>(counts[i]+(rank^16)*20*512);
-            for(unsigned j=0;j<20;++j) assert(frame[8*j+1]==20*i+j);
+            unsigned n=actual[(rank^16)>>3];
+            for(unsigned j=0;j<20;++j) {
+                unsigned expert=(rank/16*16+i)*20+j;
+                unsigned frequency=expert>0 && expert<=8*n;
+                assert(frame[8*j]==0x3f800000);
+                assert(frame[8*j+1]==(Sim::DirectStripe(n)?frequency:20*i+j));
+            }
             assert(frame[8*20]==0x3f800000);
         }
         for(unsigned role=0;role<4;++role) {

@@ -154,6 +154,26 @@ __aicore__ inline void PrepareServerDedupForward(ServerDedupPacketTail tail) {
     tail.get_header_ptr()[3U] = static_cast<uint32_t>(EpServerDedupTokenType::Terminal);
 }
 
+// A receiver owns every stride-th output row. Search the immutable
+// inclusive prefix independently, including runs of empty experts.
+template <uint32_t Experts, uint32_t Capacity, uint32_t Stride>
+__simt_vf__ __launch_bounds__(256) inline void MapReceiveRows(__ubuf__ const int32_t* prefix,
+        __ubuf__ uint32_t* slots, __ubuf__ uint32_t* pending, uint32_t rank, uint32_t receiver, uint32_t n) {
+    for (uint32_t i = threadIdx.x; i < n; i += 256U) {
+        const uint32_t row = receiver + i * Stride;
+        uint32_t lo = 0, hi = Experts;
+        while (lo < hi) {
+            const uint32_t mid = (lo + hi) >> 1U;
+            if (uint32_t(prefix[mid]) <= row) lo = mid + 1U;
+            else hi = mid;
+        }
+        const uint32_t previous = lo ? uint32_t(prefix[lo - 1U]) : 0U;
+        const uint32_t region = ((lo + rank) & 31U) * (Experts / 32U) + (lo >> 5U);
+        slots[i] = region * Capacity + row - previous;
+        pending[i] = i;
+    }
+}
+
 // Stable physical slot positions and a compact pending list.
 // The caller supplies the complete, ready prefix in localExpert/source order.
 // Both tables remain in UB until this core has finished clearing its slots.
@@ -161,6 +181,7 @@ class ServerDedupReceiveTasks {
 public:
     // The caller supplies the complete, ready prefix in localExpert/source order
     // plus the two static capacity-sized tables from the receiver UB section.
+    template <class Layout>
     __aicore__ inline void build(__ubuf__ int32_t* prefix, uint32_t rank, uint32_t ranks, uint32_t experts, uint32_t bs,
                                  uint32_t receiver, __ubuf__ uint32_t* token_pos, __ubuf__ uint32_t* pending_idx,
                                  uint32_t recv_cores) {
@@ -176,6 +197,18 @@ public:
         pending_count_ = count_;
         if (count_ == 0U) return;
 
+        if constexpr (Layout::kEp32RankPrepack) {
+            if (count_ > 4U) {
+                asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
+                asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
+                asc_vf_call<MapReceiveRows<Layout::kNumExperts, Layout::kNumMaxTokensPerRank,
+                                           Layout::kNumVecCores / 2U>>(
+                    dim3(256), prefix, token_pos, pending_idx, rank, receiver, count_);
+                asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+                asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
+                return;
+            }
+        }
         const uint32_t local_experts = experts / ranks;
         uint32_t record = 0U;
         // 行号递增，二分只需在剩余 record 区间内进行；小批量下约 1µs。
@@ -224,12 +257,11 @@ private:
  *      if (offset <= data[i] and data[i] < offset + num_bins)
  *          acc[data[i] - offset + 1] ++;
  */
-__simd_vf__ void histogram_accumulate_u16(__ubuf__ int32_t* data, __ubuf__ uint16_t* acc, const int num_i32_elems,
-                                          const int offset, const int num_bins) {
+__simd_callee__ inline void ExpertHistogram(__ubuf__ int32_t* data, vector_uint16_t& count_vec,
+                                           int num_i32_elems, int offset, int num_bins) {
     static constexpr int kNumIdsPerVector = sizeof(vector_int32_t) / sizeof(int32_t);
     vector_bool mask_b16 = asc_create_mask_b16(PAT_ALL);
     vector_int32_t value_vec;
-    vector_uint16_t count_vec;
     asc_duplicate_scalar(count_vec, static_cast<uint16_t>(0), mask_b16);
 
     uint32_t remaining = static_cast<uint32_t>(num_i32_elems);
@@ -244,7 +276,13 @@ __simd_vf__ void histogram_accumulate_u16(__ubuf__ int32_t* data, __ubuf__ uint1
         const vector_bool mask_b8 = asc_update_mask_b8(active_bytes);
         asc_frequency_histogram_bin0(count_vec, (vector_uint8_t&)value_vec, mask_b8);
     }
-    asc_storealign(acc, count_vec, mask_b16);
+}
+
+__simd_vf__ void histogram_accumulate_u16(__ubuf__ int32_t* data, __ubuf__ uint16_t* acc, const int num_i32_elems,
+                                          const int offset, const int num_bins) {
+    vector_uint16_t counts;
+    ExpertHistogram(data, counts, num_i32_elems, offset, num_bins);
+    asc_storealign(acc, counts, asc_create_mask_b16(PAT_ALL));
 }
 
 // At most ceil(1024 / 8)=128 logical records per receiver and world>=32.
@@ -2453,6 +2491,34 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
     }
 }
 
+// Emit the two destination ranks' padded Count records directly in VF.
+// Histogram bin zero absorbs out-of-range IDs and the upper bytes of
+// every int32. Real experts occupy bins 1..Bins.
+template <uint32_t Bins>
+__simd_vf__ inline void PairedCountRecords(__ubuf__ int32_t* ids, uint32_t entries, int32_t first,
+                                          __ubuf__ uint32_t* records) {
+    const auto all = asc_create_mask_b32(PAT_ALL);
+    vector_uint16_t histogram;
+    ExpertHistogram(ids, histogram, entries, first, Bins);
+    vector_uint32_t counts, word, index, ready, value, mask;
+    asc_unpack_lower(counts, histogram);
+    vector_int32_t lanes = asc_arange(0);
+    asc_duplicate_scalar(mask, 7U, all);
+    asc_and(word, reinterpret_cast<vector_uint32_t&>(lanes), mask, all);
+    asc_duplicate_scalar(ready, 0U, all);
+    asc_duplicate_scalar_merge(ready, 0x3f800000U, asc_eq_scalar(word, 0U, all));
+    asc_shiftright_scalar(index, reinterpret_cast<vector_uint32_t&>(lanes), int16_t(3), all);
+    const auto payload = asc_eq_scalar(word, 1U, all);
+    for (uint32_t offset = 0U; offset < Bins; offset += 8U) {
+        vector_uint32_t src;
+        asc_add_scalar(src, index, offset + 1U, all);
+        asc_gather(value, counts, src);
+        asc_select(value, value, ready, payload);
+        uint32_t words = (Bins - offset) * 8U;
+        asc_storealign(records + offset * 8U, value, asc_update_mask_b32(words));
+    }
+}
+
 // A stripe has four consumers. The two primary consumers (local TX and paired
 // RX) mirror a token at most once to the other eight-rank group on this host.
 // The valid bitmap covers holes and an entirely empty remote half.
@@ -2478,13 +2544,21 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, count * 32U, count * 32U);
             Sync<PIPE_MTE2, PIPE_V>();
         }
-        CountPhaseState state{};
-        const uint32_t local = ctx.num_tokens;
-        ctx.num_tokens = count;
-        count_slots(ctx, ub, state, reinterpret_cast<__ubuf__ uint32_t*>(wire), peer * L::kNumLocalExperts,
-                    2U * L::kNumLocalExperts, false, false);
-        ctx.num_tokens = local;
-        Sync<PIPE_S, PIPE_MTE3>();
+        constexpr uint32_t bins = 2U * L::kNumLocalExperts;
+        const uint32_t entries = count * Layout::kNumTopk;
+        auto* records = reinterpret_cast<__ubuf__ uint32_t*>(wire);
+        // The capacity bound is automatic when even all entries fit one bin.
+        if (bins <= 56U && entries <= Layout::kNumMaxTokensPerRank) {
+            PairedCountRecords<bins>(ub->workspace.routes, entries, peer * L::kNumLocalExperts, records);
+            Sync<PIPE_V, PIPE_MTE3>();
+        } else {
+            CountPhaseState state{};
+            const uint32_t local = ctx.num_tokens;
+            ctx.num_tokens = count;
+            count_slots(ctx, ub, state, records, peer * L::kNumLocalExperts, bins, false, false);
+            ctx.num_tokens = local;
+            Sync<PIPE_S, PIPE_MTE3>();
+        }
     } else {
         asc_copy_gm2ub_align(wire, rx, 1U, bytes, 0U, 0U, false,
                              asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
@@ -3516,9 +3590,9 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
     if (profile) profile->Mark<30>();  // w30: receive_prefix_loaded_after_MTE2_S
     // Physical source slots are capacity-M partitions. The PUT inbox is B-based,
     // so TERMINAL metadata must decode each row with this same M stride.
-    st.tasks.build(prefix_, uint32_t(view_.rank), uint32_t(view_.num_ranks), experts_, Layout::kNumMaxTokensPerRank,
-                   st.receiver, ub->workspace.phases.receiver.task_pos, ub->workspace.phases.receiver.pending_idx,
-                   recvCoreNum_);
+    st.tasks.build<Layout>(prefix_, uint32_t(view_.rank), uint32_t(view_.num_ranks), experts_,
+                           Layout::kNumMaxTokensPerRank, st.receiver, ub->workspace.phases.receiver.task_pos,
+                           ub->workspace.phases.receiver.pending_idx, recvCoreNum_);
     if (profile) {
         profile->Mark<31>();                       // w31: receive_tasks_built
         profile->Value<37>(st.tasks.get_count());  // w37: receive_task_count

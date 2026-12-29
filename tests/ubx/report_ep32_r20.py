@@ -322,6 +322,15 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out[f"member_submit{i}_us"] = out[arrival] if role == "scatter" else ""
                     if role == "scatter":
                         out[arrival] = ""
+            if dispatch and layout.get("direct_stripes"):
+                # Word 30 doubles as a mirror timestamp on non-receivers.
+                recv = role == "receive"
+                for name, pos in (("prefix_join_end", 27), ("prefix_ready", 29),
+                                  ("prefix_loaded", 30), ("tasks_built", 31)):
+                    value = row[fields[pos]] if recv else 0
+                    out[name + "_us"] = (value - origin) / cycles if value else ""
+                out["task_build_us"] = ((row[fields[31]] - row[fields[30]]) / cycles
+                                        if recv and row[fields[31]] and row[fields[30]] else "")
             for key in ticks:
                 out[key + "_us"] = row[key] / cycles
             for key in counts:
@@ -471,6 +480,10 @@ def dispatch_tails(path):
                        mirror_submit_us=latest(mirror, "udma_last_submit_us"),
                        mirror_quiet_us=latest(mirror, "udma_quiet_end_us"),
                        mirror_end_us=latest(mirror, "end_us"), receive_end_us=latest(receivers, "end_us"))
+            if "tasks_built_us" in rows[0]:
+                for name in ("prefix_join_end_us", "prefix_ready_us", "prefix_loaded_us", "tasks_built_us"):
+                    out[name] = latest(receivers, name)
+                out["max_task_build_us"] = latest(receivers, "task_build_us")
             if "paired_route_seen_us" in rows[0]:
                 out.update(paired_route_seen_us=latest(paired, "paired_route_seen_us"),
                            direct_fanout_end_us=latest(rows, "direct_fanout_end_us"),
@@ -545,6 +558,9 @@ def combine_tails(path):
                        last_quiet_us=edge(owners, "quiet_end_us"),
                        return_bytes=total(owners, "return_payload_bytes"),
                        owner_rows=total(owners, "packed_returns") + total(owners, "raw_returns"),
+                       # Member compression and cross-host subtotal assistance are independent.
+                       member_helper_packed_rows=total(rows, "helper_rows"),
+                       member_helper_late_rows=total(rows, "late_helper_rows"),
                        helper_rows=total(rows, "feed_packed") + total(rows, "feed_raw"),
                        posted_helper_rows=total(owners, "qp_assisted_rows"),
                        early_rows=total(early, "feed_packed") + total(early, "feed_raw"),
