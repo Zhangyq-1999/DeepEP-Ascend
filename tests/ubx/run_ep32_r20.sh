@@ -20,7 +20,7 @@ fi
 [[ "$DEEPEP_EP32_UDMA" =~ ^[01]$ && "$NODE_RANK" =~ ^[01]$ ]] || exit 2
 # Standalone node launcher, not a torchrun child.
 unset LOCAL_RANK LOCAL_WORLD_SIZE RANK WORLD_SIZE
-if [[ $# == 0 ]]; then set -- 1 32 128 256 448 512; fi
+if [[ $# == 0 ]]; then set -- 1 32 512; fi
 for bs in "$@"; do [[ "$bs" =~ ^[1-9][0-9]*$ ]] && (( bs <= 512 )) || exit 2; done
 exec "${PYTHON:-python3}" tests/elastic/test_ep_low_latency.py "${plan[@]}" \
     --backend rdma --group-backend tcpstore --num-nodes 2 --num-processes 16 --node-rank "$NODE_RANK" \

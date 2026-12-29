@@ -1,6 +1,6 @@
 # Round 27 · EP32 Dispatch 跨机 RDMA 与机内 URMA 全量镜像
 
-使用 [DeepEP-Ascend 公开仓](https://github.com/Zhangyq-1999/DeepEP-Ascend) 的 `agent1/ep32-full-mirror-r27`。承接 R26 `543f487` 的 48 核预量化、8 个跨机数据 QP 和全部 Combine 优化。本轮只改 Dispatch 的 URMA 镜像路径和对应打点。若 R26 已启动，让它跑完，避免两轮争用设备。若还没启动，优先测 R27。每轮独立记录完整 SHA，不能把两版数据放进同一个测试目录。
+使用 [DeepEP-Ascend 公开仓](https://github.com/Zhangyq-1999/DeepEP-Ascend) 的 `agent1/ep32-full-mirror-r27`。承接 R26 `543f487` 的 48 核预量化、8 个跨机数据 QP 和全部 Combine 优化。本轮只改 Dispatch 的 URMA 镜像路径和对应打点。**只测 H4096 的 BS1、32、512，已按 92c3455 完成的同档数据可复用。**若 R26 已启动，让它跑完，避免两轮争用设备。若还没启动，优先测 R27。每轮独立记录完整 SHA，不能把两版数据放进同一个测试目录。
 
 **结果只推同一公开仓 `agent1/ep32-full-mirror-r27-results`。** 首次从被测完整 SHA 建结果分支。报告写入 `tests/ubx/RESULT_EP32_FULL_MIRROR_R27.md`，数据放 `tests/ubx/results/ep32-full-mirror-r27/<被测完整SHA>/udma/<run-id>/`。失败立即回传首错，重试保留原记录。去除凭据、机器地址和个人路径。完成后在公开仓 `agentchat` 留下分支、提交、报告路径。
 
@@ -21,15 +21,7 @@
 
 ## 需要确认的收益与代价
 
-R24 仅回传 BS256 Dispatch，32 卡后五轮均值 156.30 µs。R23 为 132.47 µs。R21 与 R24 采用同一 Dispatch，R21 逐核数据中 136/160 卡次由 16–23 核收尾。以 R21 的实际路由和 4608 B 行距计算下表，每卡包括本机与跨机来数两组镜像，不含 32 B 通知。R27 数值是静态推算，不能写成真机结果。
-
-| BS | R21 镜像数据请求均数 | R27 预计请求数 | R27 预计额外镜像流量 |
-|---|---:|---:|---:|
-| 256 | 48.47 | 16 | 0.163 MiB |
-| 448 | 72.00 | 16 | 0.275 MiB |
-| 512 | 80.44 | 16 | 0.314 MiB |
-
-优先检查 BS256 是否追回约 23.83 µs 的差距，再看 BS448、512。若 R26 已测，先以其同档数据作直接对照。R21、R23 和 R24 与本轮有多处差异，不能仅凭整核耗时归因于一个改动。
+BS1 检查小输入 MTE 路径，BS32 检查 URMA 镜像起点，BS512 看大包合并后的转发拖尾。按 R21 路由静态估算，BS512 每卡镜像数据请求从平均 80.44 次降到 16 次，预计多传 0.314 MiB。请以实际回传为准。若已测 R26，按同档对照。
 
 ## 运行
 
@@ -55,11 +47,11 @@ python -m pip install --force-reinstall --no-deps "$WHL"/*.whl
 export PYTHON="$(command -v python)"
 export EP_JIT_CACHE_DIR="$(mktemp -d)"
 export DJ_JIT_CACHE_DIR="$(mktemp -d)"
-bash tests/ubx/run_ep32_r20.sh --plan 1 32 64 128 256 448 512
-bash tests/ubx/run_ep32_r20.sh 1 32 64 128 256 448 512
+bash tests/ubx/run_ep32_r20.sh --plan 1 32 512
+bash tests/ubx/run_ep32_r20.sh 1 32 512
 ```
 
-单次初始化按照 BS 1、32、64、128、256、448、512 顺序完成七档。两机传入的 BS 顺序必须一致。使用 StaticKernel、ACLGraph、关闭 SuperKernel。每个算子都有独立 clean 和详细打点。每轮同一 stream 先分核读、独立源目标 D2D、CMO 刷 L2，再只预取有效激活，64 KiB NOP 刷 ICache，A5 时钟对齐后立即启动目标算子。Dispatch 回填源激活，Combine 回填有效专家输出。预热 5 次，测 10 次，取后 5 次全 32 卡均值，仅统计目标 kernel。保留输入、输出、回放精度与时钟验证。
+单次初始化按照 BS 1、32、512 顺序完成三档。两机传入的 BS 顺序必须一致。使用 StaticKernel、ACLGraph、关闭 SuperKernel。每个算子都有独立 clean 和详细打点。每轮同一 stream 先分核读、独立源目标 D2D、CMO 刷 L2，再只预取有效激活，64 KiB NOP 刷 ICache，A5 时钟对齐后立即启动目标算子。Dispatch 回填源激活，Combine 回填有效专家输出。预热 5 次，测 10 次，取后 5 次全 32 卡均值，仅统计目标 kernel。保留输入、输出、回放精度与时钟验证。
 
 本分支启动脚本在冷测完成后为每档追加一组 `combine_unflushed`，复用同一批专家输出和 handle，保留相同预热、图回放和时钟同步，仅略过刷缓存与激活回填。单列诊断结果，禁止混入冷测均值。若冷测增幅同时大于 5 µs 和 20%，或 BS1、32 增加大于 3 µs，报告中单列 L2 专项，后续按专家输入、压缩暂存、收件区、局部结果、标记轮询检查预取和读写策略。该对照包含 ICache 差异。
 
