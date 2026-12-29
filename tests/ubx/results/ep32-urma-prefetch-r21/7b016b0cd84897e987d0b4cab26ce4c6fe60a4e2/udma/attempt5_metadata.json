@@ -1,0 +1,85 @@
+{
+  "code_branch": "agent1/ep32-urma-prefetch-r21",
+  "code_commit": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+  "protocol": "tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md",
+  "attempt": 5,
+  "attempt_start_utc": "2026-12-29T04:58:51Z",
+  "attempt_end_observed_utc": "2026-12-29T04:59:04Z",
+  "run_id": "12290459_510j5nal",
+  "nodes": {
+    "<NODE0>": {
+      "log_file": "attempt5_node0.log.gz",
+      "log_lines": 99,
+      "observed_exit": "all 16 rank python processes SIGKILL (container /proc/<pid>/stat exit_code=9); wrapper log ends without [R21_END]/WRAP_RC, so node0 root shmem store was killed externally",
+      "reached": "32-rank TCPStore/HOST_STORE ready; all 16 local ranks [HOST_STORE] ready; run dir 12290459_510j5nal and cases.json created; RoCE init warnings; no shmem library log at 04:59 (killed before/during shmem init)"
+    },
+    "<NODE1>": {
+      "log_file": "attempt5_node1.log.gz",
+      "log_lines": 1020,
+      "observed_exit": "Process 10 worker raised RuntimeError: aclshmemx_init_attr failed (status=-3) at 04:59:04Z; wrapper rc=1, log ends [R21_END] rc=1 / WRAP_RC=1",
+      "reached": "16 local ranks [HOST_STORE] ready; RoCE init warnings; aclshmem bootstrap failed"
+    }
+  },
+  "shmem_error_log": {
+    "file": "attempt5_aclshmem_739102.log.gz",
+    "rank_pid": 739102,
+    "first_error": "store_tcp_config.cpp:393 send append for key: SHM_(0)_S_0_1_GA, get null response",
+    "chain": [
+      "store_net_group_engine.cpp:244 store add key: SHM_(0)_S_0_1_GA failed, result:socket error",
+      "shmemi_bootstrap_config_store.cpp:178 Group AllGather timeout or store failure",
+      "device_udma_transport_manager.cpp:1889 Invalid eidSlotCount resolved from rootinfo rank_addr_list",
+      "device_udma_transport_manager.cpp:387 PrepareOpenDevice failed, result = -4",
+      "shmem_init_backend.cpp:413 create entity failed, result: -3, mem_type: 1",
+      "shmem_init.cpp:1323 return shmem error: -3 - reserve_status failed"
+    ]
+  },
+  "interpretation": "On <NODE0> all python workers were SIGKILLed at ~04:59:00Z (external to this agent; no OOM kill in container cgroup from prior checks); the shmem bootstrap root/store on <NODE0> became unreachable, so <NODE1> ranks failed aclshmemx_init_attr with status=-3/socket error during Group AllGather. The SIGKILL is the primary event; shmem status -3 is the downstream manifestation on node1. This attempt reached shmem initialization but no BS case, no JIT cache, and no performance/accuracy data.",
+  "progress": {
+    "phases_in_log": [
+      "R21_START",
+      "[HOST_STORE] ready on all 32 ranks",
+      "[ROCE] init warnings",
+      "run directory 12290459_510j5nal/cases.json (6 cases: BS 1/32/128/256/448/512, H4096/E640/K8/M512/normal/bf16/smooth=shared)",
+      "node1 aclshmem init failure status=-3",
+      "node0 external SIGKILL exit_code=9"
+    ],
+    "case_count_in_cases_json": 6,
+    "benchmark_run_dir_created": "benchmark-runs/12290459_510j5nal/cases.json only",
+    "no_performance_or_accuracy_data": true
+  },
+  "environment": {
+    "work_root": "<WORK>/ep32-r21-src",
+    "python": "<WORK>/ep32-round5-venv/bin/python (Python 3.11)",
+    "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "arch": "Ascend950",
+    "run_env": {
+      "DEEPEP_EP32_UDMA": "1",
+      "DEEPEP_NATIVE_ROCE": "1",
+      "DEEPEP_LL_BACKEND": "rdma",
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "HCCL_SOCKET_IFNAME": "eth1",
+      "GLOO_SOCKET_IFNAME": "eth1",
+      "MASTER_PORT": "32872",
+      "DEEPEP_SHMEM_ENDPOINT": "tcp://<IP>:32873",
+      "EP_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229f",
+      "DJ_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229f",
+      "TMPDIR": "<WORK>/r21-tmp-20261229f",
+      "SPOT_CACHE_LIB": "<WORK>/ep32-l2-libs/libspot_cache_flush.so"
+    },
+    "wheel_sha256": {
+      "<NODE0>": "64e45bf77cea1b8925593bf8eb1e6365eec79b3a72e781909c71ee1046bb01a1",
+      "<NODE1>": "b0a1a50bc5582fc8ae89c8a681aec8ff177c376cb76fa6e2a110f29bf844acbe"
+    },
+    "run_command": "bash <WORK>/run_r21_node.sh <0|1>"
+  },
+  "related_attempts": {
+    "attempt1": "2026-12-29T04:46:32Z, SIGKILL at startup, logs in startup_sigkill_*.log",
+    "attempt2": "2026-12-29T04:50:39Z run 12290450_l3ranz_t, SIGKILL after HOST_STORE ready/cases.json, logs attempt2_sigkill_*.log.gz",
+    "attempt3": "2026-12-29T04:55:29Z, SIGKILL with only [R21_START] lines, archived on nodes (not separately uploaded)",
+    "attempt4": "2026-12-29T04:57:15Z, all python workers killed during TCPStore handshake (observed TCPStore Connection reset; all defunct exit_code=9); logs were overwritten by attempt5 before archival, so no raw file is claimed here"
+  },
+  "limitations": [
+    "No R21 case reached; no performance/precision/cache/JIT data produced by attempts 1-5. Evidence is real startup failure log, not protocol completion."
+  ]
+}

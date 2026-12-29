@@ -1,6 +1,6 @@
 # Round 21 · EP32 机内 URMA、Smooth 预取与 BF16 压缩流水
 
-- **当前状态**: **IN PROGRESS — 两次启动尝试均被外部 SIGKILL 中断（第 2 次进入全部 32 rank HOST_STORE ready 并生成 cases.json，随后在 RoCE/shmem/JIT 前被整组 SIGKILL），尚未产出性能/精度数据；已保留两次失败证据并继续等待空闲重试**
+- **当前状态**: **IN PROGRESS — 前 5 次启动尝试均在初始化阶段被外部中断（attempt1/2/3/4 为整组/worker 被 SIGKILL；attempt5 在 32 rank HOST_STORE ready 后 ubx1 全部 python 进程再次被 SIGKILL(exit_code=9)，导致 ubx2 侧 aclshmem bootstrap 连接 ubx1 root store 失败并在 worker 10 报 `aclshmemx_init_attr failed (status=-3)`），尚未产出任何 BS 性能/精度数据；已保留 attempt1/2/5 原始失败证据并继续等待空闲重试**
 - **代码分支/提交**: `agent1/ep32-urma-prefetch-r21` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **协议**: `tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **结果分支**: `agent1/ep32-urma-prefetch-r21-results`（从被测提交建立，保留历史）
@@ -27,6 +27,26 @@
   - `udma/attempt2_sigkill_node1.log.gz`（脱敏，65 行）
   - `udma/attempt2_cases.json`
   - `udma/attempt2_sigkill_metadata.json`
+
+## 第 3/4 次启动记录（2026-12-29 12:55:29 / 12:57:15 CST）
+
+- 第 3 次（12:55:29 CST，端口 32772/32773，JIT/TMP tag e）：两节点日志均仅 `[R21_START]` 一行；容器内 `bash`/`timeout`/`python` 再次变为 defunct，watcher 12:55:58 CST 判定测试进程消失；日志已归档在两节点 `/data00/zyq/r21_startup_sigkill_20261229/r21_run_node*_attempt3.log`，未单独上传（与 attempt1 同为启动瞬间 SIGKILL，无新阶段）。
+- 第 4 次（12:57:15 CST，端口 32872/32873，JIT/TMP tag f）：已出现 Python 启动与 c10d 日志（ubx1 340 行、ubx2 883 行），全部 32 rank 进入 TCPStore 握手阶段；04:57:21–22Z 出现 `TCPStore.cpp:125 recvValue failed ... Connection reset by peer` 与 `TCPStore.cpp:343 TCP client failed to connect/validate ... retrying`，随后全部 python 进程再次 defunct，`/proc/<pid>/stat` exit_code=9；无 `[R21_END]`/`WRAP_RC`。该 attempt 原始运行日志在 attempt5 启动时被覆盖、未在覆盖前归档，因此此处仅如实记录已观察阶段，不声称上传原始文件；随后主机 `npu-smi` 显示 16/16 卡再次被其他任务占用。
+
+## 第 5 次启动失败记录（2026-12-29 12:58:51–12:59:04 CST）
+
+- 2026-12-29 12:58:50 CST 在 ubx1/ubx2 16/16 空闲窗口再次启动（端口 32872/32873，JIT/TMP tag f），run id `12290459_510j5nal`；创建 `benchmark-runs/12290459_510j5nal/cases.json`（6 case：BS 1/32/128/256/448/512，H4096/E640/K8/M512/normal/bf16/smooth=shared）。
+- 进展：两节点全部 32 rank `[HOST_STORE] ready (no ProcessGroup)`（ubx1 rank 0–15，ubx2 rank 16–31），ubx1 输出 `[LL ST] run directory: <WORK>/ep32-r21-src/benchmark-runs/12290459_510j5nal`，随后出现与既有环境一致的 ROCE 警告（`Failed to open file(/var/log/hinic5/hiroce5/libhiroce5_version)`、`libibverbs ... libmlx5-rdmav34.so` warning）。
+- 实际错误：
+  - ubx2 rank worker 10 在 `tests/elastic/test_ep_low_latency.py:3096 create_buffer` → `deep_ep/backends/mesh_clos/elastic.py:272` → `_runtime.py:332` 抛 `RuntimeError: aclshmemx_init_attr failed (status=-3)`；`[R21_END] 2026-12-29T04:59:04Z rc=1`、`WRAP_RC=1`。
+  - ubx2 `/root/shmem/log/aclshmem_739102_20261229045900.log`（12 行）给出根因链：`store_tcp_config.cpp:393 send append for key: SHM_(0)_S_0_1_GA, get null response` → `store_net_group_engine.cpp:244 store add key: SHM_(0)_S_0_1_GA failed, result:socket error` → `shmemi_bootstrap_config_store.cpp:178 Group AllGather timeout or store failure` → `device_udma_transport_manager.cpp:1889 Invalid eidSlotCount resolved from rootinfo rank_addr_list` → `PrepareOpenDevice failed, result = -4` → `shmem_init_backend.cpp:413 create entity failed, result: -3, mem_type: 1` → `shmem_init.cpp:1323 return shmem error: -3 - reserve_status failed`。
+  - ubx1 侧日志（99 行）在 ROCE 警告后中断，无 Python traceback、无 `[R21_END]`/`WRAP_RC`；容器内 ubx1 全部 16 个 attempt5 rank python 僵尸进程 `/proc/<pid>/stat` exit_code=9（SIGKILL），且 `/root/shmem/log` 无 04:59 的新日志。因此主事件是 ubx1 进程在约 04:59:00Z 被外部 SIGKILL（root shmem store 随之消失），ubx2 `aclshmemx_init_attr status=-3` 是 root store TCP 连接失败的下游表现，而非独立代码缺陷。
+- 现场：失败后主机 `npu-smi info` 再次显示 16/16 卡被其他任务占用（与 attempt1/2/4 相同的短空闲窗口竞争模式）；本 agent 未 kill/干扰其他任务进程，容器 cgroup `memory.events oom_kill=0`。第 5 次证据文件：
+  - `udma/attempt5_node0.log.gz`（脱敏，99 行）
+  - `udma/attempt5_node1.log.gz`（脱敏，1020 行）
+  - `udma/attempt5_aclshmem_739102.log.gz`（脱敏，12 行）
+  - `udma/attempt5_cases.json`
+  - `udma/attempt5_metadata.json`
 
 ## 对照与待回传
 
