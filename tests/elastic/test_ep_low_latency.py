@@ -2090,7 +2090,8 @@ def ep32_combine_stage_layout(layout):
         "final_clear_ticks": "stage_fence_ticks", "final_polls": "udma_issue_ticks",
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
-    return dict(layout, return_pipeline=True, mixed_returns=True, fields=[names.get(key, key) for key in layout["fields"]])
+    return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True,
+                fields=[names.get(key, key) for key in layout["fields"]])
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):

@@ -51,16 +51,17 @@ static void returnSchedule() {
         unsigned g = MemberOrder(step);
         assert(g < 32 && !(visited & (1U << g)));
         visited |= 1U << g;
-        if (step % 8 < 4) assert(g % 4 < 2);
+        assert(g / 4U == (step % 16U) / 2U);
+        assert(g % 4U == (step < 16U ? 0U : 2U) + step % 2U);
     }
     assert(visited == UINT32_MAX);
     uint64_t helpers = 0;
-    for (unsigned group : {1U, 2U, 5U, 6U}) {
+    for (unsigned group : {1U, 2U, 3U, 5U, 6U}) {
         const uint64_t assignment = FeedWaves(group);
         assert(__builtin_popcountll(assignment) == 8 && !(helpers & assignment));
         helpers |= assignment;
     }
-    assert(helpers == assisted && helpers == 0xff00ff00ff00ff00ULL);
+    assert(helpers == assisted && helpers == 0xff00ff00ffffff00ULL);
     assert(lateHalves == 0xffffff0000000000ULL);
 
     // Delayed rows may be packed later than higher row IDs. Physical
@@ -80,7 +81,7 @@ static void returnSchedule() {
             uint64_t valid = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
             valid &= (uint64_t(rng()) << 32U) | rng();
             uint64_t seen = 0;
-            for (uint64_t assignment : {~assisted, FeedWaves(1), FeedWaves(2), FeedWaves(5), FeedWaves(6)}) {
+            for (uint64_t assignment : {~assisted, FeedWaves(1), FeedWaves(2), FeedWaves(3), FeedWaves(5), FeedWaves(6)}) {
                 const uint64_t group = valid & assignment;
                 assert(!(seen & group));
                 seen |= group;

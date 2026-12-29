@@ -136,11 +136,11 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
-// Lane-local masks use one byte per 64-token wave. Keep two remote
-// waves ahead of the corresponding local sends without starving the latter.
+// Each wave has four source roles. Drain both remote roles on each SQ
+// before spending bandwidth on local-only results. Keep relay before owner.
 constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
 {
-    return (g & ~6U) | ((g & 2U) << 1U) | ((g & 4U) >> 1U);
+    return (g & 1U) | ((g & 14U) << 1U) | ((g & 16U) >> 3U);
 }
 constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
@@ -148,10 +148,11 @@ constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 }
 constexpr __aicore__ __forceinline__ uint64_t FeedWaves(uint32_t group)
 {
-    // 8..15, 16..23, 40..47 and 48..55 prepare waves 1, 3, 5 and 7.
-    return LaneWave(group < 3U ? group * 2U - 1U : group * 2U - 5U);
+    // The final reducers (group 3) can feed wave 2 while wave 0 is
+    // crossing the network. The other helpers alternate relay and owner work.
+    return LaneWave(group == 3U ? 2U : group < 3U ? group * 2U - 1U : group * 2U - 5U);
 }
-constexpr uint64_t assisted = FeedWaves(1U) | FeedWaves(2U) | FeedWaves(5U) | FeedWaves(6U);
+constexpr uint64_t assisted = FeedWaves(1U) | FeedWaves(2U) | FeedWaves(3U) | FeedWaves(5U) | FeedWaves(6U);
 constexpr uint64_t lateHalves = LaneWave(5U) | LaneWave(6U) | LaneWave(7U);
 
 // Four bits per K-reduced row. Zero means absent, one is uncompressed.

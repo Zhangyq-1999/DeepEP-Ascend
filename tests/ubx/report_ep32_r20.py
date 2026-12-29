@@ -12,13 +12,15 @@ def slices(batch):
     return 8 if batch == 1 else 4 if batch == 2 else 2 if batch <= 4 else 1
 
 
-def mixed_returns(out, row, role, core, cores, stamp):
+def mixed_returns(out, row, role, core, cores, stamp, remote_first):
     """Decode the EP32 mixed workers without double-counting an SQ or a send."""
     qp = role == "remote_reduce"
     resident = role in ("remote_half", "local_half")
     late = cores == 56 and 40 <= core < 56 and row["bs"] >= 256
-    mixed = resident or late
+    early = remote_first and cores == 56 and 24 <= core < 32 and row["bs"] >= 256
+    mixed = resident or late or early
     feed = row["route_post"] if mixed else 0
+    relay = "remote" if 8 <= core < 16 or 40 <= core < 48 else "local"
     out.update(
         feed_packed=feed & 0xffffffff, feed_raw=feed >> 32,
         feed_first_us=stamp("first_wqe") if mixed else "",
@@ -34,8 +36,18 @@ def mixed_returns(out, row, role, core, cores, stamp):
         first_local_fold_us=stamp("partial_first_token"),
         second_slot_fold_us=stamp("partial_last_token"),
         helper_final_tokens=row["final_tokens"] if role != "final" else 0,
-        relay_role=("remote" if core in range(8, 16) or core in range(40, 48) else "local") if mixed else "",
+        relay_role="early_feed" if early else relay if mixed else "",
     )
+    if remote_first:
+        # The high word counts successful slot observations, not unique inputs.
+        snapshots = row["same_host_peer_mte_bytes"] if core < 32 else 0
+        sender = 32 <= core < 40 and cores == 56
+        out.update(
+            window_probes=snapshots & 0xffffffff,
+            window_ready_slots=snapshots >> 32,
+            remote_member_last_submit_us=stamp("half_sent4") if sender else "",
+            local_member_first_submit_us=stamp("half_sent5") if sender else "",
+        )
     # Member reads on mixed cores may belong to either role. The two
     # completion edges above identify the interval for prepared runs.
     for i in range(8):
@@ -255,7 +267,7 @@ def core_rows(path, operation, batch, tail):
                         out["half_multimember_bytes"] = row["raw_returns"]
                         out["raw_returns"] = out["merged_returns"] = 0
                     if layout.get("mixed_returns"):
-                        mixed_returns(out, row, role, core, len(records), stamp)
+                        mixed_returns(out, row, role, core, len(records), stamp, layout.get("remote_first", False))
             yield out
 
 
@@ -335,6 +347,46 @@ def dispatch_tails(path):
             yield out
 
 
+def combine_tails(path):
+    """Separate local supply, QP completion and receive-side observation on each rank."""
+    with path.open(newline="") as stream:
+        batches = groupby(csv.DictReader(stream), lambda r: (r["bs"], r["rank"], r["iteration"]))
+        for (bs, rank, iteration), records in batches:
+            rows = list(records)
+            owners = [r for r in rows if int(r["core"]) < 8]
+            early = [r for r in rows if r.get("relay_role") == "early_feed"]
+            last = max(rows, key=lambda r: float(r["end_us"]))
+
+            def edge(group, field, select=max):
+                return select((float(r[field]) for r in group if r.get(field)), default="")
+
+            def total(group, field):
+                return sum(int(r.get(field) or 0) for r in group)
+
+            out = dict(bs=bs, rank=rank, iteration=iteration, last_core=last["core"],
+                       end_us=last["end_us"], last_role=last["role"],
+                       remote_last_submit_us=edge(rows, "remote_member_last_submit_us"),
+                       local_first_submit_us=edge(rows, "local_member_first_submit_us", min),
+                       first_return_us=edge(owners, "partial_send_first_us", min),
+                       last_return_us=edge(owners, "partial_send_last_us"),
+                       max_post_gap_us=edge(owners, "return_max_post_gap_us"),
+                       last_quiet_us=edge(owners, "quiet_end_us"),
+                       return_bytes=total(owners, "return_payload_bytes"),
+                       owner_rows=total(owners, "packed_returns") + total(owners, "raw_returns"),
+                       helper_rows=total(rows, "feed_packed") + total(rows, "feed_raw"),
+                       posted_helper_rows=total(owners, "qp_assisted_rows"),
+                       early_rows=total(early, "feed_packed") + total(early, "feed_raw"),
+                       early_last_us=edge(early, "feed_last_us"),
+                       last_observed_us=edge(rows, "remote_ready_last_us"),
+                       final_first_us=edge(rows, "final_first_token_us", min),
+                       final_last_us=edge(rows, "final_last_token_us"),
+                       output_done_us=edge(rows, "output_done_us"))
+            for i in range(8):
+                name = f"subtotal_post{i}_us"
+                out[name] = edge(owners, name)
+            yield out
+
+
 def combine_cache_stages(cold, warm):
     """Keep each rank and iteration local. Compare distributions across captures."""
     for mode, path in (("full", cold), ("unflushed", warm)):
@@ -410,6 +462,7 @@ def report(root, summary_csv="r20_summary.csv"):
                     yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
         write_rows(root / f"{op}_cores.csv", rows())
     write_rows(root / "dispatch_tail.csv", dispatch_tails(root / "dispatch_cores.csv"))
+    write_rows(root / "combine_tail.csv", combine_tails(root / "combine_cores.csv"))
     write_rows(root / summary_csv, summary)
     write_rows(root / "iterations.csv", iterations)
     if cache:
