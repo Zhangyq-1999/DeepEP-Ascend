@@ -1,0 +1,1662 @@
+RuntimeError: Assertion error (./third-party/deep_jit/include/deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:
+cd /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515 && /usr/local/Ascend/cann-9.2.T101/bin/bisheng -O2 --npu-arch=dav-3510 --cce-aicore-only -mllvm -enable-hiipu-vf-loop-unroll -mllvm -cce-aicore-dcpreload-args=false -std=c++17 -DCATLASS_ARCH=3510 -DUSE_SIMT -DL2_CACHE_HINT -DDEEPEP_LL_RDMA=1 -DACLSHMEMI_RDMA_K_BACKEND_HNS_1825=1 -DACLSHMEMI_HNS_1825_PI_ON_CHIP=1 --cce-auto-infer-kernel-type=false -ffp-contract=off -I/usr/local/Ascend/cann-9.2.T101/x86_64-linux/asc/include -I/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/include -I/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc -I/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include -I/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src -I/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device -I/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device_simt -I/usr/local/Ascend/cann-9.2.T101/x86_64-linux/asc/include/adv_api /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc -o /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.rel.o 2>&1
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:17:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/engine/shmem_device_rdma.h:50:3: warning: attribute declaration must precede definition [-Wignored-attributes]
+[[deprecated("aclshmem_roce_ptr is deprecated; pass local symmetric pointers to RDMA operations instead.")]]
+  ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/engine/shmem_device_rdma.hpp:301:30: note: previous definition is here
+ACLSHMEM_DEVICE __gm__ void* aclshmem_roce_ptr(__gm__ void* ptr, int pe)
+                             ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:25:9: warning: 'ACLSHMEM_ATOMIC_ADD_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_ADD_TYPENAME(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:197:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_ADD_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:52:9: warning: 'ACLSHMEM_ATOMIC_ADD_910_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_ADD_910_TYPENAME(NAME, TYPE)                                                                  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:200:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_ADD_910_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:89:9: warning: 'ACLSHMEM_ATOMIC_ADD_EXT_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_ADD_EXT_TYPENAME(NAME, TYPE)                                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:203:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_ADD_EXT_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:116:9: warning: 'ACLSHMEM_ATOMIC_FETCH_ADD_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_ADD_TYPENAME(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:283:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_ADD_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:150:9: warning: 'ACLSHMEM_ATOMIC_INC_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_INC_TYPENAME(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:326:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_INC_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:177:9: warning: 'ACLSHMEM_ATOMIC_FETCH_INC_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_INC_TYPENAME(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:368:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_INC_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:214:9: warning: 'ACLSHMEM_ATOMIC_AND_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_AND_TYPENAME(NAME, TYPE)                                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:399:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_AND_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:235:9: warning: 'ACLSHMEM_ATOMIC_OR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_OR_TYPENAME(NAME, TYPE)                                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:430:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_OR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:256:9: warning: 'ACLSHMEM_ATOMIC_XOR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_XOR_TYPENAME(NAME, TYPE)                                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:461:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_XOR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:277:9: warning: 'ACLSHMEM_ATOMIC_FETCH_AND_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_AND_TYPENAME(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:497:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_AND_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:300:9: warning: 'ACLSHMEM_ATOMIC_FETCH_OR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_OR_TYPENAME(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:533:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_OR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:323:9: warning: 'ACLSHMEM_ATOMIC_FETCH_XOR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_XOR_TYPENAME(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:569:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_XOR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:346:9: warning: 'ACLSHMEM_ATOMIC_FETCH_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_TYPENAME(NAME, TYPE)                                                               \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:612:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:380:9: warning: 'ACLSHMEM_ATOMIC_SET_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SET_TYPENAME(NAME, TYPE)                                                        \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:652:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SET_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:405:9: warning: 'ACLSHMEM_ATOMIC_SET_TYPENAME_CAST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SET_TYPENAME_CAST(NAME, TYPE, SUBTYPE)                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:690:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SET_TYPENAME_CAST(NAME, TYPE, SUBTYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:436:9: warning: 'ACLSHMEM_ATOMIC_SWAP_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME(NAME, TYPE)                                                        \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:735:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:464:9: warning: 'ACLSHMEM_ATOMIC_SWAP_TYPENAME_CAST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE)                                               \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:777:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:502:9: warning: 'ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME(NAME, TYPE)                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:823:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:530:9: warning: 'ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME_CAST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE)                                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:866:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:17:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_cc.h:93:3: warning: attribute declaration must precede definition [-Wignored-attributes]
+[[deprecated("aclshmemx_barrier_vec is deprecated, please use aclshmemx_sync_vec instead.")]]
+  ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmemi_device_cc.h:745:22: note: previous definition is here
+ACLSHMEM_DEVICE void aclshmemx_barrier_vec(aclshmem_team_t tid) { aclshmemx_sync_vec(tid); }
+                     ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:17:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_cc.h:100:3: warning: attribute declaration must precede definition [-Wignored-attributes]
+[[deprecated("aclshmemx_barrier_all_vec is deprecated, please use aclshmemx_sync_vec_all instead.")]]
+  ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmemi_device_cc.h:747:22: note: previous definition is here
+ACLSHMEM_DEVICE void aclshmemx_barrier_all_vec() { aclshmemx_sync_vec(ACLSHMEM_TEAM_WORLD); }
+                     ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:73:9: warning: 'ACLSHMEM_WAIT_UNTIL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                                                \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:426:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:96:9: warning: 'ACLSHMEM_WAIT' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:434:9: note: previous definition is here
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                  \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:129:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:442:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:168:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:451:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:209:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:460:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                          \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:246:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:469:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:286:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:478:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:328:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:487:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:362:9: warning: 'ACLSHMEM_TEST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:497:9: note: previous definition is here
+#define ACLSHMEM_TEST(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:400:9: warning: 'ACLSHMEM_TEST_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                                                  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:505:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:441:9: warning: 'ACLSHMEM_TEST_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:514:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:481:9: warning: 'ACLSHMEM_TEST_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:523:9: note: previous definition is here
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:522:9: warning: 'ACLSHMEM_TEST_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:532:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:564:9: warning: 'ACLSHMEM_TEST_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:541:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:66:9: warning: 'ACLSHMEM_TYPENAME_P_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE)                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:99:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:78:9: warning: 'ACLSHMEM_TYPENAME_G_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE)                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:135:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE) ACLSHMEM_DEVICE TYPE aclshmem_##NAME##_g(__gm__ TYPE* src, int32_t pe)
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:147:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:203:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:381:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:365:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:612:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:527:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:658:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:600:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:677:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:636:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:724:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:661:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:747:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:698:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:793:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:771:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:811:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:807:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:858:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:831:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:157:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR(NAME, TYPE)                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:199:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:199:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED(NAME, TYPE)                                                       \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:234:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED(NAME, TYPE)                                                       \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:240:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED(NAME, TYPE)      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:259:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED(NAME, TYPE)                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:444:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED_NBI(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:421:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED_NBI(NAME, TYPE)                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:486:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED_NBI(NAME, TYPE)  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:446:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED_NBI(NAME, TYPE)                                            \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:16:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:69:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                               \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:28:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:91:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:41:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:114:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                              \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:54:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:137:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:67:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                         \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:160:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:79:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:182:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:92:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                                \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:206:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:105:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:229:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:39:9: warning: 'ACLSHMEM_TYPE_FUNC' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPE_FUNC(FUNC) \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:39:9: note: previous definition is here
+#define ACLSHMEM_TYPE_FUNC(FUNC) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:100:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:381:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:170:9: warning: 'ACLSHMEM_TYPENAME_P_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE) \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:66:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE)                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:195:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:147:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:268:9: warning: 'ACLSHMEM_TYPENAME_G_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE) \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:78:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE)                             \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:293:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE)                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:747:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:368:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE)                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:612:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:37:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/ub2gm/shmem_device_simt_rma.h:228:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                         \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:67:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:37:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/ub2gm/shmem_device_simt_rma.h:308:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                         \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:16:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:48:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_so.h:187:9: warning: 'shmem_putmem_signal_nbi' macro redefined [-Wmacro-redefined]
+#define shmem_putmem_signal_nbi aclshmemx_putmem_signal_nbi
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:324:9: note: previous definition is here
+#define shmem_putmem_signal_nbi aclshmem_putmem_signal_nbi
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:48:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_so.h:205:9: warning: 'shmem_putmem_signal' macro redefined [-Wmacro-redefined]
+#define shmem_putmem_signal aclshmemx_putmem_signal
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:74:9: note: previous definition is here
+#define shmem_putmem_signal aclshmem_putmem_signal
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:99:9: warning: 'ACLSHMEM_WAIT_UNTIL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                                                \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:73:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:122:9: warning: 'ACLSHMEM_WAIT' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:96:9: note: previous definition is here
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:155:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:129:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                                            \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:190:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:168:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                                            \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:227:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:209:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:264:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:246:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:300:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:286:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:338:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:328:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                                    \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:367:9: warning: 'ACLSHMEM_TEST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:362:9: note: previous definition is here
+#define ACLSHMEM_TEST(NAME, TYPE)                                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:401:9: warning: 'ACLSHMEM_TEST_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                                                  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:400:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                                                  \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:438:9: warning: 'ACLSHMEM_TEST_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:441:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                 \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:474:9: warning: 'ACLSHMEM_TEST_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:481:9: note: previous definition is here
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:510:9: warning: 'ACLSHMEM_TEST_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:522:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:548:9: warning: 'ACLSHMEM_TEST_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:564:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                                          \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:5:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_kernel.h:13:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_partial.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_reduce.h:43:22: error: use of undeclared identifier 'asc_create_mask_b32'
+    const auto all = asc_create_mask_b32(PAT_ALL);
+                     ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_reduce.h:71:22: error: use of undeclared identifier 'asc_create_mask_b32'
+    const auto all = asc_create_mask_b32(PAT_ALL);
+                     ^
+86 warnings and 2 errors generated.
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:17:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/engine/shmem_device_rdma.h:50:3: warning: attribute declaration must precede definition [-Wignored-attributes]
+[[deprecated("aclshmem_roce_ptr is deprecated; pass local symmetric pointers to RDMA operations instead.")]]
+  ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/engine/shmem_device_rdma.hpp:301:30: note: previous definition is here
+ACLSHMEM_DEVICE __gm__ void* aclshmem_roce_ptr(__gm__ void* ptr, int pe)
+                             ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:25:9: warning: 'ACLSHMEM_ATOMIC_ADD_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_ADD_TYPENAME(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:197:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_ADD_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:52:9: warning: 'ACLSHMEM_ATOMIC_ADD_910_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_ADD_910_TYPENAME(NAME, TYPE)                                                                  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:200:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_ADD_910_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:89:9: warning: 'ACLSHMEM_ATOMIC_ADD_EXT_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_ADD_EXT_TYPENAME(NAME, TYPE)                                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:203:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_ADD_EXT_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:116:9: warning: 'ACLSHMEM_ATOMIC_FETCH_ADD_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_ADD_TYPENAME(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:283:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_ADD_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:150:9: warning: 'ACLSHMEM_ATOMIC_INC_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_INC_TYPENAME(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:326:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_INC_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:177:9: warning: 'ACLSHMEM_ATOMIC_FETCH_INC_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_INC_TYPENAME(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:368:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_INC_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:214:9: warning: 'ACLSHMEM_ATOMIC_AND_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_AND_TYPENAME(NAME, TYPE)                                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:399:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_AND_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:235:9: warning: 'ACLSHMEM_ATOMIC_OR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_OR_TYPENAME(NAME, TYPE)                                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:430:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_OR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:256:9: warning: 'ACLSHMEM_ATOMIC_XOR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_XOR_TYPENAME(NAME, TYPE)                                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:461:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_XOR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:277:9: warning: 'ACLSHMEM_ATOMIC_FETCH_AND_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_AND_TYPENAME(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:497:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_AND_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:300:9: warning: 'ACLSHMEM_ATOMIC_FETCH_OR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_OR_TYPENAME(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:533:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_OR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:323:9: warning: 'ACLSHMEM_ATOMIC_FETCH_XOR_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_XOR_TYPENAME(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:569:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_XOR_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:346:9: warning: 'ACLSHMEM_ATOMIC_FETCH_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_FETCH_TYPENAME(NAME, TYPE)                                                               \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:612:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_FETCH_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:380:9: warning: 'ACLSHMEM_ATOMIC_SET_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SET_TYPENAME(NAME, TYPE)                                                        \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:652:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SET_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:405:9: warning: 'ACLSHMEM_ATOMIC_SET_TYPENAME_CAST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SET_TYPENAME_CAST(NAME, TYPE, SUBTYPE)                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:690:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SET_TYPENAME_CAST(NAME, TYPE, SUBTYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:436:9: warning: 'ACLSHMEM_ATOMIC_SWAP_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME(NAME, TYPE)                                                        \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:735:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:464:9: warning: 'ACLSHMEM_ATOMIC_SWAP_TYPENAME_CAST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE)                                               \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:777:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:502:9: warning: 'ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME(NAME, TYPE)                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:823:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:16:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:874:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_amo.hpp:530:9: warning: 'ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME_CAST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE)                                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_amo.h:866:9: note: previous definition is here
+#define ACLSHMEM_ATOMIC_COMPARE_SWAP_TYPENAME_CAST(NAME, TYPE, SUBTYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:17:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_cc.h:93:3: warning: attribute declaration must precede definition [-Wignored-attributes]
+[[deprecated("aclshmemx_barrier_vec is deprecated, please use aclshmemx_sync_vec instead.")]]
+  ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmemi_device_cc.h:745:22: note: previous definition is here
+ACLSHMEM_DEVICE void aclshmemx_barrier_vec(aclshmem_team_t tid) { aclshmemx_sync_vec(tid); }
+                     ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:17:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_cc.h:100:3: warning: attribute declaration must precede definition [-Wignored-attributes]
+[[deprecated("aclshmemx_barrier_all_vec is deprecated, please use aclshmemx_sync_vec_all instead.")]]
+  ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmemi_device_cc.h:747:22: note: previous definition is here
+ACLSHMEM_DEVICE void aclshmemx_barrier_all_vec() { aclshmemx_sync_vec(ACLSHMEM_TEAM_WORLD); }
+                     ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:73:9: warning: 'ACLSHMEM_WAIT_UNTIL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                                                \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:426:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:96:9: warning: 'ACLSHMEM_WAIT' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:434:9: note: previous definition is here
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                  \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:129:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:442:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:168:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:451:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:209:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:460:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                          \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:246:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:469:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:286:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:478:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:328:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:487:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:362:9: warning: 'ACLSHMEM_TEST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:497:9: note: previous definition is here
+#define ACLSHMEM_TEST(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:400:9: warning: 'ACLSHMEM_TEST_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                                                  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:505:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:441:9: warning: 'ACLSHMEM_TEST_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:514:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:481:9: warning: 'ACLSHMEM_TEST_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:523:9: note: previous definition is here
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:522:9: warning: 'ACLSHMEM_TEST_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:532:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:564:9: warning: 'ACLSHMEM_TEST_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_p2p_sync.hpp:541:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:66:9: warning: 'ACLSHMEM_TYPENAME_P_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE)                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:99:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:78:9: warning: 'ACLSHMEM_TYPENAME_G_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE)                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:135:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE) ACLSHMEM_DEVICE TYPE aclshmem_##NAME##_g(__gm__ TYPE* src, int32_t pe)
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:147:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:203:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:381:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:365:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:612:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:527:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:658:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:600:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:677:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:636:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:724:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:661:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:747:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:698:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:793:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:771:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_DETAILED_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:811:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE)                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:807:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_NBI(NAME, TYPE) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:20:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:885:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:858:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_rma.h:831:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_TENSOR_DETAILED_NBI(NAME, TYPE)         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:157:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR(NAME, TYPE)                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:199:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR(NAME, TYPE)                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:199:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED(NAME, TYPE)                                                       \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:234:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED(NAME, TYPE)                                                       \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:240:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED(NAME, TYPE)      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:259:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED(NAME, TYPE)                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:444:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED_NBI(NAME, TYPE)                                                   \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:421:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_DETAILED_NBI(NAME, TYPE)                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:21:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:486:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED_NBI(NAME, TYPE)  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_so.hpp:446:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_SIGNAL_TENSOR_DETAILED_NBI(NAME, TYPE)                                            \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:16:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:69:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                               \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:28:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:91:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:41:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:114:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                              \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:54:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:137:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:67:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                         \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:160:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                   \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:79:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:182:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_NBI(NAME, TYPE)                                                             \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:92:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                                \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:206:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_DETAILED_NBI(NAME, TYPE)                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:26:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:237:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:105:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:229:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_TENSOR_DETAILED_NBI(NAME, TYPE)                                                    \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:39:9: warning: 'ACLSHMEM_TYPE_FUNC' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPE_FUNC(FUNC) \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/ub2gm/shmem_device_rma.h:39:9: note: previous definition is here
+#define ACLSHMEM_TYPE_FUNC(FUNC) \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:100:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:381:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:170:9: warning: 'ACLSHMEM_TYPENAME_P_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE) \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:66:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_P_AICORE(NAME, TYPE)                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:195:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE)                              \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:147:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:268:9: warning: 'ACLSHMEM_TYPENAME_G_AICORE' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE) \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:78:9: note: previous definition is here
+#define ACLSHMEM_TYPENAME_G_AICORE(NAME, TYPE)                             \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:293:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE)                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:747:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:33:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/gm2gm/shmem_device_simt_rma.h:368:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE)                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/gm2gm/shmem_device_rma.hpp:612:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_NBI(NAME, TYPE)                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:37:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/ub2gm/shmem_device_simt_rma.h:228:9: warning: 'ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                         \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:67:9: note: previous definition is here
+#define ACLSHMEM_PUT_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                         \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:37:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device_simt/ub2gm/shmem_device_simt_rma.h:308:9: warning: 'ACLSHMEM_GET_TYPENAME_MEM_UB_NBI' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                         \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/src/device/ub2gm/shmem_device_rma.hpp:16:9: note: previous definition is here
+#define ACLSHMEM_GET_TYPENAME_MEM_UB_NBI(NAME, TYPE)                                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:48:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_so.h:187:9: warning: 'shmem_putmem_signal_nbi' macro redefined [-Wmacro-redefined]
+#define shmem_putmem_signal_nbi aclshmemx_putmem_signal_nbi
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:324:9: note: previous definition is here
+#define shmem_putmem_signal_nbi aclshmem_putmem_signal_nbi
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:48:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_so.h:205:9: warning: 'shmem_putmem_signal' macro redefined [-Wmacro-redefined]
+#define shmem_putmem_signal aclshmemx_putmem_signal
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_so.h:74:9: note: previous definition is here
+#define shmem_putmem_signal aclshmem_putmem_signal
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:99:9: warning: 'ACLSHMEM_WAIT_UNTIL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                                                \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:73:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL(NAME, TYPE)                                                                                \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:122:9: warning: 'ACLSHMEM_WAIT' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:96:9: note: previous definition is here
+#define ACLSHMEM_WAIT(NAME, TYPE)                                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:155:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:129:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL(NAME, TYPE)                                                                            \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:190:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                                            \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:168:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY(NAME, TYPE)                                                                            \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:227:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:209:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME(NAME, TYPE)                                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:264:9: warning: 'ACLSHMEM_WAIT_UNTIL_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:246:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ALL_VECTOR(NAME, TYPE)                                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:300:9: warning: 'ACLSHMEM_WAIT_UNTIL_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                                     \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:286:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_ANY_VECTOR(NAME, TYPE)                                                                     \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:338:9: warning: 'ACLSHMEM_WAIT_UNTIL_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                                    \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:328:9: note: previous definition is here
+#define ACLSHMEM_WAIT_UNTIL_SOME_VECTOR(NAME, TYPE)                                                                    \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:367:9: warning: 'ACLSHMEM_TEST' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST(NAME, TYPE)                                                                                      \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:362:9: note: previous definition is here
+#define ACLSHMEM_TEST(NAME, TYPE)                                                                                      \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:401:9: warning: 'ACLSHMEM_TEST_ANY' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                                                  \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:400:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY(NAME, TYPE)                                                                                  \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:438:9: warning: 'ACLSHMEM_TEST_SOME' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                 \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:441:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME(NAME, TYPE)                                                                                 \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:474:9: warning: 'ACLSHMEM_TEST_ALL_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:481:9: note: previous definition is here
+#define ACLSHMEM_TEST_ALL_VECTOR(NAME, TYPE)                                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:510:9: warning: 'ACLSHMEM_TEST_ANY_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                                           \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:522:9: note: previous definition is here
+#define ACLSHMEM_TEST_ANY_VECTOR(NAME, TYPE)                                                                           \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:4:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/shmem.h:49:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/host/data_plane/shmem_host_p2p_sync.h:548:9: warning: 'ACLSHMEM_TEST_SOME_VECTOR' macro redefined [-Wmacro-redefined]
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                                          \
+        ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/shmem/include/device/gm2gm/shmem_device_p2p_sync.h:564:9: note: previous definition is here
+#define ACLSHMEM_TEST_SOME_VECTOR(NAME, TYPE)                                                                          \
+        ^
+In file included from /data00/zyq/r19-jit-cache-1798511838/tmp/197-56f8cfc8-9423eedd-0787c515/kernel.asc:2:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_entry.h:5:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_kernel.h:13:
+In file included from /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_partial.h:19:
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_reduce.h:43:22: error: use of undeclared identifier 'asc_create_mask_b32'
+    const auto all = asc_create_mask_b32(PAT_ALL);
+                     ^
+/data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_kernel_src/csrc/ubx/kernels/combine_server_dedup_reduce.h:71:22: error: use of undeclared identifier 'asc_create_mask_b32'
+    const auto all = asc_create_mask_b32(PAT_ALL);
+                     ^
+86 warnings and 2 errors generated.
+
+C++ trace (most recent call first):
+  #0 /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so+0x14edd <unknown function> at ??:0
+  #1 /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so+0x65cb2 <unknown function> at ??:0
+  #2 /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so+0x68af0 <unknown function> at ??:0
+  #3 /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so+0x774a3 <unknown function> at ??:0
+  #4 /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so+0x6e25b <unknown function> at ??:0
+  #5 /data00/zyq/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so+0x36350 <unknown function> at ??:0

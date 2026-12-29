@@ -1,0 +1,25 @@
+# R19 source/build artifact hashes (both nodes unless noted)
+source branch: agent1/ep32-ep16-full-migrate-r19 @ 8456e50536f7e646e0c67cba31a8e661b72648a4
+under-test code commit: ceba5a5 (relay marker fix); R18 base 1c41ecf90d01a32b2a26b401640a235b68ce66ad
+protocol file: tests/ubx/PROTOCOL_EP32_EP16_MIGRATION_R19.md
+harness used: tests/elastic/test_ep_low_latency.py copied from agent1/ep32-latest-ep16-migrate (R17 branch)
+harness sha256: 6ed888f0fecbc53a176532630342a4879efe60b2bb0a1106533ce77d2472b207
+
+# Source files (identical on ubx1/ubx2)
+combine_server_dedup_reduce.h 88eff107827e7d1703f4dbf0c1b5511906535a4ebfeb44d0039529d27900490f
+combine_entry.h 9d7749101a8c491574ef38d701a17134a75d14a998c58fca298b6266b27bad75
+combine_server_dedup_kernel.h ff3ce856761230b0fd453b80b67a69f5b15fc8fdc3cc4a52d8ff09faab2a62fe
+combine_server_dedup_partial.h 67cafa34f812aceeba756f8daa55649a8ef89338fb6fb60ea8b093fd57f7b421
+libdeepep_kernels.so 56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1
+.libs/libshmem.so d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b
+
+# Node-specific installed _C.so and clean build log hashes
+ubx1 _C.cpython-311-x86_64-linux-gnu.so 25d4af3ebef10ba89faf7c00cbb39a10e561b96fc5cb67cf66166efb3cac946d
+ubx2 _C.cpython-311-x86_64-linux-gnu.so 468bae125c9047dd07aa2c9db61fc9cdc981d6f77b093754c57829f9cfff95d3
+ubx1 build log sha256 71fbfa3aa7146aacbe11b9a391fd718b4e1ef2b5a03a75f5737d91714c2aeee8
+ubx2 build log sha256 b1a19c77b932fb693a8a98ebda4e4a1088fb28d6cb363061afd7725a25a8fc2e
+
+# Clean build result: Successfully built ascend-deepep / Successfully installed ascend-deepep-0.1.0.dev5 both nodes
+# Fresh JIT cache used: /data00/zyq/r19-jit-cache-1798511838
+# JIT kernel.o count: 1 (dispatch only): /data00/zyq/r19-jit-cache-1798511838/cache/dispatch.1a6be2838f049d5f02b015ac38f9a4e4/kernel.o
+# No combine_put kernel.o was produced (combine JIT compilation failed).
