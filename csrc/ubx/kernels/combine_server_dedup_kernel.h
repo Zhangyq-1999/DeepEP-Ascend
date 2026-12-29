@@ -576,6 +576,10 @@ private:
     __aicore__ inline void ReturnDirectTokens()
     {
         const uint32_t directCores = sendCores_;
+        if (!enableDedup_) {
+            ReturnDirectFlatTokens(directCores);
+            return;
+        }
         PrepareDirectRows();
 
         if (selected_ == 0U) return;
@@ -592,6 +596,64 @@ private:
             // The next server scan can overlap pending output DMA.
             ReturnDirectServerRows(server, core_, directCores, owner, sendSequence, activeLanes);
         }
+        DrainDirectLanes(activeLanes);
+    }
+    // EP32 Direct Triple has one row per valid (source, token, topk) route and
+    // no FirstHop/Terminal rows.  Keep this path scalar at the route-table
+    // level so a tiny BS does not enter the legacy vector rank-mask pipeline.
+    // Payload packing, transport and completion flags remain identical to the
+    // regular direct sender path.
+    __aicore__ inline void ReturnDirectFlatRow(uint32_t row, uint32_t& sendSequence, uint32_t activeLanes)
+    {
+        DataCopyPad(tableUb_, table_[uint64_t(row) * 3U], {1U, 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0U});
+        Sync<HardEvent::MTE2_S>();
+        const uint32_t source = uint32_t(tableUb_.GetValue(0U));
+        const uint32_t token = uint32_t(tableUb_.GetValue(1U));
+        const uint32_t topk = uint32_t(tableUb_.GetValue(2U));
+        if (token >= bs_ || topk >= topK_) { Trap(); return; }
+        const uint32_t lane = sendSequence++ % activeLanes;
+
+        WaitFlag<HardEvent::V_MTE2>(lane);
+        auto input = payloadUb_[lane * laneBytes_ / 2U];
+        DataCopyPad(input, expert_[uint64_t(row) * h_], {1U, h_ * 2U, 0U, 0U, 0U},
+                    {false, 0U, 0U, 0U, uint16_t(0)});
+        prof_->First(UbxCombineProfile::expert_first_read);
+        prof_->Last(UbxCombineProfile::expert_last_read);
+        prof_->Add(UbxCombineProfile::expert_read_bytes, h_ * 2U);
+        SetFlag<HardEvent::MTE2_V>(lane);
+        WaitFlag<HardEvent::MTE2_V>(lane);
+        WaitFlag<HardEvent::MTE3_V>(lane);
+
+        auto output = resultUb_[lane * resultStride_];
+        auto dstWords = output.ReinterpretCast<int32_t>();
+        auto srcWords = input.ReinterpretCast<int32_t>();
+        Copy(dstWords, srcWords, uint64_t(64U), uint8_t(blocks_), {1U, 1U, 16U, 15U});
+        Copy(dstWords[64U], srcWords[64U], uint64_t(56U), uint8_t(blocks_), {1U, 1U, 16U, 15U});
+        SetFlag<HardEvent::V_MTE2>(lane);
+        SetFlag<HardEvent::V_MTE3>(lane);
+        WaitFlag<HardEvent::V_MTE3>(lane);
+
+        const uint64_t offset = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET +
+                                (uint64_t(token) * topK_ + topk) * resultStride_;
+        SendReturnPacket(returnBatch_, args_, source, offset, output, resultStride_);
+        if (UbxTransport::RemoteWrite(args_, source)) {
+            prof_->Add(UbxCombineProfile::cross_host_rdma_bytes, resultStride_);
+            prof_->Add(UbxCombineProfile::rdma_packets);
+        } else {
+            prof_->Add(UbxCombineProfile::local_mte_bytes, resultStride_);
+            if (UbxTransport::SameHost(args_, source))
+                prof_->Add(UbxCombineProfile::same_host_peer_mte_bytes, resultStride_);
+        }
+        prof_->Add(UbxCombineProfile::direct_rows_sent);
+        SetFlag<HardEvent::MTE3_V>(lane);
+    }
+    __aicore__ inline void ReturnDirectFlatTokens(uint32_t directCores)
+    {
+        const uint32_t activeLanes = lanes_;
+        SeedDirectLanes(activeLanes);
+        uint32_t sendSequence = 0U;
+        for (uint32_t row = core_; row < tokens_; row += directCores)
+            ReturnDirectFlatRow(row, sendSequence, activeLanes);
         DrainDirectLanes(activeLanes);
     }
     __aicore__ inline void ReturnDirectTokensServer(uint32_t server, uint32_t worker, uint32_t workers)
