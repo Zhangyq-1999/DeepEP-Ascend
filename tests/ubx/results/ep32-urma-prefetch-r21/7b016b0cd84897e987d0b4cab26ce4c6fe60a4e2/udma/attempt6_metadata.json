@@ -1,0 +1,28 @@
+{
+  "code_branch": "agent1/ep32-urma-prefetch-r21",
+  "code_commit": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+  "attempt": 6,
+  "attempt_start_utc": "2026-12-29T05:04:01Z",
+  "run_id": null,
+  "status": "external SIGKILL (exit_code=9) of all 16 ubx1 rank workers at ~05:04:06.97Z during c10d TCPStore init; ubx2 workers also terminated; no benchmark-runs directory/JIT/BS case",
+  "node0": {
+    "log": "attempt6_node0.log.gz",
+    "lines": 430,
+    "observations": [
+      "[R21_START] 2026-12-29T05:04:01Z node=0 rc_script=run_r21_node.sh",
+      "many c10d socket.cpp:200 hostname warnings, [LL ST] Python ... installed package ...",
+      "at 05:04:06.97Z eight rank logs show TCPStore.cpp:115 recvVector failed ... failed to recv, got 0 bytes at c10d::TCPStore::compareSet",
+      "no [R21_END]/WRAP_RC; all 16 rank python zombies /proc/<pid>/stat state Z exit_code=9 (SIGKILL)"
+    ]
+  },
+  "node1": {
+    "log": "attempt6_node1.log.gz",
+    "lines": 73,
+    "observations": [
+      "[R21_START] 2026-12-29T05:04:02Z",
+      "only c10d socket.cpp:200 warnings through 05:04:10Z; no traceback/end marker; workers terminated"
+    ]
+  },
+  "interpretation": "TCPStore server/rank0 on ubx1 was externally SIGKILLed (exit_code=9), producing downstream recvVector failed 0 bytes on client ranks; same external interruption pattern as attempts 1-5. No protocol case executed.",
+  "related_concurrent_activity": "Other containers/jobs using the same NPU hosts start and occupy cards right after each idle window; agent1 does not kill/interfere with them. Attempt6 ubx2 logs end at 05:04:10Z; watcher marked failure at 05:04:28Z."
+}

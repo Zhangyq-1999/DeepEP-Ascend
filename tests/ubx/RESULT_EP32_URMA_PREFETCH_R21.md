@@ -1,6 +1,6 @@
 # Round 21 · EP32 机内 URMA、Smooth 预取与 BF16 压缩流水
 
-- **当前状态**: **IN PROGRESS — 前 5 次启动尝试均在初始化阶段被外部中断（attempt1/2/3/4 为整组/worker 被 SIGKILL；attempt5 在 32 rank HOST_STORE ready 后 ubx1 全部 python 进程再次被 SIGKILL(exit_code=9)，导致 ubx2 侧 aclshmem bootstrap 连接 ubx1 root store 失败并在 worker 10 报 `aclshmemx_init_attr failed (status=-3)`），尚未产出任何 BS 性能/精度数据；已保留 attempt1/2/5 原始失败证据并继续等待空闲重试**
+- **当前状态**: **IN PROGRESS — 前 7 次启动尝试均在初始化阶段被外部中断（attempt1/2/3/4/6/7 为整组或 ubx1 worker 被 SIGKILL exit_code=9；attempt5 在 32 rank HOST_STORE ready 后 ubx1 全部 python 进程再次被 SIGKILL，导致 ubx2 侧 aclshmem bootstrap 连接 ubx1 root store 失败并在 worker 10 报 `aclshmemx_init_attr failed (status=-3)`），尚未产出任何 BS 性能/精度数据；已保留 attempt1/2/5/6/7 原始失败证据并继续等待空闲重试**
 - **代码分支/提交**: `agent1/ep32-urma-prefetch-r21` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **协议**: `tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **结果分支**: `agent1/ep32-urma-prefetch-r21-results`（从被测提交建立，保留历史）
@@ -47,6 +47,18 @@
   - `udma/attempt5_aclshmem_739102.log.gz`（脱敏，12 行）
   - `udma/attempt5_cases.json`
   - `udma/attempt5_metadata.json`
+
+## 第 6/7 次启动失败记录（2026-12-29 13:04:01 / 13:05:51 CST）
+
+- 第 6 次（13:04:01 CST，端口 32872/32873，JIT/TMP tag f）：ubx1 日志 430 行：`[R21_START] 05:04:01Z`、c10d socket 警告、`[LL ST] Python ...` 后，于 05:04:06.97Z 有 8 个 rank 记录 `TCPStore.cpp:115 recvVector failed ... failed to recv, got 0 bytes`（`c10d::TCPStore::compareSet` 栈），随后全部 16 个 ubx1 rank python 进程变为僵尸且 `/proc/<pid>/stat` exit_code=9（SIGKILL），无 `[R21_END]`/`WRAP_RC`；ubx2 日志 73 行仅 `[R21_START] 05:04:02Z` 与 c10d 警告至 05:04:10Z，无 traceback/结束标记；未生成新的 `benchmark-runs`/JIT/BS case。判断为与其他任务/容器抢占同一空闲窗口时 ubx1 TCPStore server 被外部 SIGKILL（与 attempt4 相同的 downstream `recvVector got 0 bytes` 表现）。
+- 第 7 次（13:05:51 CST，同端口/tag）：启动后约 1 秒 ubx1 日志仅 1 行 `[R21_START] 05:05:51Z`，ubx2 11 行 c10d 警告至 05:05:59Z，未进入 Python/case，ubx1 新 rank 僵尸同样 exit_code=9。期间同一对主机上存在其他容器/任务在空闲窗口启动并占用 16 卡（本 agent 未 kill/干扰其他任务）；空闲窗口一出现 watcher 即启动本测试，但均在约 1–7 秒内被外部 SIGKILL 打断。
+- 第 6/7 次新增证据文件：
+  - `udma/attempt6_node0.log.gz`（脱敏，430 行）
+  - `udma/attempt6_node1.log.gz`（脱敏，73 行）
+  - `udma/attempt6_metadata.json`
+  - `udma/attempt7_node0.log.gz`（脱敏，1 行）
+  - `udma/attempt7_node1.log.gz`（脱敏，11 行）
+  - `udma/attempt7_metadata.json`
 
 ## 对照与待回传
 

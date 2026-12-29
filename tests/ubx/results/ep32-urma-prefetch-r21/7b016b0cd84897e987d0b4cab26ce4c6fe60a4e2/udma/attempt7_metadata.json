@@ -1,0 +1,23 @@
+{
+  "code_branch": "agent1/ep32-urma-prefetch-r21",
+  "code_commit": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+  "attempt": 7,
+  "attempt_start_utc": "2026-12-29T05:05:51Z",
+  "run_id": null,
+  "status": "external SIGKILL immediately at startup (ubx1 log only [R21_START] 1 line; ubx2 11 lines c10d warnings until 05:05:59Z); no benchmark-runs/JIT/BS case",
+  "node0": {
+    "log": "attempt7_node0.log.gz",
+    "lines": 1,
+    "observations": [
+      "[R21_START] 2026-12-29T05:05:51Z only; ubx1 python zombies exit_code=9"
+    ]
+  },
+  "node1": {
+    "log": "attempt7_node1.log.gz",
+    "lines": 11,
+    "observations": [
+      "[R21_START] 2026-12-29T05:05:52Z + c10d socket warnings 05:05:57-05:05:59Z; no traceback/end marker"
+    ]
+  },
+  "interpretation": "Same external SIGKILL interruption; no case reached."
+}
