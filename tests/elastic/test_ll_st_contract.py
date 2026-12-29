@@ -1264,3 +1264,72 @@ def test_ep32_dc_and_short_stripes(tmp_path):
         records[0][1] = 0
         with pytest.raises(AssertionError, match="send/Quiet"):
             st.save_ep32_stages(tmp_path / "d.json", schema, 0, [records], dispatch=True, expect_paired=True)
+
+
+def test_ep32_independent_checks_keep_runtime_errors_fatal(monkeypatch):
+    args = SimpleNamespace(group_backend="tcpstore")
+    monkeypatch.setattr(st, "host_gather", lambda *a: [None, "AssertionError: bad fold"])
+    with pytest.raises(st.AccuracyFailure, match="bad fold"):
+        st.agree_check(lambda: None, args, 0, accuracy=True)
+    monkeypatch.setattr(st, "host_gather", lambda *a: [None, "RuntimeError: device failed"])
+    with pytest.raises(AssertionError, match="device failed") as failure:
+        st.agree_check(lambda: None, args, 0, accuracy=True)
+    assert not isinstance(failure.value, st.AccuracyFailure)
+
+
+@pytest.mark.parametrize("n,rank", [(1, 0), (32, 15), (64, 24)])
+def test_ep32_isolated_combine_never_repairs_dispatch(n, rank):
+    torch = pytest.importorskip("torch")
+    args = SimpleNamespace(num_experts=640, num_topk=8, num_tokens=n, hidden=256, smooth="shared",
+                           backend="rdma", ep32_stages=True, do_cpu_sync=False,
+                           group_backend="tcpstore", control_group=SimpleNamespace(rank=lambda: rank))
+    routes = st.make_routes(32, n, 8, 640, 0, "normal")
+    for src in range(32):
+        routes[src][0][3] = -1
+    entries = st.expert_entries(routes, 640, 32, rank)
+    original = SimpleNamespace(num_max_tokens_per_rank=n, num_expanded_tokens=32*n*8, num_recv_tokens=32*n,
+                               expert_recv_counts=None, num_unaligned_recv_tokens_per_expert=None,
+                               psum_num_recv_tokens_per_expert=None, num_recv_tokens_per_expert_list=[],
+                               smooth_int8=True, relay_read_index=torch.tensor([-11], dtype=torch.int32))
+    recv, h = st.ep32_isolated_inputs(original, routes, entries, args, rank, "cpu")
+    assert h is not original and original.relay_read_index.tolist() == [-11]
+    st.verify_dispatch(recv, h, entries, args, 32, n, routes)
+    assert h.send_counts.tolist() == st.expected_send_counts(entries, 32)
+    st.verify_ep32_folds(h.relay_read_index.flatten().tolist(), n, rank, routes, 640)
+    assert [row["length"] for row in st.ep32_fold_snapshot(h, rank)] == [n]*4
+
+
+def test_ep32_partial_report_separates_isolated_combine(tmp_path, monkeypatch):
+    import runpy
+    report = runpy.run_path(str(Path(__file__).parents[1] / "ubx/report_ep32_r20.py"))["report"]
+    for name in ("core_rows", "dispatch_tails", "combine_tails"):
+        monkeypatch.setitem(report.__globals__, name, lambda *args: [{"sample": 1}])
+
+    results = []
+    for i, (bs, failed) in enumerate(((1, "dispatch"), (32, "combine"), (512, None))):
+        result = dict(case_id=i, route="normal", config={"B": bs}, operator_status={},
+                      correctness="failed" if failed else "passed", errors={failed: "mismatch"} if failed else {},
+                      combine_input="isolated" if failed == "dispatch" else "dispatch")
+        for op in ("dispatch", "combine"):
+            result["operator_status"][op] = "failed" if op == failed else "passed"
+            if op == failed:
+                continue
+            result[op] = result[op + "_stages"] = {"ranks": [{"kernel_us": [999] * 5 + [bs] * 5}] * 32}
+            for rank in range(32):
+                base = tmp_path / f"case_{i:05d}" / "normal/clock_graph" / op / f"rank_{rank:03d}"
+                (base / "stages").mkdir(parents=True)
+                for directory in (base, base / "stages"):
+                    (directory / "cache.json").write_text("{}")
+        results.append(result)
+
+    (tmp_path / "summary.json").write_text(json.dumps(dict(status="partial", world_size=32, results=results)))
+    report(tmp_path)
+    with (tmp_path / "r20_summary.csv").open() as f:
+        assert {(int(r["bs"]), r["operation"], r["input_source"], float(r["mean_us"]))
+                for r in csv.DictReader(f) if r["mode"] == "clean"} == {
+            (1, "combine", "isolated", 1), (32, "dispatch", "activation", 32),
+            (512, "dispatch", "activation", 512), (512, "combine", "dispatch", 512)}
+    with (tmp_path / "dc_total.csv").open() as f:
+        assert [r["bs"] for r in csv.DictReader(f)] == ["512"]
+    with (tmp_path / "admission.csv").open() as f:
+        assert sum(r["status"] == "failed" for r in csv.DictReader(f)) == 2

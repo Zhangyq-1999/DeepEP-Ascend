@@ -579,6 +579,8 @@ def combine_cache_stages(cold, warm):
 def dc_totals(results):
     """Sum separately timed kernels on each rank. This is not end-to-end wall time."""
     for result in results:
+        if result.get("combine_input") == "isolated" or result.get("errors"):
+            continue
         d, c = ([mean(r["kernel_us"][-5:]) for r in result[op]["ranks"]] for op in ("dispatch", "combine"))
         sums = [x + y for x, y in zip(d, c)]
         yield dict(bs=result["config"]["B"], dispatch_us=mean(d), combine_us=mean(c),
@@ -587,17 +589,28 @@ def dc_totals(results):
 
 def report(root, summary_csv="r20_summary.csv"):
     data = json.loads((root / "summary.json").read_text())
-    if data["world_size"] != 32 or data["status"] != "completed":
-        raise ValueError("Expected a complete EP32 run")
+    if data["world_size"] != 32 or data["status"] not in ("completed", "partial"):
+        raise ValueError("Expected an EP32 run")
+    partial = data["status"] == "partial"
+    if partial:
+        write_rows(root / "admission.csv", (
+            dict(bs=r["config"]["B"], operation=op, status=r["operator_status"][op],
+                 source=r["combine_input"] if op == "combine" else "activation")
+            for r in data["results"] for op in ("dispatch", "combine")))
     summary, iterations, cache, posts = [], [], [], []
     for op in ("dispatch", "combine"):
+        admitted = [r for r in data["results"] if r.get("operator_status", {}).get(op, r["correctness"]) == "passed"]
+        if not partial and len(admitted) != len(data["results"]):
+            raise ValueError(f"Missing {op} accuracy check")
+        if not admitted:
+            continue
+
         def rows():
-            for result in data["results"]:
+            for result in admitted:
                 bs = result["config"]["B"]
+                source = result.get("combine_input", "dispatch") if op == "combine" else "activation"
                 clean, staged = result[op], result[op + "_stages"]
                 base = root / f"case_{result['case_id']:05d}" / result["route"] / "clock_graph" / op
-                if result["correctness"] != "passed":
-                    raise ValueError(f"Missing accuracy check for BS{bs}")
                 modes = [("clean", clean), ("stages", staged)]
                 if op == "combine":
                     modes.extend((kind, result["combine_" + kind]) for kind in
@@ -609,11 +622,11 @@ def report(root, summary_csv="r20_summary.csv"):
                         raise ValueError("Expected ten samples on each of 32 ranks")
                     samples = [r["kernel_us"] for r in perf["ranks"]]
                     for i, values in enumerate(zip(*samples)):
-                        iterations.append(dict(bs=bs, operation=op, mode=kind, iteration=i, selected=int(i >= 5),
+                        iterations.append(dict(bs=bs, operation=op, input_source=source, mode=kind, iteration=i, selected=int(i >= 5),
                                                mean_us=mean(values), fastest_us=min(values), slowest_us=max(values)))
                     means = [mean(times[-5:]) for times in samples]
                     timings[kind] = mean(means)
-                    summary.append(dict(bs=bs, operation=op, mode=kind, mean_us=mean(means),
+                    summary.append(dict(bs=bs, operation=op, input_source=source, mode=kind, mean_us=mean(means),
                                         fastest_us=min(means), slowest_us=max(means),
                                         spread_us=max(means)-min(means)))
                 if "unflushed" in timings:
@@ -635,13 +648,17 @@ def report(root, summary_csv="r20_summary.csv"):
                         raise ValueError(f"Missing cache evidence in {path}")
                     yield from core_rows(path / "stages/stages_00.json", op, bs, 5, posts)
         write_rows(root / f"{op}_cores.csv", rows())
-    write_rows(root / "dispatch_tail.csv", dispatch_tails(root / "dispatch_cores.csv"))
-    write_rows(root / "combine_tail.csv", combine_tails(root / "combine_cores.csv"))
+        tails = dispatch_tails if op == "dispatch" else combine_tails
+        write_rows(root / f"{op}_tail.csv", tails(root / f"{op}_cores.csv"))
     if posts:
         posts.sort(key=lambda p: (p["bs"], p["rank"], p["iteration"], p["post_us"]))
         write_rows(root / "roce_posts.csv", posts)
         write_rows(root / "roce_supply.csv", supply_report(posts))
-    write_rows(root / "dc_total.csv", dc_totals(data["results"]))
+    totals = list(dc_totals(data["results"]))
+    if totals:
+        write_rows(root / "dc_total.csv", totals)
+    if not summary:
+        raise ValueError("No validated operator timing. See admission.csv")
     write_rows(root / summary_csv, summary)
     write_rows(root / "iterations.csv", iterations)
     if cache:

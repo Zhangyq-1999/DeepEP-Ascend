@@ -2,28 +2,32 @@
 
 本轮只测 [公开仓的 agent1/ep32-overlap-r33](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-overlap-r33)。两机同时拉起，一次初始化，顺序跑 BS **1、32、512**，各测 Dispatch 和 Combine 的 clean、stages。只跑冷缓存加激活回填，不加热测、单刷或其他 BS。完成后直接回传，无需等待。
 
-- 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。
+- 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。联合验收使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。仅当 Dispatch 精度失败时允许下文的独立 Combine 诊断。
 - 在已有的公开仓结果分支 `agent1/ep32-overlap-r33-results` 追加本轮报告，保留首次失败记录和归档，不要强推。报告放在 `tests/ubx/RESULT_EP32_OVERLAP_R33.md`，归档放在 `tests/ubx/results/ep32-overlap-r33/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
 
-## BS1 精度修复复测
+## 本次复测顺序与失败处理
 
-首轮 `1e9b16b` 的 `combine.check.0` 在 32 卡全部失败。两端都使用本分支新版本并重建 wheel，清空旧 JIT 的影响。Dispatch 和 Combine 的规约计划头现在按来源各占 32 B，两端必须配套。仍按下面的原命令一次初始化跑 BS1、32、512，禁止跳过精度或改容差。
+两机都使用本分支包含本次改动的最新提交（在 `68a30a8` 之后），重建 wheel，使用空 JIT 缓存。原始 `1e9b16b` 在 Combine 输出检查失败，`8601309` 在 BS1 Dispatch 后读到全零的 fold。两者均无有效性能。新实现让短序列的专家分发和依赖记录复用同一份 UB 包头。打点版在每个来源的长度块空闲位置保留首个输入包头的摘要。不要修改容差、跳过检查或给失败的 handle 回填数据。
 
-1. BS1 先核验四个来源的长度、每个 token 的 K 槽、专家卡和 FP32 权重，再做原有两次干净 Combine 检查。计划核验只读真实 handle，不参与计时，不向设备回填数据。若出现 `EP32 fold` 错误，保留首个差异及所有 rank 的进度日志。
-2. 若干净 Combine 精度仍失败，所有 rank 确认失败后脚本会额外执行一次不计时的打点复现，随后仍以原错误退出。回传 `case_*/normal/progress_rank_*.jsonl` 和 `case_*/normal/combine_failure_rank_*.json`。比较干净输出非零数、打点复现的非零数及各核 `final_tokens`，不可将复现作为通过或性能样本。
-3. BS1 通过后直接继续 BS32 和 BS512。除原有性能指标外，单列计划生成耗时和 D+C 变化，检查独立发布对 Dispatch 的影响。新的结果归档使用本轮实测 SHA。
+每个 BS 均按以下顺序执行，完成后立即进入下一个 BS。
+
+1. 先跑 Dispatch 原有精度检查，包括四个来源长度、路由、FP32 权重、量化结果和零系数恢复。通过后立即采集 Dispatch clean 并写入 `case_*/normal/dispatch_result.json`，再采集 stages 并更新该文件。每次图回放的输出都按原标准验收。
+2. 然后用已通过校验的真实 Dispatch 输出检查 Combine。通过后采集 Combine clean 和 stages，独立写入 `combine_result.json`。Combine 失败时保留 Dispatch 性能。
+3. 如果 Dispatch 精度失败，保留原始差异，跳过该项性能。脚本按同一份路由和输入独立构造、校验 Combine 所需张量，再跑 Combine 精度和性能。此项标记为 `combine_input=isolated`，只用于单算子诊断，不能计入 D+C 或宣称联调通过。
+4. 主机精度断言经所有 rank 确认后只影响对应项。三档跑完后有任何失败，整体为 `partial`，保存结果后返回非零。不要删除部分结果。设备超时、JIT 失败、通信异常等导致无法安全继续时，停止该进程组并立即回传已落盘文件和首个报错。
+5. 回传 `case_*/normal/` 下的 `progress_rank_*.jsonl`、`dispatch_result.json`、`combine_result.json`、`result.json` 和所有失败快照。Dispatch 失败时对比 `dispatch_failure_rank_*.json` 中原始与一次非计时打点复现的四个来源，逐项报告来源 rank、长度、首行 10 个字和打点包头摘要。若 Combine 失败，回传 `combine_failure_rank_*.json`，比较两次输出非零数及各核 final_tokens。诊断重放不作为性能样本。
 
 ## 判断标准
 
-与 [R32 已回传冷测](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/fa20fe1/tests/ubx/RESULT_EP32_REMOTE_FIRST_R32.md) 对照，单位 µs。D+C 是分别计时的两个 clean kernel 均值之和，不包含专家运算。计划生成成本计入 D。
+[已回传的 R32 冷测](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/fa20fe1/tests/ubx/RESULT_EP32_REMOTE_FIRST_R32.md) 与参考头文件目标如下，单位 µs。目标取自用户提供的参考算子截图，计时条件有别，需单列说明。BS512 Dispatch 已优于参考值，应保持 R32 水平。D+C 只统计两项都通过且真实串联的 BS，为两个 clean kernel 的均值之和，不含专家运算。计划生成成本计入 Dispatch。
 
-| BS | Dispatch | Combine | D+C |
-|---:|---:|---:|---:|
-| 1 | 41.404 | 63.337 | 104.741 |
-| 32 | 58.176 | 81.144 | 139.320 |
-| 512 | 171.073 | 366.541 | 537.614 |
+| BS | R32 Dispatch | R32 Combine | R32 D+C | 参考 Dispatch 上限 | 参考 Combine 上限 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 41.404 | 63.337 | 104.741 | 31.462 | 30.324 |
+| 32 | 58.176 | 81.144 | 139.320 | 36.417 | 39.341 |
+| 512 | 171.073 | 366.541 | 537.614 | 203.713 | 224.899 |
 
-优先确认 BS32 的 Count 是否提前，以及 BS512 的跨机小计首末提交和实际接收观测是否提前。单核间隔很大时先看全卡所有 QP 合并后的时间线。参考头文件的 BS512 Combine 约 225 µs，测试口径不同，只作为方向目标。
+优先确认 BS32 的 Count 是否提前，以及 BS512 的跨机小计首末提交和实际接收观测是否提前。单核间隔很大时先看全卡所有 QP 合并后的时间线。
 
 ## 本轮改动
 
@@ -64,18 +68,22 @@ export PYTHON="$(command -v python)"
 export EP_JIT_CACHE_DIR="$(mktemp -d)"
 export DJ_JIT_CACHE_DIR="$(mktemp -d)"
 bash tests/ubx/run_ep32_r20.sh --plan 1 32 512
-bash tests/ubx/run_ep32_r20.sh 1 32 512
+rc=0
+bash tests/ubx/run_ep32_r20.sh 1 32 512 || rc=$?
+echo "R33 runner exit=$rc"
 ```
 
 单次初始化按照 BS 1、32、512 顺序完成三档。两机传入的 BS 顺序必须一致。使用 StaticKernel、ACLGraph、关闭 SuperKernel。每个算子都有独立 clean 和详细打点。每轮同一 stream 先分核读、独立源目标 D2D、CMO 刷 L2，再只预取有效激活，64 KiB NOP 刷 ICache，A5 时钟对齐后立即启动目标算子。Dispatch 回填源激活，Combine 回填有效专家输出。预热 5 次，测 10 次，取后 5 次全 32 卡均值，仅统计目标 kernel。保留输入、输出、回放精度与时钟验证。
 
 ## 回传与供数定位
 
-合并两机 `benchmark-runs/<run>` 下 rank 000–031 的文件。将 `RUN_DIR` 指向包含 `summary.json` 的合并目录后执行以下命令。
+保存两机的 runner 退出码。即使为非零也要回传现有文件。合并两机 `benchmark-runs/<run>` 下 rank 000–031 的文件。将 `RUN_DIR` 指向包含 `summary.json` 的合并目录后执行以下命令。
 
 ```bash
 python tests/ubx/report_ep32_r20.py "$RUN_DIR" --summary-csv r33_summary.csv
 ```
+
+部分通过时同时回传 `admission.csv`。逐项报告通过状态和 `input_source`，保留失败原因。只为通过项生成对应性能表。没有联合通过项时无需 `dc_total.csv`。两项均未通过时回传失败记录及原始诊断，无性能表。
 
 1. 回传 `cases.json`、`summary.json`、`r33_summary.csv`、`iterations.csv`、`dc_total.csv`、`dispatch_tail.csv`、`combine_tail.csv`、`dispatch_cores.csv`、`combine_cores.csv`、`roce_posts.csv`、`roce_supply.csv`。大 CSV 可 gzip。两份逐核表每档各 32 × 5 × 56 行。保留各卡激活回填字节、缓存和时钟证据、回放及打点 JSON、正确性与误差、逐轮均值、最快最慢卡差距、两机命令和环境、被测 SHA、SHMEM/补丁/wheel/JIT 哈希。原始大文件可保留在测试机并列路径，务必回传逐核表与逐批表。
 2. Dispatch 比较路由首次提交、对端目录观测、Count 转发、Count 收齐、量化结束、跨机条带提交和到达、机内展开结束。检查 `quantized_rows`、`active_qps` 和额外的 `local_route_bytes`。`fold_issue_max_us` 是各核计划生成指令提交累计时间的最大值，仅反映发射和背压。确认 BS512 仍有三段传输。

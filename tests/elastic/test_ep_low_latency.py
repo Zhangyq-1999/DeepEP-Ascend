@@ -557,6 +557,7 @@ def write_reports(directory, report):
                 **result["config"],
                 "route": result["route"],
                 "operation": operation,
+                "input_source": result.get("combine_input", "dispatch") if operation == "combine" else "activation",
                 **{
                     key: identity.get(key)
                     for key in (
@@ -1130,6 +1131,20 @@ def ep32_fold_pitch(capacity):
     return (rows * 10 + 7) // 8 * 8
 
 
+def ep32_fold_snapshot(handle, rank):
+    cap = handle.num_max_tokens_per_rank
+    pitch = ep32_fold_pitch(cap)
+    size = 32 + 4 * min(cap, 8) * pitch
+    words = handle.relay_read_index.reshape(-1)[:size].cpu().tolist()
+    rows = []
+    for role in range(4):
+        pos = 32 + role * min(cap, 8) * pitch
+        rows.append(dict(role=role, source=rank ^ (8 * role), length=words[role * 8] - 1,
+                         header=[v & 0xffffffff for v in words[role * 8 + 1:role * 8 + 8]],
+                         first=[v & 0xffffffff for v in words[pos:pos + 10]]))
+    return rows
+
+
 def verify_ep32_folds(words, capacity, rank, routes, experts):
     """Independently decode the four FoldLane regions in the correctness pass."""
     pitch = ep32_fold_pitch(capacity)
@@ -1431,7 +1446,11 @@ def trace_call(args, label, action, *values, **kwargs):
     return result
 
 
-def agree_check(action, args, rank):
+class AccuracyFailure(AssertionError):
+    """A host-side result mismatch after every rank finished its device call."""
+
+
+def agree_check(action, args, rank, *, accuracy=False):
     """Make assertion failures visible to all peers before another device call."""
     error = None
     try:
@@ -1443,7 +1462,9 @@ def agree_check(action, args, rank):
         errors = host_gather(args, None if error is None else f"{type(error).__name__}: {error}", "check.status")
         failures = [(peer, message) for peer, message in enumerate(errors) if message is not None]
         if failures:
-            raise AssertionError(f"LL ST correctness failed: {failures}") from error
+            mismatch = accuracy and all(msg.startswith("AssertionError:") for _, msg in failures)
+            failure = AccuracyFailure if mismatch else AssertionError
+            raise failure(f"LL ST correctness failed: {failures}") from error
     else:
         import torch
         import torch.distributed as dist
@@ -2377,19 +2398,28 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
                 rank=rank,
                 label=f"replay {replay_id}",
             )
-            if is_dispatch:
-                checked = verify_graph_outputs(captured, expected_counts, check, rank, replay_id) if captured else 0
+            def validate_outputs():
+                if is_dispatch:
+                    checked = verify_graph_outputs(captured, expected_counts, check, rank, replay_id) if captured else 0
+                else:
+                    checked = 0
+                    if check is not None:
+                        for item in captured:
+                            check(item)
+                            checked += 1
+                if stage:
+                    save_ep32_stages(
+                        directory / f"stages_{replay_id:02d}.json", layout, rank, stages.cpu().tolist(),
+                        dispatch=is_dispatch, expect_paired=args.hidden == 4096 and args.num_topk == 8 and cores > 32,
+                    )
+                return checked
+
+            if independent_ep32(args, world):
+                checks = []
+                agree_check(lambda: checks.append(validate_outputs()), args, rank, accuracy=True)
+                checked = checks[0]
             else:
-                checked = 0
-                if check is not None:
-                    for item in captured:
-                        check(item)
-                        checked += 1
-            if stage:
-                save_ep32_stages(
-                    directory / f"stages_{replay_id:02d}.json", layout, rank, stages.cpu().tolist(),
-                    dispatch=is_dispatch, expect_paired=args.hidden == 4096 and args.num_topk == 8 and cores > 32,
-                )
+                checked = validate_outputs()
         except Exception:
             (directory / f"replay_{replay_id:02d}_failure.json").write_text(
                 json.dumps(
@@ -2719,6 +2749,91 @@ def sample_operation(buffer, invoke, check, args, operation, rank, m, mode, prog
     )
 
 
+def independent_ep32(args, world):
+    return (world == 32 and getattr(args, "ep32_stages", False) and args.group_backend == "tcpstore"
+            and args.clock_align and args.clock_align_mode == "graph" and not args.skip_check
+            and args.smooth == "shared" and args.num_topk == 8 and args.hidden == 4096)
+
+
+def ep32_isolated_inputs(template, routes, entries, args, rank, device):
+    """Standalone diagnostic only. Never edit a failed Dispatch output or use it for D+C."""
+    import copy
+    import torch
+
+    handle = copy.copy(template)
+    experts, h, capacity = args.num_experts, args.hidden, handle.num_max_tokens_per_rank
+    local = experts // 32
+    nrows = handle.num_expanded_tokens
+    index = [(r, t, routes[r][t].index(rank * local + e))
+             for e, group in enumerate(entries) for r, t in group]
+    triples = torch.tensor(index, dtype=torch.int32).reshape(-1, 3)
+    handle.destination_index = torch.empty((nrows, 3), dtype=torch.int32, device=device)
+    handle.destination_index[:len(index)].copy_(triples)
+    handle.token_type = torch.ones(nrows, dtype=torch.int32, device=device)
+    handle.send_counts = torch.tensor(expected_send_counts(entries, 32), dtype=torch.int32, device=device)
+    handle.topk_idx = torch.tensor(routes[rank], dtype=torch.int64, device=device)
+    handle.source_mask = torch.zeros(capacity, dtype=torch.int32, device=device)
+    handle.source_weights = torch.zeros((capacity, 8), dtype=torch.float32, device=device)
+    # Independently assemble the dense four-role ABI from the benchmark route.
+    # This buffer is new. No field of the Dispatch result is overwritten.
+    pitch = ep32_fold_pitch(capacity)
+    plan = torch.zeros(32 + 4 * min(capacity, 8) * pitch, dtype=torch.int32)
+    slots = torch.arange(8)
+    for role in range(4):
+        src = rank ^ (role * 8)
+        ids = torch.tensor(routes[src], dtype=torch.int64).reshape(-1, 8)
+        live = (ids >= 0) & (ids < experts)
+        peer = torch.where(live, ids // local, 0)
+        gates = live.float() * ((slots + 1) / 32)
+        n = len(ids)
+        if not role:
+            handle.source_mask[:n].copy_((live.long() << slots).sum(1))
+            handle.source_weights[:n].copy_(gates)
+        plan[role * 8] = n + 1
+        tokens = torch.arange(n)
+        lane, row = ((tokens % 8, tokens // 8) if n <= 32 else
+                     (tokens // 8 % 8, tokens // 64 * 8 + tokens % 8))
+        at = 32 + (role * min(capacity, 8) + lane) * pitch + row * 10
+        plan[at[:, None] + slots] = gates.view(torch.int32)
+        plan[at + 8] = (live.long() << (((peer ^ src) // 8) * 8 + slots)).sum(1).int()
+        plan[at + 9] = ((peer % 8) << (3 * slots)).sum(1).int()
+    handle.relay_read_index = torch.empty((nrows, 8, 2), dtype=torch.int32, device=device)
+    handle.relay_read_index.view(-1)[:plan.numel()].copy_(plan)
+    values = torch.empty((nrows, h), dtype=torch.int8, device=device)
+    scales = torch.empty((nrows, 1), dtype=torch.float32, device=device)
+    if index:
+        data = payload(triples[:, 0], triples[:, 1], h, torch.float32)
+        q, scale = smooth_reference(data, smooth_table(experts, h, "shared"))
+        values[:len(index)].copy_(q)
+        scales[:len(index)].copy_(scale)
+    return (values, scales), handle
+
+
+def diagnose_ep32_dispatch(buffer, dispatch, handle, args, mode, rank, failure, originals):
+    """Record original and untimed staged headers, preserving the failed handle."""
+    import torch
+
+    directory = Path(args.run_directory) / f"case_{args.case_id:05d}" / mode
+    path = directory / f"dispatch_failure_rank_{rank:03d}.json"
+    evidence = dict(rank=rank, failure=str(failure), original=originals or [ep32_fold_snapshot(handle, rank)])
+    path.write_text(json.dumps(evidence))
+    native = clock_alignment_state(buffer)["native"]
+    cores = int(native.low_latency_core_config()["active_aiv"])
+    layout = dispatch_stage_layout(native)
+    count = cores * layout["words"]
+    mem = torch.zeros(count + 63, dtype=torch.int64, device=handle.topk_idx.device)
+    stages = mem.narrow(0, (-mem.data_ptr()) % 512 // 8, count).view(cores, -1)
+    buffer._ep32_graph_step = lambda tensors: tensors.update(ep32_stages=stages)
+    try:
+        _, _, _, probe, event = dispatch()
+        event.current_stream_wait()
+        torch.npu.synchronize()
+    finally:
+        del buffer._ep32_graph_step
+    evidence.update(staged=ep32_fold_snapshot(probe, rank), layout=layout, cores=stages.cpu().tolist())
+    path.write_text(json.dumps(evidence))
+
+
 def diagnose_ep32_combine(buffer, handle, expert, args, mode, rank):
     """One untimed replay after all ranks have agreed that the clean check failed."""
     import torch
@@ -2831,7 +2946,7 @@ def run_case(buffer, args, rank, world, m, mode):
     trace_call(args, "dispatch.batch.synchronize", torch.npu.synchronize)
 
     def check_dispatch_batch():
-        for payload, public_idx, public_weights, result_handle, expected_entries, checked_routes in pending_checks:
+        for i, (payload, public_idx, public_weights, result_handle, expected_entries, checked_routes) in enumerate(pending_checks):
             # Never allow --skip-check to hide an HT fallback.
             if not result_handle.is_low_latency or public_idx is not None or public_weights is not None:
                 raise AssertionError("ST did not execute the LL backend or returned unexpected public weights")
@@ -2840,39 +2955,54 @@ def run_case(buffer, args, rank, world, m, mode):
             ):
                 raise AssertionError("LL handle lost its native tables/weights")
             if not args.skip_check:
-                verify_dispatch(payload, result_handle, expected_entries, args, world, m, checked_routes)
+                try:
+                    verify_dispatch(payload, result_handle, expected_entries, args, world, m, checked_routes)
+                except AssertionError as exc:
+                    if not separate:
+                        raise
+                    raise AssertionError(f"dispatch probe {i}: {exc}") from exc
 
-    agree_check(check_dispatch_batch, args, rank)
-    pending_checks.clear()
-    if smooth is not None and not args.skip_check:
-        # Exercise the original zero-row contract on the same buffer/banks,
-        # then restore the declared coefficients before warmup and sampling.
-        declared_smooth = smooth
-        smooth = torch.zeros_like(declared_smooth)
-        zero_recv, _, _, zero_handle, zero_event = dispatch()
-        zero_event.current_stream_wait()
-        trace_call(args, "dispatch.zero.synchronize", torch.npu.synchronize)
+    separate = independent_ep32(args, world)
+    failures = {}
+    declared_smooth = smooth
+    try:
+        agree_check(check_dispatch_batch, args, rank, accuracy=separate)
+        pending_checks.clear()
+        if smooth is not None and not args.skip_check:
+            # Exercise the original zero-row contract on the same buffer/banks,
+            # then restore the declared coefficients before warmup and sampling.
+            smooth = torch.zeros_like(declared_smooth)
+            zero_recv, _, _, zero_handle, zero_event = dispatch()
+            zero_event.current_stream_wait()
+            trace_call(args, "dispatch.zero.synchronize", torch.npu.synchronize)
 
-        def check_smooth_zero():
-            values, scales = zero_recv
-            valid_rows = sum(len(rows) for rows in entries)
-            if not zero_handle.is_low_latency or not zero_handle.smooth_int8:
-                raise AssertionError("Zero Smooth did not execute INT8 LL")
-            if int(zero_handle.send_counts[-1].item()) != valid_rows:
-                raise AssertionError("Zero Smooth changed the receive count")
-            if values.dtype != torch.int8 or scales.dtype != torch.float32:
-                raise AssertionError("Zero Smooth changed the payload/scale dtype")
-            if torch.count_nonzero(values[:valid_rows]).item():
-                raise AssertionError("Zero Smooth payload is not zero")
-            if torch.count_nonzero(scales[:valid_rows].view(torch.int32)).item():
-                raise AssertionError("Zero Smooth scale bits are not positive zero")
+            def check_smooth_zero():
+                values, scales = zero_recv
+                valid_rows = sum(len(rows) for rows in entries)
+                if not zero_handle.is_low_latency or not zero_handle.smooth_int8:
+                    raise AssertionError("Zero Smooth did not execute INT8 LL")
+                if int(zero_handle.send_counts[-1].item()) != valid_rows:
+                    raise AssertionError("Zero Smooth changed the receive count")
+                if values.dtype != torch.int8 or scales.dtype != torch.float32:
+                    raise AssertionError("Zero Smooth changed the payload/scale dtype")
+                if torch.count_nonzero(values[:valid_rows]).item():
+                    raise AssertionError("Zero Smooth payload is not zero")
+                if torch.count_nonzero(scales[:valid_rows].view(torch.int32)).item():
+                    raise AssertionError("Zero Smooth scale bits are not positive zero")
 
-        agree_check(check_smooth_zero, args, rank)
+            agree_check(check_smooth_zero, args, rank, accuracy=separate)
+            smooth = declared_smooth
+            recv, recv_idx, recv_weights, handle, event = dispatch()
+            event.current_stream_wait()
+            trace_call(args, "dispatch.restore.synchronize", torch.npu.synchronize)
+            agree_check(lambda: verify_dispatch(recv, handle, entries, args, world, m, routes), args, rank, accuracy=separate)
+    except AccuracyFailure as exc:
+        failures["dispatch"] = str(exc)
         smooth = declared_smooth
-        recv, recv_idx, recv_weights, handle, event = dispatch()
-        event.current_stream_wait()
-        trace_call(args, "dispatch.restore.synchronize", torch.npu.synchronize)
-        agree_check(lambda: verify_dispatch(recv, handle, entries, args, world, m), args, rank)
+        # Save every original handle before the untimed replay of the declared seed.
+        originals = [ep32_fold_snapshot(item[3], rank) for item in pending_checks]
+        pending_checks.clear()
+        diagnose_ep32_dispatch(buffer, dispatch, handle, args, mode, rank, exc, originals)
     args.reference_profile_seed = args.seed
     args.sample_route_sha256 = hashlib.sha256(json.dumps(routes, separators=(",", ":")).encode("utf-8")).hexdigest()
     args.reference_route_sha256 = args.sample_route_sha256
@@ -2923,6 +3053,59 @@ def run_case(buffer, args, rank, world, m, mode):
         completion_boundary(args)
         progress("complete")
         return result
+    result = {
+        "case_id": args.case_id,
+        "route": mode,
+        "correctness": "skipped" if args.skip_check else "passed",
+        "backend": "ll",
+        "config": case_config(args, m),
+    }
+
+    def checkpoint(op, *, clean=False):
+        if not separate:
+            return
+        status = result.setdefault("operator_status", {})
+        status[op] = "clean_passed" if clean else "failed" if op in failures else "passed"
+        done = all(status.get(name) == "passed" for name in ("dispatch", "combine"))
+        result["correctness"] = "failed" if failures else ("passed" if done else "pending")
+        result["errors"] = dict(failures)
+        if rank == 0:
+            path = Path(args.run_directory) / f"case_{args.case_id:05d}" / mode / f"{op}_result.json"
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(result, indent=2))
+            temp.replace(path)
+            print(f"[EP32] BS{args.num_tokens} {op} {status[op]} {path}", flush=True)
+
+    def dispatch_graph():
+        if args.case_id == 0 and world == 32 and os.getenv("EP32_LINK_PROBE_LIB"):
+            progress("links.graph")
+            links = runpy.run_path(str(Path(__file__).resolve().parents[1] / "ubx" / "ep32_short_links.py"))
+            links["run"](buffer, clock_alignment_state(buffer)["runtime"], args, rank, world, mode,
+                         graph_clock_alignment, host_barrier, host_gather, ll_clock_model)
+        for stage in ([False, True] if args.ep32_stages else [False]):
+            progress("dispatch.graph.stages" if stage else "dispatch.graph.clean")
+            summary = graph_clock_alignment(
+                buffer, dispatch, args, "dispatch", rank, world, mode,
+                check=lambda output: verify_dispatch(output[0], output[3], entries, args, world, m, routes),
+                expected_counts=expected_send_counts(entries, world), activation=x, stage_handle=buffer if stage else None)
+            if summary["performance"] is not None:
+                result["dispatch_stages" if stage else "dispatch"] = summary["performance"]
+                if not stage:
+                    checkpoint("dispatch", clean=True)
+
+    if separate:
+        if "dispatch" not in failures:
+            try:
+                dispatch_graph()
+            except AccuracyFailure as exc:
+                failures["dispatch"] = str(exc)
+        checkpoint("dispatch")
+        completion_boundary(args)
+        result["combine_input"] = "isolated" if failures else "dispatch"
+        if failures:
+            progress("combine.isolated.prepare")
+            recv, handle = ep32_isolated_inputs(handle, routes, entries, args, rank, x.device)
+            agree_check(lambda: verify_dispatch(recv, handle, entries, args, world, m, routes), args, rank)
     combine = buffer.combine
     expert_output = prepare_experts(recv, counts, rank, args.num_experts, world, expert_dtype)
     expected = (
@@ -2961,13 +3144,18 @@ def run_case(buffer, args, rank, world, m, mode):
                                          f"first={actual[0, :4].tolist()} expected={expected[0, :4].tolist()}\n{exc}") from exc
 
         try:
-            agree_check(check_combine, args, rank)
-        except AssertionError:
+            agree_check(check_combine, args, rank, accuracy=separate)
+        except AssertionError as exc:
             if world == 32 and args.ep32_stages and args.group_backend == "tcpstore":
                 try:
                     diagnose_ep32_combine(buffer, handle, expert_output, args, mode, rank)
-                except Exception as exc:
-                    print(f"[rank {rank}] failed to capture Combine diagnostics: {exc}", flush=True)
+                except Exception as probe_error:
+                    print(f"[rank {rank}] failed to capture Combine diagnostics: {probe_error}", flush=True)
+            if isinstance(exc, AccuracyFailure):
+                failures["combine"] = str(exc)
+                checkpoint("combine")
+                progress("combine.failed")
+                return result
             raise
 
     def check_timed_combine(output):
@@ -2975,53 +3163,40 @@ def run_case(buffer, args, rank, world, m, mode):
             raise AssertionError("Instrumented combine output contract differs")
         torch.testing.assert_close(output[0].cpu(), expected, rtol=0.01, atol=0.03125)
 
-    result = {
-        "case_id": args.case_id,
-        "route": mode,
-        "correctness": "skipped" if args.skip_check else "passed",
-        "backend": "ll",
-        "config": case_config(args, m),
-    }
     if args.clock_align and args.clock_align_mode == "graph":
-        if args.case_id == 0 and world == 32 and os.getenv("EP32_LINK_PROBE_LIB"):
-            progress("links.graph")
-            links = runpy.run_path(str(Path(__file__).resolve().parents[1] / "ubx" / "ep32_short_links.py"))
-            links["run"](buffer, clock_alignment_state(buffer)["runtime"], args, rank, world, mode,
-                         graph_clock_alignment, host_barrier, host_gather, ll_clock_model)
-        for stage in ([False, True] if args.ep32_stages else [False]):
-            progress("dispatch.graph.stages" if stage else "dispatch.graph.clean")
-            summary = graph_clock_alignment(
-                buffer, dispatch, args, "dispatch", rank, world, mode,
-                check=lambda output: verify_dispatch(output[0], output[3], entries, args, world, m, routes),
-                expected_counts=expected_send_counts(entries, world), activation=x, stage_handle=buffer if stage else None)
-            if summary["performance"] is not None:
-                result["dispatch_stages" if stage else "dispatch"] = summary["performance"]
-        completion_boundary(args)
-        recv, _, _, handle, event = dispatch()
-        event.current_stream_wait()
-        torch.npu.synchronize()
-        expert_output = prepare_experts(recv, counts, rank, args.num_experts, world, expert_dtype)
-        live = expert_output[:sum(counts)]
-        def graph_combine():
-            return combine(expert_output, handle, topk_weights=None)
-        # Keep the two acceptance captures first. Controls reuse the same
-        # handle, expert output and clock protocol without repeating Dispatch.
-        captures = [("full", False)]
-        if args.ep32_stages:
-            captures.append(("full", True))
-        if getattr(args, "ep32_warm_compare", False) and ep32_cache_path(args, world):
-            captures.append(("unflushed", False))
-            if world == 32 and args.ep32_stages and args.num_tokens in (1, 32):
-                captures.extend([("unflushed", True), ("l2_only", False), ("icache_only", False)])
-        for cache_mode, stage in captures:
-            suffix = graph_capture_suffix(stage, cache_mode)
-            progress("combine.graph." + (suffix[1:] or "clean"))
-            summary = graph_clock_alignment(
-                buffer, graph_combine, args, "combine", rank, world, mode,
-                check=None if args.skip_check else check_timed_combine,
-                activation=live, stage_handle=handle if stage else None, cache_mode=cache_mode)
-            if summary["performance"] is not None:
-                result["combine" + suffix] = summary["performance"]
+        if not separate:
+            dispatch_graph()
+            completion_boundary(args)
+            recv, _, _, handle, event = dispatch()
+            event.current_stream_wait()
+            torch.npu.synchronize()
+            expert_output = prepare_experts(recv, counts, rank, args.num_experts, world, expert_dtype)
+        try:
+            live = expert_output[:sum(counts)]
+            def graph_combine():
+                return combine(expert_output, handle, topk_weights=None)
+            # Keep the two acceptance captures first. Controls reuse the same
+            # handle, expert output and clock protocol without repeating Dispatch.
+            captures = [("full", False)]
+            if args.ep32_stages:
+                captures.append(("full", True))
+            if getattr(args, "ep32_warm_compare", False) and ep32_cache_path(args, world):
+                captures.append(("unflushed", False))
+                if world == 32 and args.ep32_stages and args.num_tokens in (1, 32):
+                    captures.extend([("unflushed", True), ("l2_only", False), ("icache_only", False)])
+            for cache_mode, stage in captures:
+                suffix = graph_capture_suffix(stage, cache_mode)
+                progress("combine.graph." + (suffix[1:] or "clean"))
+                summary = graph_clock_alignment(
+                    buffer, graph_combine, args, "combine", rank, world, mode,
+                    check=None if args.skip_check else check_timed_combine,
+                    activation=live, stage_handle=handle if stage else None, cache_mode=cache_mode)
+                if summary["performance"] is not None:
+                    result["combine" + suffix] = summary["performance"]
+                    if not suffix:
+                        checkpoint("combine", clean=True)
+        except AccuracyFailure as exc:
+            failures["combine"] = str(exc)
     elif not args.skip_perf_test or diagnostic_requested(args):
         if rank == 0:
             print(f"[LL ST] timing dispatch/combine: warmup={args.warmup}, iterations={args.num_iters}", flush=True)
@@ -3058,10 +3233,11 @@ def run_case(buffer, args, rank, world, m, mode):
         )
         if perf is not None:
             result["combine"] = perf
+    checkpoint("combine")
     if rank == 0:
         print(json.dumps(result, ensure_ascii=False), flush=True)
     completion_boundary(args)
-    progress("complete")
+    progress("partial" if failures else "complete")
     return result
 
 
@@ -3281,7 +3457,7 @@ def worker(local_rank, args):
             else:
                 clock_note = "fixed Exp100 before active profiler.step"
             report = {
-                "status": "completed",
+                "status": "partial" if any(item.get("errors") for item in results) else "completed",
                 "world_size": world,
                 "case_count": len(cases),
                 "result_count": len(results),
@@ -3306,6 +3482,9 @@ def worker(local_rank, args):
             print(
                 f"[LL ST] saved {len(cases)} combinations / {len(results)} results to {args.run_directory}", flush=True
             )
+        partial = any(item.get("errors") for item in results)
+        if partial:
+            host_barrier(args, "ep32.partial.saved")
     except Exception as error:
         import traceback
 
@@ -3328,6 +3507,8 @@ def worker(local_rank, args):
                 raise
         if control is None:
             dist.destroy_process_group()
+    if partial:
+        raise AssertionError("EP32 accuracy failures recorded. Passed operator results have been saved.")
 
 
 def configure_endpoints(args, environ):

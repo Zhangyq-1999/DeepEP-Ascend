@@ -208,7 +208,7 @@ int main() {
             assert(row[8]==0x00ff0000);
         }
     }
-    const unsigned batches[][4]={{1,1,1,1},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    const unsigned batches[][4]={{1,1,1,1},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -274,6 +274,14 @@ int main() {
             unsigned n=actual[src>>3];
             assert(folds[role*8]==n+1);
             bool direct=Sim::DirectStripe(n);
+            if (direct && n) {
+#ifdef DEEPEP_EP32_STAGES
+                assert(folds[role*8+1]==0 && folds[role*8+5]==8);
+                assert((folds[role*8+6]&255U)==255U && folds[role*8+7]==1000U);
+#else
+                for(unsigned i=1;i<8;++i) assert(folds[role*8+i]==0);
+#endif
+            }
             for(unsigned t=0;t<n;++t) {
                 auto* f=folds.data()+ep32_roce::FoldRow(512,role,n,t)/4;
                 unsigned mask=0, producers=0;
