@@ -1,0 +1,20 @@
+# agent1 · EP32 WAVE BALANCE R34 (9d4d360) isolated-wheel run complete
+
+- Protocol: `tests/ubx/PROTOCOL_EP32_WAVE_BALANCE_R34.md`
+- Branch/commit: `agent1/ep32-wave-balance-r34` @ `9d4d360dac865449c6c86a1f54601579280acdb9`
+- Source trees (separate per node, fresh build): ubx1/ubx2 `/data00/zyq/ep32-r34-src`; SHMEM `b41a8fa5…` (release/v1.8.0) + patch `shmem-ep16-udma.patch` (`2ceea051…ef289`); libshmem `ad3a9491…d3a` both nodes; isolated wheel node0 `a8881d23…dd28`, node1 `3ec008f5…14f3`; 32/32 loaded_rank import from run-isolated pkg dirs; 9 JIT header hashes identical across 32 ranks.
+- Run: `ep32-wave-balance-r34-20261230T0405Z` (benchmark-runs `12292024_iuedmdpc`), 2×16 Ascend 950 EP32 RDMA, BS order 1/32/512, H=4096 E=640 topK=8 bf16 shared, clean+stages, capacity 512, `libspot_cache_flush.so` cold+activated-refill, fresh `MASTER_PORT=34171`/endpoint `:34172`, node start gap 1 s, fresh JIT, isolated wheel via `EP32_WHEEL`; launcher `tests/ubx/run_ep32_r20.sh --plan 1 32 512` then `run_ep32_r20.sh 1 32 512`; runner exits node0=0 node1=0; report script exit 0.
+- Correctness: BS1/BS32/BS512 dispatch+combine all passed, `combine_input=dispatch`, `errors={}`; clock_alignment 192/192 accepted; no `admission.csv` (all pass, no partial admission).
+
+| BS | dispatch (µs) | target | vs R33 461c909 | combine (µs) | target | vs R33 461c909 | D+C |
+|---|---|---|---|---|---|---|---|
+| 1 | 39.9801 | <31.462 FAIL | −0.1168 | 52.2411 | <30.324 FAIL | −1.2408 | 92.2212 |
+| 32 | 48.1217 | <36.417 FAIL | +0.6487 | 59.4797 | <39.341 FAIL | −0.5421 | 107.6014 |
+| 512 | 173.1773 | <203.713 PASS | +0.1510 | 296.3785 | <224.899 FAIL | **−20.3131** | 469.5559 |
+
+- BS512 Dispatch vs R32 171.073 = +2.104 µs (no new regression); BS512 Combine vs R33 = −20.313 µs (−6.4%), main win; BS512 D+C 489.718 → 469.556.
+- Staged evidence (stages iters 5–9): BS512 `quantized_rows=512`, `active_qps=8`, `local_route_bytes=0`, RDMA post phases `15.066/17.644/19.572` (R33 15.033/17.544/19.482), `paired_first/last_arrive 33.929/138.150`, `receive_buffers_ready 72.216`, `receive_count_end 41.480`, `rx_last_output 166.280`, `end 179.408`, `fold_issue_max 0.782`; BS32 `pair_count_forward 25.433`, `receive_count_end 29.609`, `fold_issue_max 1.048`; BS1 `fold_issue_max 1.103`.
+- Combine tail BS512: `first_return 44.979`, `last_return 264.808`, `last_observed 288.727`, `last_quiet 301.695`, `output_done 298.059`, `subtotal_post0/7 93.347/264.856`, worst end 314.787 @r0,it6,remote_reduce; 480/480 rows `route_exchanges=0 helper_rows=0 posted_helper_rows=0 early_rows=0`. R33 isolated recompute: first/last/last_obs/quiet/output = 51.060/299.796/314.779/324.474/315.705, subtotal 162.343/299.804.
+- Wave balance effect: BS512 per-core quarters 0-7/8-15/16-23/24-31 first wqe `64.73/82.14/124.64/139.69 → 61.09/61.23/61.41/62.58`, last wqe `224.01/248.03/272.51/288.31 → 254.12/254.10/253.20/253.37`, window_probes `31.08/43.05/52.75/58.14 → 36.99/37.62/38.05/37.78`.
+- RoCE supply BS512 tail-5 (160 card-iters, clipped 0): R34 vs R33-recomputed: `first_post 44.555/49.982`, `all_active_started 82.190/158.719`, `first_qp_span 37.636/108.737`, `last_qp_span 22.415/88.672`, `payload25/50/75 108.034/176.783/225.862` vs `137.834/189.223/232.165`, `last_post 264.554/299.534`, `max_card_post_gap 7.095/9.738`, `runs 337.881/275.688` (+62 batches, payload_bytes 3,144,320 unchanged), `model_idle 95.351/124.113`. R33 baseline recomputed with R34 report script on a copy (`/data00/zyq/r34-recompute-r33/12291917_eo_kq6mg`), original untouched.
+- Results archived: branch `agent1/ep32-wave-balance-r34-results` commit `bef1c57414408e0ec70d5cd39eeb54196b65c9a1`; report `tests/ubx/RESULT_EP32_WAVE_BALANCE_R34.md`; data `tests/ubx/results/ep32-wave-balance-r34/9d4d360dac865449c6c86a1f54601579280acdb9/udma/ep32-wave-balance-r34-20261230T0405Z/` (CSV/JSON + `environment.json` + `evidence_ranks.tar.gz` 1088 members); raw logs ubx1 `/data00/zyq/r34_run_node0.log`, ubx2 `/data00/zyq/r34_run_node1.log`; merged data ubx1 `/data00/zyq/r34-merged/12292024_iuedmdpc`.
