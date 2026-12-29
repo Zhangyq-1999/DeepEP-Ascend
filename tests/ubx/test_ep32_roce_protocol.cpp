@@ -51,19 +51,10 @@ static void returnSchedule() {
         unsigned g = MemberOrder(step);
         assert(g < 32 && !(visited & (1U << g)));
         visited |= 1U << g;
-        assert(g / 4U == (step % 16U) / 2U);
-        assert(g % 4U == (step < 16U ? 0U : 2U) + step % 2U);
+        constexpr unsigned order[] = {0,4,2,8,6,12,10,16,14,20,18,24,22,28,26,30};
+        assert(g == order[step / 2] + step % 2);
     }
     assert(visited == UINT32_MAX);
-    uint64_t helpers = 0;
-    for (unsigned group : {1U, 2U, 3U, 5U, 6U}) {
-        const uint64_t assignment = FeedWaves(group);
-        assert(__builtin_popcountll(assignment) == 8 && !(helpers & assignment));
-        helpers |= assignment;
-    }
-    assert(helpers == assisted && helpers == 0xff00ff00ffffff00ULL);
-    assert(lateHalves == 0xffffff0000000000ULL);
-
     // Delayed rows may be packed later than higher row IDs. Physical
     // offsets must still point to distinct, consecutive reservations.
     std::mt19937 rng(29);
@@ -81,19 +72,23 @@ static void returnSchedule() {
             uint64_t valid = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
             valid &= (uint64_t(rng()) << 32U) | rng();
             uint64_t seen = 0;
-            for (uint64_t assignment : {~assisted, FeedWaves(1), FeedWaves(2), FeedWaves(3), FeedWaves(5), FeedWaves(6)}) {
+            uint64_t used = 0, coverage = 0;
+            for (unsigned team = 0; team < 4; ++team) {
+                const uint64_t assignment = ReturnRows(lane.count, team);
+                assert(!(coverage & assignment));
+                coverage |= assignment;
                 const uint64_t group = valid & assignment;
                 assert(!(seen & group));
                 seen |= group;
-                uint64_t used = 0;
+
                 for (uint64_t todo = group; todo;) {
                     uint64_t ready = todo & ((uint64_t(rng()) << 32) | rng());
                     if (!ready) ready = todo;
                     const unsigned j = __builtin_ctzll(ready), first = j & ~7U;
                     unsigned rows = (ready >> first) & 255U;
-                    unsigned pos = first + __builtin_popcount(unsigned((group ^ todo) >> first) & 255U);
+                    unsigned pos = first + ReturnStart(lane.count, team) + __builtin_popcount(unsigned((group ^ todo) >> first) & 255U);
                     const unsigned head = lane.ReturnSlot(pos);
-                    const unsigned limit = assignment == ~assisted && todo == group ? 1U : 3U;
+                    const unsigned limit = todo == group ? 1U : 3U;
                     for (unsigned i = 0; rows && i < limit; ++i, rows &= rows - 1U) {
                         const unsigned at = pos++;
                         assert(head + i == lane.ReturnSlot(at));
@@ -104,7 +99,31 @@ static void returnSchedule() {
                     }
                 }
             }
-            assert(seen == valid);
+            assert(seen == valid && __builtin_popcountll(used) == __builtin_popcountll(valid));
+        }
+    }
+}
+
+static void dispatchFolds() {
+    for (unsigned cap = 1; cap <= 512; ++cap) {
+        // Even a single local expert provides enough direct-index storage.
+        assert(FoldLane(cap, 4, 0) <= 32U * cap * 8U * 2U * sizeof(int));
+        for (unsigned n = 0; n <= cap; ++n) {
+            unsigned seen = 0;
+            for (unsigned q = 0; q < qps; ++q) {
+                const auto stripe = Producer(n, q, qps);
+                assert((stripe.begin < stripe.end) == (q < n));
+                const auto lane = SourceLane(n, q);
+                for (unsigned j = 0; j < lane.count; ++j) {
+                    const unsigned token = lane.token(j), role = (n + q) % 4;
+                    assert(token < n);
+                    const auto offset = FoldRow(cap, role, n, token);
+                    assert(offset == FoldLane(cap, role, q) + 40U * j);
+                    assert(offset + 40U <= FoldLane(cap, role + 1, 0));
+                    ++seen;
+                }
+            }
+            assert(seen == n);
         }
     }
 }
@@ -156,9 +175,9 @@ static void scheduling() {
             for (unsigned qp = 0; qp < qps; ++qp) {
                 const unsigned n = SourceLane(b, qp).count;
                 unsigned done = 0;
-                for (unsigned tile = 0; tile * 4U < n; tile += tile ? 1U : 2U) {
+                for (unsigned tile = 0; tile * 4U < n; ++tile) {
                     const unsigned first = tile / 2U * 8U, count = std::min(8U, n - first);
-                    const unsigned mask = ((1U << count) - 1U) & (!tile ? 255U : tile & 1U ? 240U : 15U);
+                    const unsigned mask = ((1U << count) - 1U) & (tile & 1U ? 240U : 15U);
                     assert(first + __builtin_ctz(mask) == done);
                     done += __builtin_popcount(mask);
                 }
@@ -195,7 +214,7 @@ static void scheduling() {
                 }
             }
         }
-        const unsigned slices = b == 1 ? 8 : b == 2 ? 4 : b <= 4 ? 2 : 1;
+        const unsigned slices = 1;
         for (unsigned t = 0; t < b; ++t) assert(seen[t] == (1U << slices) - 1U);
     }
     for (unsigned rank = 0; rank < 32; ++rank) {
@@ -303,6 +322,7 @@ int main() {
                 if (mask & (1U << j)) formats |= RunField(j, frames);
             assert(RunMask(formats) == mask);
         }
+    dispatchFolds();
     scheduling();
     for(unsigned b: {0U,1U,7U,8U,9U,31U,32U,128U,256U,448U,512U,1024U}) {
         unsigned last=0;

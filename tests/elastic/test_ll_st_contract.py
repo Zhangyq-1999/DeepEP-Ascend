@@ -1084,7 +1084,7 @@ def test_profiler_replays_inside_the_active_step(tmp_path, monkeypatch):
     assert "replay:none" in events
 
 
-def test_ep32_cold_graph_plan(monkeypatch):
+def test_ep32_cold_graph_plan(monkeypatch, tmp_path):
     monkeypatch.delenv("SPOT_CACHE_LIB", raising=False)
     args = st.parse_args(["--backend", "rdma", "--clock-align", "--clock-align-mode", "graph",
                           "--smooth", "shared", "--num-processes", "16", "--num-nodes", "2"])
@@ -1095,7 +1095,17 @@ def test_ep32_cold_graph_plan(monkeypatch):
     script = Path(__file__).parents[1] / "ubx" / "run_ep32_r20.sh"
     monkeypatch.setenv("PYTHON", sys.executable)
     plan = json.loads(subprocess.check_output(["bash", script, "--plan"]))
-    assert [x["B"] for x in plan["cases"]] == [1, 32, 128, 256, 448, 512]
+    assert [x["B"] for x in plan["cases"]] == [1, 32, 512]
+    assert plan["sampling"]["ep32_stages"] and not plan["sampling"]["ep32_warm_compare"]
+    stub = tmp_path / "capture"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    stub.chmod(0o755)
+    for k, v in dict(PYTHON=str(stub), MASTER_ADDR="127.0.0.1", MASTER_PORT="29352", NODE_RANK="1",
+                     DEEPEP_SHMEM_ENDPOINT="loopback", SPOT_CACHE_LIB=str(stub)).items():
+        monkeypatch.setenv(k, v)
+    command = subprocess.check_output(["bash", script], text=True).splitlines()
+    assert "--ep32-warm-compare" not in command and "--ep32-stages" in command
+    assert command[command.index("--num-tokens") + 1:command.index("--num-max-tokens-per-rank")] == ["1", "32", "512"]
     assert plan["sampling"]["cache_steps"] == [
         "l2_read", "l2_d2d", "l2_cmo", "activation_cmo", "icache_nop_64k", "clock_wait", "target"]
     assert plan["sampling"]["cache_library"] == "/opt/cache.so"
@@ -1170,3 +1180,65 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         trace.write_text(json.dumps(dict(layout=layout, rank=7, samples=[[record]] * 10)))
         rows = list(reporter["core_rows"](trace, op, 512, 5))
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
+
+    layout = st.ep32_combine_stage_layout(layouts["combine"])
+    fields = layout["fields"]
+    records = [[0] * 128 for _ in range(56)]
+    def put(i, **values):
+        for key, number in values.items():
+            records[i][fields.index(key)] = number
+    for i in range(56):
+        put(i, entry=1000, end=30000 + i, role=0 if i < 32 else 4, magic=layout["magic"], bs=512)
+    # One two-row run, including a negative signed int64 trace word.
+    raw_post = 1250 | (448 << 17) | (200 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
+    put(19, init_done=3000, helper_begin=raw_post - (1 << 64))
+    put(19, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
+        helper_rows=1 << 16, push_begin=14336, partial_send_first=23000, partial_send_last=23000,
+        route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
+        half_sent0=13500, first_wqe=23000, last_wqe=23000, udma_issue_ticks=1200)
+    put(48, route_post=(8192 << 32) | 1, cross_host_rdma_bytes=(8192 << 32) | 65536,
+        first_wqe=12, last_wqe=13, half_sent0=21200, half_sent1=26000)
+    p = tmp_path / "overlap.json"
+    st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
+    posts = []
+    cores = list(reporter["core_rows"](p, "combine", 512, 1, posts))
+    post, = posts
+    assert post["post_us"] == 22 and post["codec_stall_us"] == 0.4 and post["payload_bytes"] == 14336
+    assert cores[19]["helper_begin_us"] == "" and cores[19]["fm_bytes"] == 0
+    # A 2 us hole on one QP is fully covered by a second QP. Removing it
+    # leaves a 1 us supply gap at 25 GB/s after the first 25,000 B drain.
+    run = dict(post, payload_bytes=25000)
+    third = dict(run, seq=1, post_us=24)
+    filled, = reporter["supply_report"]([run, third, dict(run, qp=2, post_us=22.5)])
+    gap, = reporter["supply_report"]([run, third])
+    assert filled["model_idle_us"] == 0 and gap["model_idle_us"] == 1
+    assert gap["max_card_post_gap_us"] == 2 and gap["active_qps"] == 1
+    assert cores[19]["half_packed"] == cores[19]["raw_returns"] == 1
+    assert cores[19]["return_runs_2"] == 1 and cores[19]["roce_submit_ticks_us"] == 1.2
+    assert cores[48]["half_payload_bytes"] == 8192 and cores[48]["cross_host_rdma_bytes"] == 0
+    assert cores[48]["prefix_consumed"] == 12 and cores[48]["frame_consumed"] == 13
+    assert cores[48]["half_sent0_us"] == 20.2 and cores[48]["half_sent1_us"] == 25
+    path = tmp_path / "cores.csv"
+    reporter["write_rows"](path, cores)
+    tail, = reporter["combine_tails"](path)
+    assert tail["active_qps"] == tail["return_qps"] == 1
+    assert tail["last_return_us"] == 22 and tail["return_bytes"] == 14336
+    put(19, quiet_end=0)
+    with pytest.raises(AssertionError, match="send/Quiet"):
+        st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
+
+
+def test_ep32_dc_and_short_stripes(tmp_path):
+    import runpy
+    report = runpy.run_path(str(Path(__file__).parents[1] / "ubx/report_ep32_r20.py"))
+    def times(n):
+        return dict(ranks=[dict(kernel_us=([900] * 5 + [n + i] * 5)) for i in range(32)])
+    total, = report["dc_totals"]([dict(config=dict(B=32), dispatch=times(12), combine=times(28))])
+    assert total["dc_us"] == 71 and total["slowest_rank_sum_us"] == 102
+    schema = dict(fields=["magic", "rdma_quiet_end", "rdma_wqes"], magic=9, direct_stripes=True)
+    for n in (1, 4, 8):
+        records = [[9, 250, 2] if i < n else [9, 0, 0] for i in range(56)]
+        st.save_ep32_stages(tmp_path / "d.json", schema, 0, [records], dispatch=True, expect_paired=True)
+        records[0][1] = 0
+        with pytest.raises(AssertionError, match="send/Quiet"):
+            st.save_ep32_stages(tmp_path / "d.json", schema, 0, [records], dispatch=True, expect_paired=True)

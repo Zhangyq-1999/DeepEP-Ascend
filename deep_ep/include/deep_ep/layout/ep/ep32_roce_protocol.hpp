@@ -136,25 +136,32 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
-// Each wave has four source roles. Drain both remote roles on each SQ
-// before spending bandwidth on local-only results. Keep relay before owner.
+// Two remote waves prime the inter-host path. Interleave a local wave
+// before the next remote wave so neither local half starves behind W7.
+// Both the compressor and the SQ owner visit buckets in this order.
 constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
 {
-    return (g & 1U) | ((g & 14U) << 1U) | ((g & 16U) >> 3U);
+    const uint32_t pair = g >> 1U;
+    const uint32_t bucket = pair == 0U || pair == 15U ? pair :
+                            (pair & 1U) ? pair + 1U : pair - 1U;
+    return 2U * bucket + (g & 1U);
 }
 constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);
 }
-constexpr __aicore__ __forceinline__ uint64_t FeedWaves(uint32_t group)
+// The lane still owns one contiguous 8-token receive window. When it
+// has four or more waves, distribute whole waves to retain long runs.
+// For short lanes, use independent slices of each window instead.
+constexpr __aicore__ __forceinline__ uint32_t ReturnStart(uint32_t n, uint32_t team)
 {
-    // The final reducers (group 3) can feed wave 2 while wave 0 is
-    // crossing the network. The other helpers alternate relay and owner work.
-    return LaneWave(group == 3U ? 2U : group < 3U ? group * 2U - 1U : group * 2U - 5U);
+    return n > 24U ? 0U : team * (n <= 4U ? 1U : 2U);
 }
-constexpr uint64_t assisted = FeedWaves(1U) | FeedWaves(2U) | FeedWaves(3U) | FeedWaves(5U) | FeedWaves(6U);
-constexpr uint64_t lateHalves = LaneWave(5U) | LaneWave(6U) | LaneWave(7U);
-
+constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t team)
+{
+    return n > 24U ? LaneWave(team) | LaneWave(team + 4U) :
+           (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
+}
 // Four bits per K-reduced row. Zero means absent, one is uncompressed.
 constexpr __aicore__ __forceinline__ uint32_t RunField(uint32_t j, uint32_t frames)
 {
@@ -249,10 +256,27 @@ struct Lane {
 };
 constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
 {
-    const uint32_t slices = n == 1U ? 8U : n == 2U ? 4U : n <= 4U ? 2U : 1U;
     if (n > 32U) return {q, LaneRows(n, q), 1U, 0U, 0U};
-    if (slices == 1U) return {q, (n + 7U - q) / 8U, 1U, 0U, 8U};
-    return {q / slices, uint32_t(q / slices < n), slices, q % slices, 1U};
+    return {q, (n + 7U - q) / 8U, 1U, 0U, 8U};
+}
+
+// EP32 direct rows never need the legacy FIRST_HOP index. Keep the four
+// source lengths and their immutable, lane-major folds in that handle tensor.
+// Capacity sets the pitch even when a different source supplies every role.
+constexpr __aicore__ __forceinline__ uint32_t FoldPitch(uint32_t capacity)
+{
+    const uint32_t rows = capacity <= 32U ? (capacity + 7U) / 8U : ((capacity + 63U) / 64U) * 8U;
+    return (rows * 40U + 31U) & ~31U;
+}
+constexpr __aicore__ __forceinline__ uint32_t FoldLane(uint32_t capacity, uint32_t role, uint32_t q)
+{
+    return 32U + (role * (capacity < qps ? capacity : qps) + q) * FoldPitch(capacity);
+}
+constexpr __aicore__ __forceinline__ uint32_t FoldRow(uint32_t capacity, uint32_t role, uint32_t n, uint32_t t)
+{
+    const uint32_t lane = n <= 32U ? t & 7U : (t >> 3U) & 7U;
+    const uint32_t row = n <= 32U ? t >> 3U : (t >> 6U) * 8U + (t & 7U);
+    return FoldLane(capacity, role, lane) + 40U * row;
 }
 static_assert(ReduceLayout::end <= kEpServerDedupWindowUsableBytes, "EP32 paired reduction exceeds bank");
 }  // namespace deep_ep::ep32_roce

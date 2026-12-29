@@ -26,9 +26,41 @@ def test_expansion(tmp_path, stages):
 #include <vector>
 using namespace deep_ep;
 #define __ubuf__
+#define __gm__
+#define __simt_vf__
+#define __launch_bounds__(n)
+#define __popc __builtin_popcount
+#define dim3 unsigned
+// Replay the actual fold encoder until the four warp collectives
+// (ballot, then three xor shuffles) have propagated across all lanes.
+struct {unsigned x;} threadIdx;
+uint32_t votes[8][8], laneValue[6][256];
+unsigned vote, shuffle;
+unsigned asc_ballot(bool b) {
+    auto& bits = votes[vote++][threadIdx.x / 32];
+    if(b) bits |= 1U << (threadIdx.x & 31);
+    return bits;
+}
+unsigned asc_shfl(unsigned value, unsigned lane, unsigned) {
+    auto* warp=laneValue[shuffle++]+(threadIdx.x & ~31U);
+    warp[threadIdx.x & 31U]=value;
+    return warp[lane];
+}
+template<auto Kernel, class... Args>
+void asc_vf_call(unsigned workers, Args... args) {
+    std::memset(votes,0,sizeof(votes));
+    std::memset(laneValue,0,sizeof(laneValue));
+    for(unsigned pass=0;pass<4;++pass) for(threadIdx.x=0;threadIdx.x<workers;++threadIdx.x) {
+        vote=shuffle=0;
+        Kernel(args...);
+    }
+}
 #define asc_sync_notify(...) ((void)0)
 #define asc_sync_wait(...) ((void)0)
-#define asc_copy_gm2ub_align(d,s,n,len,...) std::memcpy((d),(s),(len))
+#define asc_copy_gm2ub_align(d,s,n,len,a,b,c,mode,src,dst) do { \
+    for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
+} while(0)
+#define asc_copy_ub2gm_align(d,s,n,len,...) std::memcpy((d),(s),(len))
 namespace math {using std::min;}
 namespace PacketReceiveLayout {constexpr unsigned kMarkerOffset=480; constexpr float kCompact=1;}
 constexpr auto compactData() {
@@ -40,6 +72,9 @@ constexpr auto compactData() {
 struct Sim {
     using layout_t=Sim;
     static constexpr bool kPairCount=true;
+    static constexpr unsigned kNumTopk=8;
+    static constexpr bool DirectStripe(unsigned n) {return n<=128;}
+    struct {uint32_t routes[512*8];} workspace;
     static constexpr unsigned kPairCountBytes=1280;
     struct CountLayout {unsigned cntOffset;};
     static constexpr CountLayout kCountLayout{0};
@@ -53,13 +88,13 @@ constexpr auto d=Sim::kData;
 constexpr auto plan=Sim::kPrepack;
 constexpr uint64_t pitch=d.tokenStride;
 uint8_t* local;
-alignas(32) uint8_t counts[16][32*20*512];
+alignas(32) uint8_t counts[16][plan.end];
 struct View {
     unsigned rank, num_ranks=32;
     uint8_t* local_ptr(){return local;}
     uint8_t* peer_ptr(unsigned r){assert((rank>>4)==(r>>4));return counts[r&15];}
 };
-enum {PIPE_MTE2, PIPE_MTE3, PIPE_S};
+enum {PIPE_MTE2, PIPE_MTE3, PIPE_S, PIPE_V};
 template<int,int> void Sync() {}
 namespace count_ub {
 void Store(uint8_t* dst,uint8_t* src,unsigned size,unsigned,unsigned,bool){std::memcpy(dst,src,size);}
@@ -74,10 +109,21 @@ struct DispatchContext {
     Profile* profile;
     unsigned magic=2, num_tokens=0;
     uint64_t window_offset=0;
+    uint8_t* relay_read_index=nullptr;
 };
-unsigned seen[4][512][8], posted[2][512], actual[4]={512,1,449,33};
+struct CountPhaseState {};
+void count_slots(DispatchContext& ctx, Sim* sim, CountPhaseState&, uint32_t* out, unsigned start,
+                 unsigned n, bool, bool) {
+    assert(ctx.num_tokens<=128);
+    for(unsigned i=0;i<n;++i) {
+        out[8*i]=0x3f800000; out[8*i+1]=(start+i)%320;
+        for(unsigned j=0;j<8*ctx.num_tokens;++j)
+            assert(sim->workspace.routes[j]==j+1);
+    }
+}
+unsigned seen[4][512][8], posted[2][512], actual[4], packets[2][512];
 unsigned expertOf(unsigned source, unsigned token, unsigned slot) {
-    return (source*47+token*13+slot*71)%640;
+    return (source*47+token*13+(slot/2)*71+slot%2)%640;
 }
 bool enabled(unsigned token, unsigned k){return token%11!=0 && (token+k)%3!=0;}
 namespace comm {
@@ -93,10 +139,23 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
         }
         return;
     }
-    assert(bytes==pitch && (v.rank>>3)==(peer>>3));
+    assert(bytes==pitch && (v.rank>>4)==(peer>>4));
     auto h=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
     auto idx=reinterpret_cast<unsigned*>(row+d.relayReadIndexWireOffset);
     unsigned src=h[0],t=h[1],k=h[2],e=expertOf(src,t,k);
+    if(Sim::DirectStripe(actual[src>>3])) {
+        const unsigned bit=1U<<peer;
+        assert(!(packets[src>>4][t]&bit));
+        packets[src>>4][t]|=bit;
+        bool first=true;
+        for(unsigned j=0;j<8;++j) if(enabled(t,j) && expertOf(src,t,j)/20==peer) {
+            assert(!seen[src>>3][t][j]++);
+            if(first) assert(off==DispatchServerDedupDispatchOffset(d,src,peer,expertOf(src,t,j)%20,t,32,20,512));
+            first=false;
+        }
+        assert(!first);
+        return;
+    }
     assert(k<8 && t<actual[src>>3] && enabled(t,k));
     assert(!seen[src>>3][t][k]++ && h[3]==1 && h[4]==peer);
     assert(peer==e/20 && idx[0]==0 && idx[1]==1000+k);
@@ -110,12 +169,18 @@ int main() {
     // of allocating an entire per-rank device window.
     static Sim sim{};
     Profile profile;
-    for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
+    const unsigned batches[][4]={{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
+        std::copy(batch,batch+4,actual);
+        std::memset(packets,0,sizeof(packets));
         std::memset(seen,0,sizeof(seen));
+        std::vector<unsigned> folds(ep32_roce::FoldLane(512,4,0)/4,0xccccccccU);
         std::memset(posted,0,sizeof(posted));
         std::fill(arena.begin(),arena.end(),0);
         local=arena.data();
-        std::memset(counts,0,sizeof(counts));
+        for(auto& buffer:counts) std::memset(buffer,0,32*20*512);
+        auto* ids=reinterpret_cast<unsigned*>(local+plan.routeRx);
+        for(unsigned j=0;j<128*8;++j) ids[j]=j+1;
         for(unsigned i=0;i<320;++i){
             auto* record=reinterpret_cast<unsigned*>(local+plan.end+8*Sim::kPairCountBytes+i*32);
             record[0]=0x3f800000; record[1]=i;
@@ -140,6 +205,10 @@ int main() {
             for(unsigned q=0;q<8;++q) {
                 uint64_t pos=role&1 ? plan.mirrorDone+((role/2)*8+q)*512 : plan.done+q*512;
                 auto m=reinterpret_cast<unsigned*>(local+pos);
+                if(role==2 && Sim::DirectStripe(count)) {
+                    if(q<count) {m[8]=2;m[9]=count;m[10]=~2U;}
+                    if(q) continue; // route metadata arrives only on QP zero
+                }
                 m[0]=2;m[1]=count;m[2]=~2U;m[3]=m[4]=0;
                 auto stripe=ep32_roce::Partition(count,q);
                 for(unsigned t=stripe.begin;t<stripe.end;++t) {
@@ -153,6 +222,7 @@ int main() {
         // phase. A send to another rank must not overwrite this rank's RX.
         for(unsigned c=0;c<28;++c) {
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
+            ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
             expand_ep32_stripes(ctx,&sim);
         }
         for(unsigned i=0;i<16;++i){
@@ -162,14 +232,34 @@ int main() {
         }
         for(unsigned role=0;role<4;++role) {
             unsigned src=rank^(role*8);
-            for(unsigned t=0;t<actual[src>>3];++t) {
+            unsigned n=actual[src>>3];
+            assert(folds[role]==n+1);
+            bool direct=Sim::DirectStripe(n);
+            for(unsigned t=0;t<n;++t) {
+                auto* f=folds.data()+ep32_roce::FoldRow(512,role,n,t)/4;
+                unsigned mask=0, producers=0;
                 bool mirror=false;
                 for(unsigned k=0;k<8;++k) {
                     unsigned group=expertOf(src,t,k)/160;
-                    assert(seen[src>>3][t][k]==unsigned(enabled(t,k) && group==rank/8));
+                    bool deliver=direct ? !(role&1) && group/2==rank/16 : group==rank/8;
+                    assert(seen[src>>3][t][k]==unsigned(enabled(t,k) && deliver));
+                    if(enabled(t,k)) {
+                        mask|=1U<<(((src/8)^group)*8+k);
+                        producers|=(expertOf(src,t,k)/20%8)<<(3*k);
+                    }
                     mirror|=enabled(t,k) && group==(rank/8^1);
                 }
-                if(!(role&1)) assert(posted[src>>4][t]==unsigned(mirror));
+                bool stored=direct || !(role&1) || (mask & (255U<<(role*8)));
+                assert(f[8]==(stored?mask:0) && f[9]==(stored?producers:0));
+                for(unsigned k=0;k<8;++k) assert(f[k]==(stored && enabled(t,k)?1000+k:0));
+                if(!(role&1)) {
+                    assert(posted[src>>4][t]==unsigned(!direct && mirror));
+                    if(direct) {
+                        auto image=plan.mirror+(role/2)*512*pitch+t*pitch+d.headerWireOffset;
+                        auto* meta=reinterpret_cast<unsigned*>(counts[(rank^8)&15]+image);
+                        assert(meta[0]==src && meta[1]==t && meta[3]==1);
+                    }
+                }
             }
         }
     }

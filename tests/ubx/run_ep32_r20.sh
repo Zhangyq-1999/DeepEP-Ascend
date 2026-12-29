@@ -6,9 +6,9 @@ export DEEPEP_LL_BACKEND=rdma
 export DEEPEP_EP32_UDMA="${DEEPEP_EP32_UDMA:-1}"
 export DEEPEP_LL_RUN_REVISION="$(git rev-parse HEAD)"
 export DEEPEP_LL_RUN_DIRTY="$(git status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
-plan=()
+plan=""
 if [[ "${1:-}" == --plan ]]; then
-    plan=(--plan)
+    plan=--plan
     shift
     NODE_RANK="${NODE_RANK:-0}"
 else
@@ -22,10 +22,10 @@ fi
 unset LOCAL_RANK LOCAL_WORLD_SIZE RANK WORLD_SIZE
 if [[ $# == 0 ]]; then set -- 1 32 512; fi
 for bs in "$@"; do [[ "$bs" =~ ^[1-9][0-9]*$ ]] && (( bs <= 512 )) || exit 2; done
-exec "${PYTHON:-python3}" tests/elastic/test_ep_low_latency.py "${plan[@]}" \
+exec "${PYTHON:-python3}" tests/elastic/test_ep_low_latency.py ${plan:+"$plan"} \
     --backend rdma --group-backend tcpstore --num-nodes 2 --num-processes 16 --node-rank "$NODE_RANK" \
     --num-tokens "$@" --num-max-tokens-per-rank 512 --num-bytes 8589934592 \
     --hidden 4096 --num-experts 640 --num-topk 8 --dtype bf16 --smooth shared --route normal --seed 0 \
     --do-cpu-sync 0 --do-handle-copy 0 --warmup 5 --num-iters 10 --perf-tail 5 \
     --clock-align --clock-align-mode graph --clock-align-lead-us 2000000 --clock-align-interval-us 50000 \
-    --clock-align-replays 1 --ep32-cache-lib "${SPOT_CACHE_LIB:-libspot_cache_flush.so}" --ep32-stages --ep32-warm-compare
+    --clock-align-replays 1 --ep32-cache-lib "${SPOT_CACHE_LIB:-libspot_cache_flush.so}" --ep32-stages

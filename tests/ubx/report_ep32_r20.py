@@ -74,7 +74,140 @@ def mixed_returns(out, row, role, core, cores, stamp, remote_first):
     out["half_single"] = out["partial_tokens"] - out["half_packed"] - out["half_raw"]
 
 
-def core_rows(path, operation, batch, tail):
+def direct_returns(out, row, role, core, cores, stamp, cycles):
+    """R33 reuses the 128-word ABI. Interpret each word only for its writer."""
+    qp = role == "remote_reduce"
+    scatter = role == "scatter"
+    sender = scatter and core < 40
+    late = scatter and cores == 56 and core >= 40
+    remote = role == "remote_half" or (qp and cores == 56)
+    local = role == "local_half" or late
+    half = remote or local
+    mixed = row["route_post"] if late else 0
+    stats = row["cross_host_rdma_bytes"] if late else 0
+    probes = row["same_host_peer_mte_bytes"] if not scatter else 0
+    runs = row["helper_rows"] if qp else 0
+    sizes = [(runs >> (16 * i)) & 65535 for i in range(3)]
+    payload = row["push_begin"] if qp else 0
+    out.update(
+        direct_qp=int(qp), relay_role="remote" if remote else "local" if local else "",
+        route_exchange=int(qp and bool(row["route_post"])),
+        routes_ready_us=stamp("route_arrive"), return_payload_bytes=payload,
+        return_runs_1=sizes[0], return_runs_2=sizes[1], return_runs_3=sizes[2],
+        return_nonadjacent_runs=runs >> 48,
+        return_avg_bytes=payload / sum(sizes) if sum(sizes) else "",
+        return_max_post_gap_us=row["reuse_ticks"] / cycles if sum(sizes) > 1 else "",
+        roce_submit_ticks_us=row["udma_issue_ticks"] / cycles if qp else 0,
+        window_probes=probes & 0xffffffff, window_ready_slots=probes >> 32,
+        remote_member_last_submit_us=stamp("half_sent4") if sender else "",
+        local_member_first_submit_us=stamp("half_sent5") if sender else "",
+        final_half_seen7_us=stamp("half_seen7" if scatter else "expert_first_read"),
+        prefix_consumed=row["first_wqe" if scatter else "packed_members"],
+        frame_consumed=row["last_wqe" if scatter else "raw_members"],
+        incremental_steps=row["scatter_read_end_or_prefix_steps"] if not scatter else 0,
+        early_local_inputs=(row["partial_tokens"] >> (0 if scatter else 16)) & 65535,
+        final_ahead_tokens=row["partial_tokens"] >> 32, helper_final_tokens=row["final_tokens"],
+        first_local_fold_us=stamp("partial_first_token"), second_slot_fold_us=stamp("partial_last_token"),
+        partial_tokens=(mixed & 0xffffffff) if late else (row["partial_tokens"] & 65535 if half else 0),
+        half_payload_bytes=mixed >> 32 if late else row["local_rows"] if half else 0,
+        half_multimember_bytes=stats >> 32 if late else row["encoder_rows"] if half else 0,
+        half_packed=stats & 65535 if late else row["total_rows"] if half else 0,
+        half_raw=(stats >> 16) & 65535 if late else row["members_pushed"] if half else 0,
+        half_merged_runs=row["merged_returns"] if late else 0,
+        dense_payload_bytes=512 * row["half_sent2"] if sender else 0,
+        dense_map_bytes=row["half_sent3"] if sender else 0,
+        helper_first_publish_us=stamp("partial_send_first") if row["helper_begin"] else "",
+    )
+    out["half_single"] = out["partial_tokens"] - out["half_packed"] - out["half_raw"]
+    out["partial_first_token_us"] = out["partial_last_token_us"] = ""
+    if qp:
+        out["push_begin_us"] = out["push_end_us"] = ""
+        out["udma_issue_ticks_us"] = out["reuse_ticks_us"] = out["helper_rows"] = 0
+    if not scatter:
+        out["local_rows"] = out["encoder_rows"] = out["packed_members"] = out["raw_members"] = 0
+    else:
+        out["first_wqe_us"] = out["last_wqe_us"] = out["partial_begin_us"] = out["partial_end_us"] = ""
+        out["route_post_us"] = ""
+        out["cross_host_rdma_bytes"] = 0
+        if row["helper_begin"] or out["shared_index_bytes"]:
+            out["role"] = "compressor" if row["helper_begin"] else "index"
+            out["scatter_peer"] = out["streamed_first_us"] = ""
+    for i in range(8):
+        out[f"half_sent{i}_us"] = stamp(f"half_sent{i}") if half else ""
+        if scatter:
+            out[f"member_seen{i}_us"] = stamp(f"subtotal_post{i}")
+            out[f"subtotal_post{i}_us"] = ""
+
+
+# Gather and scatter are disjoint. Decode the Gather-only record before
+# normalizing timestamps so the packed bits never count as FM traffic.
+RETURN_SLOTS = (
+    "helper_begin", "helper_end", "udma_quiet_begin", "udma_quiet_end",
+    "helper_wait_ticks", "udma_wqes", "fm_bytes", "udma_batches",
+    "udma_rows", "udma_quiets", "udma_quiet_ticks", "fm_first",
+    "fm_last", "clos_first", "clos_last", "udma_bytes",
+)
+
+
+def decode_posts(row, cycles, origin, bs, rank, iteration, qp):
+    unit = 16 / cycles
+    base = (row["init_done"] - origin) / cycles
+    for seq, name in enumerate(RETURN_SLOTS):
+        word, row[name] = row[name] & ((1 << 64) - 1), 0
+        if not word:
+            continue
+        at = word & 131071
+        payload = ((word >> 17) & 1023) * 32
+        prepare, wait, issue = (word >> 27) & 8191, (word >> 40) & 2047, (word >> 51) & 2047
+        post = base + at * unit
+        yield dict(bs=bs, rank=rank, iteration=iteration, qp=qp, seq=seq,
+                   rows=word >> 62, payload_bytes=payload, post_us=post,
+                   prepare_begin_us=post - (prepare + issue) * unit, issue_begin_us=post - issue * unit,
+                   prepare_us=prepare * unit, codec_stall_us=wait * unit, issue_us=issue * unit,
+                   clipped=int(at == 131071 or prepare == 8191 or wait == 2047 or issue == 2047))
+
+
+def supply_report(posts):
+    """A work-conserving 25 GB/s payload model across all QPs on one card.
+
+    The device API does not expose NIC SQ occupancy. Only modeled gaps
+    between posts are charged, never the initial wait or the final drain.
+    """
+    for key, group in groupby(posts, lambda p: (p["bs"], p["rank"], p["iteration"])):
+        ordered = sorted(group, key=lambda p: p["post_us"])
+        first, last = ordered[0]["post_us"], ordered[-1]["post_us"]
+        finish = previous = first
+        payload = 0
+        longest = idle = gap = 0.0
+        peak = ordered[0]
+        wait = prepare = issue = 0.0
+        for p in ordered:
+            now = p["post_us"]
+            gap = max(gap, now - previous)
+            starved = max(0.0, now - finish)
+            if starved > longest:
+                peak, longest = p, starved
+            idle += starved
+            # Only the next QP's own interval. Other producers can be
+            # working concurrently. Exposed VF waits are nested in prepare.
+            issue += min(starved, p["issue_us"])
+            prepare += min(max(0.0, starved - p["issue_us"]), p["prepare_us"])
+            wait += p["codec_stall_us"]
+            payload += p["payload_bytes"]
+            finish = max(now, finish) + p["payload_bytes"] / 25000.0
+            previous = now
+        yield dict(bs=key[0], rank=key[1], iteration=key[2], active_qps=len({p["qp"] for p in ordered}),
+                   runs=len(ordered), rows=sum(p["rows"] for p in ordered), payload_bytes=payload,
+                   first_post_us=first, last_post_us=last, max_card_post_gap_us=gap,
+                   prep_core_us=sum(p["prepare_us"] for p in ordered), codec_stall_core_us=wait,
+                   issue_core_us=sum(p["issue_us"] for p in ordered),
+                   model_service_us=payload / 25000.0, model_idle_us=idle, model_max_idle_us=longest,
+                   idle_overlap_next_prep_us=prepare, idle_overlap_next_issue_us=issue,
+                   max_idle_next_qp=peak["qp"] if longest else "", max_idle_end_us=peak["post_us"] if longest else "",
+                   clipped_runs=sum(p["clipped"] for p in ordered))
+
+
+def core_rows(path, operation, batch, tail, posts=None):
     trace = json.loads(path.read_text())
     layout = trace["layout"]
     dispatch = operation == "dispatch"
@@ -135,6 +268,10 @@ def core_rows(path, operation, batch, tail):
         counts += ["udma_request_bytes", "contiguous_merges", "sge_candidates"]
     if dispatch and "sge_wqes" in fields:
         counts += ["sge_wqes", "sge_rows"]
+    if dispatch and layout.get("direct_stripes"):
+        marks += ["paired_route_seen", "direct_fanout_end"]
+        counts.append("local_route_bytes")
+        ticks += [f"fold_issue{i}_ticks" for i in range(4)]
     samples = trace["samples"]
     if len(samples) < tail:
         raise ValueError(f"Incomplete trace in {path}")
@@ -149,10 +286,17 @@ def core_rows(path, operation, batch, tail):
                 role = "receive" if core >= len(records) // 2 else "stripe" if core < 8 else "expand"
             else:
                 role = ("remote_reduce", "remote_half", "local_half", "final", "scatter")[row["role"]]
+            if layout.get("return_supply") and role == "remote_reduce" and len(records) == 56:
+                run = list(decode_posts(row, cycles, origin, batch, trace["rank"], iteration, core))
+                if posts is not None:
+                    if (sum(p["payload_bytes"] for p in run) != row["push_begin"] or
+                            sum(p["rows"] for p in run) != row["packed_returns"] + row["raw_returns"]):
+                        raise ValueError(f"Inconsistent RoCE trace in {path}, sample {iteration}, QP {core}")
+                    posts.extend(run)
             if dispatch and role == "receive" and "stripe_poll_begin" in fields:
                 # The receive side uses words 96..107 for task diagnostics.
                 # These are neither queue timestamps nor traffic counters.
-                for name in fields[96:108]:
+                for name in fields[89 if layout.get("direct_stripes") else 96:108]:
                     row[name] = 0
             if dispatch and "paired_mirror_post" in fields:
                 sender = role != "receive"
@@ -206,6 +350,10 @@ def core_rows(path, operation, batch, tail):
                         return (row[name] - origin) / cycles if row[name] else ""
                     out["index_end_us"] = stamp("partial_end") if scatter else ""
                     out["shared_index_bytes"] = row["partial_begin"] if scatter else 0
+                    if layout.get("overlap_returns"):
+                        direct_returns(out, row, role, core, len(records), stamp, cycles)
+                        yield out
+                        continue
                     out["incremental_steps"] = row["scatter_read_end_or_prefix_steps"] if not final else 0
                     out["prefix_consumed"] = row["half_sent0" if scatter else "packed_members"]
                     out["frame_consumed"] = row["half_sent1" if scatter else "raw_members"]
@@ -314,6 +462,13 @@ def dispatch_tails(path):
                        mirror_submit_us=latest(mirror, "udma_last_submit_us"),
                        mirror_quiet_us=latest(mirror, "udma_quiet_end_us"),
                        mirror_end_us=latest(mirror, "end_us"), receive_end_us=latest(receivers, "end_us"))
+            if "paired_route_seen_us" in rows[0]:
+                out.update(paired_route_seen_us=latest(paired, "paired_route_seen_us"),
+                           direct_fanout_end_us=latest(rows, "direct_fanout_end_us"),
+                           active_qps=sum(bool(r["rdma_quiet_end_us"]) for r in rows),
+                           local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
+                           fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
+                                                 for r in rows))
             if "pair_count_post_us" in rows[0]:
                 out.update(pair_count_post_us=latest(rows, "pair_count_post_us"),
                            pair_count_bytes=sum(int(r["pair_count_bytes"]) for r in rows),
@@ -353,7 +508,7 @@ def combine_tails(path):
         batches = groupby(csv.DictReader(stream), lambda r: (r["bs"], r["rank"], r["iteration"]))
         for (bs, rank, iteration), records in batches:
             rows = list(records)
-            owners = [r for r in rows if int(r["core"]) < 8]
+            owners = [r for r in rows if int(r.get("direct_qp", int(r["core"]) < 8))]
             early = [r for r in rows if r.get("relay_role") == "early_feed"]
             last = max(rows, key=lambda r: float(r["end_us"]))
 
@@ -365,6 +520,14 @@ def combine_tails(path):
 
             out = dict(bs=bs, rank=rank, iteration=iteration, last_core=last["core"],
                        end_us=last["end_us"], last_role=last["role"],
+                       active_qps=sum(bool(r["quiet_end_us"]) for r in owners),
+                       return_qps=sum(bool(r["partial_send_first_us"]) for r in owners),
+                       route_exchanges=total(owners, "route_exchange"),
+                       last_lane_load_us=edge(owners, "route_arrive_us"),
+                       last_core_half7_us=last.get("final_half_seen7_us", ""),
+                       last_core_remote7_us=last.get("subtotal_seen7_us", ""),
+                       last_core_output_us=last["output_done_us"],
+                       last_core_quiet_us=last["quiet_end_us"],
                        remote_last_submit_us=edge(rows, "remote_member_last_submit_us"),
                        local_first_submit_us=edge(rows, "local_member_first_submit_us", min),
                        first_return_us=edge(owners, "partial_send_first_us", min),
@@ -396,7 +559,9 @@ def combine_cache_stages(cold, warm):
                 if int(bs) not in (1, 32):
                     continue
                 rows = list(records)
-                senders = [r for r in rows if int(r["core"]) < 8]
+                senders = [r for r in rows if r["quiet_end_us"] and int(r.get("direct_qp", int(r["core"]) < 8))]
+                if not senders:
+                    continue
                 last = max(rows, key=lambda r: float(r["end_us"]))
                 tail = max(senders, key=lambda r: float(r["quiet_end_us"]))
                 out = dict(bs=bs, rank=rank, iteration=iteration, mode=mode,
@@ -411,11 +576,20 @@ def combine_cache_stages(cold, warm):
                 yield out
 
 
+def dc_totals(results):
+    """Sum separately timed kernels on each rank. This is not end-to-end wall time."""
+    for result in results:
+        d, c = ([mean(r["kernel_us"][-5:]) for r in result[op]["ranks"]] for op in ("dispatch", "combine"))
+        sums = [x + y for x, y in zip(d, c)]
+        yield dict(bs=result["config"]["B"], dispatch_us=mean(d), combine_us=mean(c),
+                   dc_us=mean(sums), fastest_rank_sum_us=min(sums), slowest_rank_sum_us=max(sums))
+
+
 def report(root, summary_csv="r20_summary.csv"):
     data = json.loads((root / "summary.json").read_text())
     if data["world_size"] != 32 or data["status"] != "completed":
         raise ValueError("Expected a complete EP32 run")
-    summary, iterations, cache = [], [], []
+    summary, iterations, cache, posts = [], [], [], []
     for op in ("dispatch", "combine"):
         def rows():
             for result in data["results"]:
@@ -459,10 +633,15 @@ def report(root, summary_csv="r20_summary.csv"):
                     directories.extend(path / name for name in ("l2_only", "icache_only") if name in timings)
                     if not all((directory / "cache.json").is_file() for directory in directories):
                         raise ValueError(f"Missing cache evidence in {path}")
-                    yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
+                    yield from core_rows(path / "stages/stages_00.json", op, bs, 5, posts)
         write_rows(root / f"{op}_cores.csv", rows())
     write_rows(root / "dispatch_tail.csv", dispatch_tails(root / "dispatch_cores.csv"))
     write_rows(root / "combine_tail.csv", combine_tails(root / "combine_cores.csv"))
+    if posts:
+        posts.sort(key=lambda p: (p["bs"], p["rank"], p["iteration"], p["post_us"]))
+        write_rows(root / "roce_posts.csv", posts)
+        write_rows(root / "roce_supply.csv", supply_report(posts))
+    write_rows(root / "dc_total.csv", dc_totals(data["results"]))
     write_rows(root / summary_csv, summary)
     write_rows(root / "iterations.csv", iterations)
     if cache:

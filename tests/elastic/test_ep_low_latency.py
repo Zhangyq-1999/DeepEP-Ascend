@@ -2063,6 +2063,8 @@ def dispatch_stage_layout(native):
     ]
     fields[81:84] = ["pair_count_post", "pair_count_bytes", "pair_count_forward"]
     fields[84:89] = ["udma_request_bytes", "contiguous_merges", "sge_candidates", "sge_wqes", "sge_rows"]
+    fields[89:96] = [f"fold_issue{i}_ticks" for i in range(4)] + [
+        "paired_route_seen", "direct_fanout_end", "local_route_bytes"]
     fields[96:106] = [
         "udma_first_submit", "udma_last_submit", "udma_batches", "udma_expert_rows", "udma_mirror_runs",
         "udma_issue_ticks", "directory_wait_ticks", "directory_prefetches", "udma_quiet_begin", "udma_quiet_end",
@@ -2075,7 +2077,7 @@ def dispatch_stage_layout(native):
         "fm_payload_bytes", "clos_payload_bytes", "mirror_payload_bytes", "self_payload_bytes",
         "expanded_rows", "mirror_rows", "rx_last_ready", "quantized_rows"
     ]
-    return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000)
+    return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000, direct_stripes=True)
 
 
 def ep32_combine_stage_layout(layout):
@@ -2090,8 +2092,8 @@ def ep32_combine_stage_layout(layout):
         "final_clear_ticks": "stage_fence_ticks", "final_polls": "udma_issue_ticks",
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
-    return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True,
-                fields=[names.get(key, key) for key in layout["fields"]])
+    return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
+                return_supply=True, fields=[names.get(key, key) for key in layout["fields"]])
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
@@ -2104,7 +2106,15 @@ def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
         quiet = fields.index("rdma_quiet_end" if dispatch else "quiet_end")
         for batch in rows:
             owners = [i for i, row in enumerate(batch) if row[quiet]]
-            if owners != list(range(8)):
+            if dispatch and layout.get("direct_stripes"):
+                posted = [i for i, row in enumerate(batch[:8]) if row[fields.index("rdma_wqes")]]
+                if owners != posted or not posted:
+                    raise AssertionError(f"Dispatch RoCE send/Quiet mismatch: post={posted}, quiet={owners}")
+            elif not dispatch and layout.get("overlap_returns"):
+                posted = [i for i, row in enumerate(batch) if row[fields.index("rdma_packets")]]
+                if owners != posted or any(i >= 32 for i in posted):
+                    raise AssertionError(f"RoCE send/Quiet mismatch on rank {rank}: post={posted}, quiet={owners}")
+            elif owners != list(range(8)):
                 raise AssertionError(f"Expected eight paired RoCE owners, got {owners}")
 
 
@@ -3277,6 +3287,8 @@ def main(argv=None):
                     "case_count": len(cases),
                     "cases": cases,
                     "sampling": dict(
+                        ep32_stages=args.ep32_stages,
+                        ep32_warm_compare=args.ep32_warm_compare,
                         cache_library=ep32_cache_path(args, world),
                         cache_steps=(["l2_read", "l2_d2d", "l2_cmo", "activation_cmo", "icache_nop_64k",
                                       "clock_wait", "target"] if ep32_cache_path(args, world) else []),
