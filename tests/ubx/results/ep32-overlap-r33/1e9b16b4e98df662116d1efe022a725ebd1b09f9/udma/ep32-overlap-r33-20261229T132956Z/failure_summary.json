@@ -1,0 +1,43 @@
+{
+  "status": "failed",
+  "source_revision": "1e9b16b4e98df662116d1efe022a725ebd1b09f9",
+  "shmem_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "run_id": "ep32-overlap-r33-20261229T132956Z",
+  "world_size": 32,
+  "case": {
+    "B": 1,
+    "hidden": 4096,
+    "num_experts": 640,
+    "topk": 8,
+    "dtype": "bf16",
+    "smooth": "shared",
+    "route": "normal"
+  },
+  "failed_phase": "combine.check.0",
+  "correctness": "failed",
+  "affected_ranks": 32,
+  "mismatch_elements_per_rank_range": "3852-4096 / 4096",
+  "max_absolute_difference": 10.5625,
+  "allowed_absolute_difference": 0.03125,
+  "first_rank_example": {
+    "rank": 0,
+    "mismatched_elements": 4096,
+    "max_absolute_difference": 2.296875,
+    "index": [0, 34]
+  },
+  "second_rank_example": {
+    "rank": 1,
+    "mismatched_elements": 4096,
+    "max_absolute_difference": 3.125,
+    "index": [0, 64]
+  },
+  "last_rank_example": {
+    "rank": 31,
+    "mismatched_elements": 3854,
+    "max_absolute_difference": 10.5625,
+    "index": [0, 1]
+  },
+  "exit_code": 1,
+  "performance_valid": false,
+  "notes": "BS32 and BS512 were not started after BS1 correctness failure. No performance conclusion is made."
+}

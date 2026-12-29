@@ -1,0 +1,12 @@
+R33 BS1 correctness failure
+failed_phase=combine.check.0
+affected_ranks=32
+mismatch_elements_per_rank=3852..4096 of 4096
+allowed_abs_difference=0.03125
+rank=0 max_abs_difference=2.296875 index=(0,34)
+rank=1 max_abs_difference=3.125 index=(0,64)
+rank=2 max_abs_difference=3.8125 index=(0,79)
+rank=3 max_abs_difference=4.1875 index=(0,24)
+rank=31 max_abs_difference=10.5625 index=(0,1)
+exit_code=1
+No BS32 or BS512 performance was collected.

@@ -1,0 +1,11 @@
+{
+  "source_revision": "1e9b16b4e98df662116d1efe022a725ebd1b09f9",
+  "shmem_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "udma_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+  "installed_libshmem_sha256": "dc8f7a473c6e947093d9e2293f77c0f2bbc9fec37df27389319db1ad8267422f",
+  "installed_deep_ep_C_sha256": "8d5fdc4ad7bf1912b917a92642fb7e67526da9fbeb07412ce4a22775806e2b0e",
+  "installed_deep_ep_kernels_sha256": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+  "run_id": "ep32-overlap-r33-20261229T132956Z",
+  "status": "failed_at_BS1_combine_correctness",
+  "performance_valid": false
+}
