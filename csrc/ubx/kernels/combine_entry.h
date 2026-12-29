@@ -27,7 +27,8 @@ __aicore__ inline void CombinePut(
         AscendC::Trap();
         return;
     }
-    if constexpr (Group == 8U && Hidden == 4096U && TopK == 8U && UbBytes >= 160U * 1024U) {
+    if constexpr (Group == 8U && Hidden == UbxCombine::Ep32::WaveCodec::Row::elements &&
+                  Hidden % 32U == 0U && TopK == 8U && UbBytes >= 160U * 1024U) {
         if (args->rankSize == 32 && args->reserved0 == 16 && sourceIds != nullptr &&
             td->dtype == UbxDispatch::DISPATCH_DEDUP_DATA_TYPE_BFP16 && td->numMaxTokensPerRank <= 512U &&
             AscendC::GetBlockNum() > 32U) {

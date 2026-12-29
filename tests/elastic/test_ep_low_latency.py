@@ -2055,6 +2055,14 @@ def dispatch_stage_layout(native):
     fields[30] = "receive_prefix_or_local_mirror_post"
     fields[37] = "receive_tasks_or_udma_requests"
     fields[63] = "paired_mirror_post"
+    fields[64:81] = [
+        "route_first_post", "route_directory_bytes", "stream_first_arrive", "stream_last_arrive",
+        "stream_probes", "stream_chunks", "rdma_phase0_post", "rdma_phase1_post", "rdma_phase2_post",
+        "mirror_first_post", "rx_last_output", "quant_phase0_ready", "quant_phase1_ready", "quant_phase2_ready",
+        "phase0_ticket_issue", "phase1_ticket_issue", "phase2_ticket_issue",
+    ]
+    fields[81:84] = ["pair_count_post", "pair_count_bytes", "pair_count_forward"]
+    fields[84:89] = ["udma_request_bytes", "contiguous_merges", "sge_candidates", "sge_wqes", "sge_rows"]
     fields[96:106] = [
         "udma_first_submit", "udma_last_submit", "udma_batches", "udma_expert_rows", "udma_mirror_runs",
         "udma_issue_ticks", "directory_wait_ticks", "directory_prefetches", "udma_quiet_begin", "udma_quiet_end",
@@ -2082,7 +2090,7 @@ def ep32_combine_stage_layout(layout):
         "final_clear_ticks": "stage_fence_ticks", "final_polls": "udma_issue_ticks",
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
-    return dict(layout, fields=[names.get(key, key) for key in layout["fields"]])
+    return dict(layout, return_pipeline=True, fields=[names.get(key, key) for key in layout["fields"]])
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):

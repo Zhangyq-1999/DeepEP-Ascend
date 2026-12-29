@@ -738,6 +738,25 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr int kReceiverLanes = math::min<int>(8, (int(kNumUbBytes) - kReceiverFixedBytes) / kLaneStride);
     EP_STATIC_ASSERT(kSenderLanes > 0, "Insufficient UB for dispatch sender lanes");
     EP_STATIC_ASSERT(kReceiverLanes > 0, "Insufficient UB for dispatch receiver lanes");
+#ifdef DEEPEP_EP32_UDMA
+    static constexpr bool kStreamPaired = kEp32RankPrepack && kNumHiddenElems % 64 == 0 && kNumTopk == 8 &&
+        kNumHiddenElems <= layout_t::kNumMaxRoutes && kRelayData.blockCount <= 32 &&
+        kPayloadBytes >= 2080U + 16U * DispatchDedupAlign(
+            kRelayData.relayReadIndexWireOffset - kRelayData.headerWireOffset + 64U, 32U) &&
+        kSenderLanes * kTokenStride >= 2U * kTokenStride + 4U * kNumHiddenElems + 384U &&
+        kVecCores == 56 && kTokens >= 128 && layout_t::kNumPerCoreTokens <= 32 && kSenderLanes >= 6 &&
+        uint64_t(kNumExperts) * kNumMaxTokensPerRank <= (1U << 21U) &&
+        ((kNumExperts + 63) / 64) * 256 <= kPayloadBytes;
+#else
+    static constexpr bool kStreamPaired = false;
+#endif
+    // Two adjacent rank histograms per data QP. The normal stripe ticket
+    // orders their visibility, including empty stripes and short sources.
+    static constexpr uint32_t kPairCountBytes = 2U * layout_t::kNumLocalExperts * 32U;
+    static constexpr bool kPairCount = kStreamPaired &&
+        kPairCountBytes + 256U <= layout_t::kNumCountWorkBytes &&
+        kPairCountBytes + 32U <= kSenderLanes * kTokenStride &&
+        kPrepack.end + 2U * kEp32Qps * kPairCountBytes <= kRelayData.relayOffset + kRelayData.relayBytes;
     EP_STATIC_ASSERT(!kRdma || kTokenStride <= int(rdma::kCoreBytes), "Packet exceeds RDMA staging core bytes");
     EP_STATIC_ASSERT(kSenderFixedBytes + kSenderLanes * kTokenStride <= int(kNumUbBytes),
                      "Dispatch sender UB exceeds capacity");
@@ -1045,7 +1064,8 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
     const auto assignment =
         CountAssignment(epRankId_, epWorldSize_, rscvStatusNum_, coreNum_, aivId_, useAllCoreCount_, directRanks_);
     const uint32_t start = assignment.first, end = assignment.end, count = end - start;
-    const bool remoteOwner = assignment.remoteRank < epWorldSize_;
+    const bool paired = Layout::kPairCount && view_.ranks_per_host == kNumRanksPerHost;
+    const bool remoteOwner = paired ? aivId_ < Layout::kEp32Qps : assignment.remoteRank < epWorldSize_;
     // Only local records stay reserved into payload. MTE3_S retires the remote
     // UB frame copy; its isolated GM source survives independently until CQ retirement.
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
@@ -1054,14 +1074,31 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
     if (count == 0U && !remoteOwner) return;
 
     // 3. 完整 bs×topK 路由搬入静态 routes，直方图/工作区来自静态 map。
-    Load(routes_, ctx.expert_ids, expertIdsCnt_ * sizeof(int32_t));
+    if (!ctx.routes_loaded) Load(routes_, ctx.expert_ids, expertIdsCnt_ * sizeof(int32_t));
     if constexpr (Layout::kEp32RankPrepack) ctx.routes_loaded = true;
     Sync<PIPE_MTE2, PIPE_V>();
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     if (profile_) profile_->CountBoundary<2>();
     if (profile_) profile_->CountRoute(profile_->CountClock() - routeBegin);
 #endif
-    if (remoteOwner) {
+    if (remoteOwner && paired) {
+        const uint32_t peer = epRankId_ ^ 16U;
+        const uint32_t first = ((peer & 16U) + 2U * aivId_) * moeExpertNumPerRank_;
+        count_slots(ctx, ub, st, work_, first, 2U * moeExpertNumPerRank_, false, false);
+        constexpr uint32_t bytes = Layout::kPairCountBytes;
+        const uint64_t off = countWindow_ + Layout::kPrepack.end + aivId_ * bytes;
+        auto* tx = view_.local_ptr() + off;
+        Sync<PIPE_S, PIPE_MTE3>();
+        count_ub::Store(tx, reinterpret_cast<__ubuf__ uint8_t*>(work_), bytes, 1U, 0U, true);
+        Sync<PIPE_MTE3, PIPE_S>();
+        comm::Put(view_, peer, comm::RemoteAddress(view_, peer, off + Layout::kEp32Qps * bytes),
+                  tx, bytes, reinterpret_cast<__ubuf__ uint8_t*>(histogram_));
+#ifdef DEEPEP_EP32_STAGES
+        ctx.profile->Detail(81U, ctx.profile->Clock());
+        ctx.profile->Detail(82U, bytes);
+#endif
+        Sync<PIPE_S, PIPE_V>();
+    } else if (remoteOwner) {
         auto remoteFrame = work_;
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
         uint32_t firstFrameIssued = 0U;
@@ -2039,8 +2076,8 @@ __aicore__ inline void QuantizeSmoothPair(DispatchContext& ctx, __ubuf__ Layout*
     *reinterpret_cast<__ubuf__ float*>(st.input[1] + data.quantCount) = b == 0.0f ? 0.0f : 1.0f / beta;
 }
 
-// One contiguous data PUT per nonempty QP. Read only the intersecting
-// producers in a single snapshot. A completion word covers all their rows.
+// Each phase forms one contiguous PUT. The QP waits only for producers
+// with rows in that phase, including an incomplete final stripe.
 template <class Layout>
 __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& st)
 {
@@ -2050,8 +2087,10 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
     auto* out = st.out;
     auto* words = reinterpret_cast<__ubuf__ uint32_t*>(out);
     const auto stripe = ep32_roce::Partition(ctx.num_tokens, qp);
-    const auto deps = ep32_roce::Producers(stripe, ctx.num_tokens, Layout::kPrepackWorkers);
-    const uint32_t markers = deps.end - deps.begin;
+    const bool stream = Layout::kStreamPaired && ctx.num_tokens >= 128U;
+    const auto deps = stream ? ep32_roce::Producer(Layout::kPrepackWorkers, qp, qps)
+                             : ep32_roce::Producers(stripe, ctx.num_tokens, Layout::kPrepackWorkers);
+    const uint32_t n = stripe.end - stripe.begin;
     const uint64_t offset = uint64_t(stripe.begin) * stride;
     const uint32_t bytes = (stripe.end - stripe.begin) * stride;
     const uint64_t done = ctx.window_offset + Layout::kSameCardDoneOffset + qp * 512U;
@@ -2061,8 +2100,19 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
     ctx.profile->Detail(22U, ctx.profile->Clock());
     uint32_t probes = 0U;
 #endif
-    if (markers) {
-        auto* flags = local + Layout::kPrepackReadyOffset + uint64_t(deps.begin) * 32U;
+    // The compact route image precedes the data on the same physical SQ.
+    // Its ordered notification also carries the source length. The receiver
+    // consumes the following large write by checking the in-band generation.
+    const uint32_t phases = stream ? 1U + ep32_roce::phases : 1U;
+    for (uint32_t phase = 0U; phase < phases; ++phase) {
+        const bool routes = stream && !phase;
+        const uint32_t part = stream && phase ? phase - 1U : 0U;
+        const uint32_t before = ep32_roce::PhaseEnd(n, part);
+        const uint32_t markers = stream ? math::min<uint32_t>(n - before, ep32_roce::packLanes) :
+                                         deps.end - deps.begin;
+        if (!markers) break;
+        auto* flags = local + (routes ? Layout::kPrepack.routeReady : Layout::kPrepackReadyOffset)
+                      + uint64_t(deps.begin + part * Layout::kPrepackWorkers) * 32U;
         uint32_t missing;
         do {
             asc_copy_gm2ub_align(out, flags, 1U, markers * 32U, 0U, 0U, false,
@@ -2076,30 +2126,90 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
             ++probes;
 #endif
         } while (missing);
+        if (routes) {
+            const uint64_t at = uint64_t(stripe.begin) * 32U;
+            const uint32_t size = (stripe.end - stripe.begin) * 32U;
+            words[0] = ctx.magic;
+            words[1] = ctx.num_tokens;
+            words[2] = ~ctx.magic;
+            asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
+            asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
+            asc_copy_ub2gm_align(ready, out, 1U, 32U, asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+#ifdef DEEPEP_EP32_STAGES
+            ctx.profile->Detail(65U, size);
+#endif
+#ifdef DEEPEP_LL_RDMA
+            aclshmemx_submit_state_t batch{};
+            aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(ctx.view, peer,
+                      ctx.window_offset + Layout::kPrepack.routeRx + at),
+                      local + Layout::kPrepack.routeTx + at, work, size, peer, qp, 7U, aclshmemx_defer_t(batch));
+            asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
+            asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
+            aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(ctx.view, peer, done), ready,
+                                      work, 32U, peer, qp, 7U, aclshmemx_submit_t(batch));
+#endif
+#ifdef DEEPEP_EP32_STAGES
+            ctx.profile->Detail(64U, ctx.profile->Clock());
+#endif
+        } else if (stream) {
+            const uint32_t size = (ep32_roce::PhaseEnd(n, phase) - before) * stride;
+            const uint64_t at = offset + uint64_t(before) * stride;
+            auto* src = local + Layout::kPrepackWireOffset + at;
+#ifdef DEEPEP_EP32_STAGES
+            if (!part) {
+                const uint64_t first = ctx.profile->Clock();
+                ctx.profile->Detail(110U, first);
+                ctx.profile->Detail(111U, first);
+            }
+            ctx.profile->Detail(75U + part, ctx.profile->Clock());
+#endif
+            comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer,
+                      ctx.window_offset + Layout::kSameCardPayloadOffset + at), src, size, work + 320U + part * 128U);
+#ifdef DEEPEP_EP32_STAGES
+            ctx.profile->Detail(70U + part, ctx.profile->Clock());
+            if (phase == ep32_roce::phases) ctx.profile->Detail(112U, ctx.profile->Clock());
+#endif
+#ifdef DEEPEP_EP32_UDMA
+            // The final phase and SO use the existing fanout owner and drain.
+            if (phase < ep32_roce::phases) {
+                const uint32_t mirror = uint32_t(ctx.view.rank) ^ 8U;
+                aclshmemx_udma_qp_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_RO>(
+                    comm::RemoteAddress(ctx.view, mirror, ctx.window_offset + Layout::kPrepack.mirror + at),
+                    src, st.input[1], size, mirror, qp, EVENT_ID5);
+#ifdef DEEPEP_EP32_STAGES
+                if (!part) ctx.profile->Detail(73U, ctx.profile->Clock());
+#endif
+            }
+#endif
+        }
     }
 #ifdef DEEPEP_EP32_STAGES
     ctx.profile->Detail(23U, probes);
-    const uint64_t first = ctx.profile->Clock();
-    ctx.profile->Detail(110U, first);
-    ctx.profile->Detail(111U, first);
+    if (!stream) {
+        const uint64_t first = ctx.profile->Clock();
+        ctx.profile->Detail(110U, first);
+        ctx.profile->Detail(111U, first);
+    }
 #endif
-    if (bytes)
+    if (bytes && !stream)
         comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer,
                   ctx.window_offset + Layout::kSameCardPayloadOffset + offset),
                   local + Layout::kPrepackWireOffset + offset, bytes, work);
-    words[0] = ctx.magic;
-    words[1] = ctx.num_tokens;
-    words[2] = ~ctx.magic;
-    asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
-    asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-    asc_copy_ub2gm_align(ready, out, 1U, 32U, asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
-    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
-    comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, done), ready, 32U, work + 128U);
+    if (!stream) {
+        words[0] = ctx.magic;
+        words[1] = ctx.num_tokens;
+        words[2] = ~ctx.magic;
+        asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
+        asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
+        asc_copy_ub2gm_align(ready, out, 1U, 32U, asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
+        asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
+        comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, done), ready, 32U, work + 128U);
+    }
 #ifdef DEEPEP_EP32_STAGES
-    ctx.profile->Detail(112U, ctx.profile->Clock());
+    if (!stream) ctx.profile->Detail(112U, ctx.profile->Clock());
     ctx.profile->Detail(114U, bytes);
-    ctx.profile->Detail(115U, bytes ? 2U : 1U);
+    ctx.profile->Detail(115U, stream ? 2U + ep32_roce::phases : bytes ? 2U : 1U);
 #endif
 }
 
@@ -2117,6 +2227,15 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
         auto* local = ctx.view.local_ptr() + ctx.window_offset;
         auto* out = st.out;
         auto* sender = &ub->workspace.phases.sender;
+        const uint32_t worker = ep32_roce::PrepackWorker(ctx.core.index, Layout::kPrepackWorkers);
+        const bool stream = Layout::kStreamPaired && ctx.num_tokens >= 128U;
+        const uint32_t laneId = worker % ep32_roce::packLanes;
+        const auto stripe = ep32_roce::Partition(ctx.num_tokens, worker / ep32_roce::packLanes);
+        const uint32_t spanRows = stripe.end - stripe.begin;
+        // The paired quantizer owns qdst for its second FP32 product.
+        // Use the slack after the two BF16 inputs for immutable route DMA.
+        auto* dir = out + (stream ? 2U * stride + 4U * Layout::kNumHiddenElems : 0U);
+        auto* ticket = dir + st.count * 32U;
 #ifdef DEEPEP_EP32_STAGES
         ctx.profile->Mark<38>();
         ctx.profile->Detail(127U, st.count);
@@ -2143,13 +2262,34 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
         constexpr bool parallel = paired && k == 8U && L::kNumPerCoreTokens <= 32;
         if constexpr (parallel) {
             asc_sync_pipe(PIPE_V);
-            asc_vf_call<ep32_roce::RouteHeaders<localExperts>>(
+            asc_vf_call<ep32_roce::RouteHeaders<localExperts, Layout::kStreamPaired>>(
                 dim3(256), ub->workspace.routes + st.start * k, ordinal, sender->route_weights,
                 sender->source_weights, sender->source_masks, sender->direct_tasks,
-                uint32_t(ctx.view.rank), st.start, st.count);
+                uint32_t(ctx.view.rank), st.start, st.count, stream ? reinterpret_cast<__ubuf__ uint32_t*>(dir) : nullptr, ctx.magic);
+            if (stream) {
+                asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
+                asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
+                for (uint32_t phase = 0; phase < ep32_roce::phases; ++phase) {
+                    const uint32_t begin = ep32_roce::PhaseLimit(spanRows, phase);
+                    if (begin >= st.count) break;
+                    const uint32_t end = math::min<uint32_t>(st.count, ep32_roce::PhaseLimit(spanRows, phase + 1U));
+                    const uint32_t bytes = (end - begin) * 32U;
+                    const uint32_t pos = stripe.begin + ep32_roce::WireStart(spanRows, laneId, phase);
+                    asc_copy_ub2gm_align(local + Layout::kPrepack.routeTx + pos * 32U, dir + begin * 32U, 1U,
+                                         bytes, asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, bytes, bytes);
+                }
+                asc_copy_ub2gm_align(local + Layout::kPrepack.routeReady + worker * 32U, ticket, 1U, 32U,
+                                      asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
+                asc_vf_call<ep32_roce::FillGeneration>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(out),
+                                                       uint32_t(data.blockCount), ctx.magic);
+            }
         }
+        if (!stream)
 #endif
-        ub::FillPacketFlags(out, uint32_t(data.blockCount));
+            ub::FillPacketFlags(out, uint32_t(data.blockCount));
+        uint32_t phase = 0U;
+        uint32_t pos = stream ? stripe.begin + ep32_roce::WireStart(spanRows, laneId, 0U) : st.start;
+        uint32_t limit = stream ? ep32_roce::PhaseLimit(spanRows, 1U) : 0U;
         asc_sync_notify(PIPE_MTE3, PIPE_V, EVENT_ID1);
         for (uint32_t t = st.start; t < st.start + st.count; ++t) {
             if constexpr (paired) {
@@ -2197,6 +2337,7 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
                 hdr[4] = groups;
                 hdr[5] = entries;
                 hdr[6] = mask;
+                hdr[7] = 0U;
             }
             asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
             asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
@@ -2210,20 +2351,40 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
                                    sender->direct_tasks + (t - st.start) * 32U);
             }
 #endif
-            ub::SetPacketMarker(out, PacketReceiveLayout::kKeepFlags);
+#ifdef DEEPEP_EP32_UDMA
+            if (!stream)
+#endif
+                ub::SetPacketMarker(out, PacketReceiveLayout::kKeepFlags);
             asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
             asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
-            asc_copy_ub2gm_align(local + Layout::kPrepackWireOffset + uint64_t(t) * stride,
+            asc_copy_ub2gm_align(local + Layout::kPrepackWireOffset + uint64_t(pos++) * stride,
                                  out, 1U, stride, asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+            if (stream && (t + 1U == st.start + limit || t + 1U == st.start + st.count)) {
+                const uint32_t index = phase * Layout::kPrepackWorkers + worker;
+                asc_copy_ub2gm_align(local + Layout::kPrepackReadyOffset + index * 32U, ticket, 1U, 32U,
+                                     asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
+#ifdef DEEPEP_EP32_STAGES
+                ctx.profile->Detail(78U + phase, ctx.profile->Clock());
+#endif
+                if (++phase < ep32_roce::phases) {
+                    pos = stripe.begin + ep32_roce::WireStart(spanRows, laneId, phase);
+                    limit = ep32_roce::PhaseLimit(spanRows, phase + 1U);
+                }
+            }
             asc_sync_notify(PIPE_MTE3, PIPE_V, EVENT_ID1);
         }
-        auto* words = reinterpret_cast<__ubuf__ uint32_t*>(out);
         asc_sync_wait(PIPE_MTE3, PIPE_V, EVENT_ID1);
+        if (stream) {
+#ifdef DEEPEP_EP32_STAGES
+            ctx.profile->Detail(109U, ctx.profile->Clock());
+#endif
+            return;
+        }
+        auto* words = reinterpret_cast<__ubuf__ uint32_t*>(out);
         asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
         asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
         words[0] = ctx.magic;
         words[1] = ~ctx.magic;
-        const uint32_t worker = ep32_roce::PrepackWorker(ctx.core.index, Layout::kPrepackWorkers);
         asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
         asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
         asc_copy_ub2gm_align(local + Layout::kPrepackReadyOffset + uint64_t(worker) * 32U,
@@ -2238,6 +2399,36 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
 // A stripe has four consumers. The two primary consumers (local TX and paired
 // RX) mirror a token at most once to the other eight-rank group on this host.
 // The valid bitmap covers holes and an entirely empty remote half.
+// The source posted both counts on this stripe's SQ before its ordered
+// directory (or short-stripe) ticket. Publish the legacy local commit only
+// after both MTE3 bodies are visible, without waiting on another rank.
+template <class Layout>
+__aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ uint8_t* wire, uint32_t qp) {
+    using L = typename Layout::layout_t;
+    constexpr uint32_t bytes = Layout::kPairCountBytes, half = bytes / 2U;
+    const uint32_t source = uint32_t(ctx.view.rank) ^ 16U;
+    auto* rx = ctx.view.local_ptr() + ctx.window_offset + Layout::kPrepack.end + (8U + qp) * bytes;
+    const uint64_t dst = ctx.window_offset + L::kCountLayout.cntOffset +
+                         uint64_t(source) * L::kNumLocalExperts * 512U;
+    const uint32_t peer = (uint32_t(ctx.view.rank) & 16U) + 2U * qp;
+    auto* a = ctx.view.peer_ptr(peer) + dst;
+    auto* b = ctx.view.peer_ptr(peer + 1U) + dst;
+    asc_copy_gm2ub_align(wire, rx, 1U, bytes, 0U, 0U, false,
+                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+    Sync<PIPE_MTE2, PIPE_MTE3>();
+    count_ub::Store(a, wire, half, 1U, 0U, true);
+    count_ub::Store(b, wire + half, half, 1U, 0U, true);
+    Sync<PIPE_MTE3, PIPE_S>();
+    Sync<PIPE_S, PIPE_MTE3>();
+    // Each first record carries the identical ready word as a commit.
+    count_ub::Store(a + half, wire, 32U, 1U, 0U, true);
+    count_ub::Store(b + half, wire + half, 32U, 1U, 0U, true);
+    Sync<PIPE_MTE3, PIPE_MTE2>();
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Detail(83U, ctx.profile->Clock());
+#endif
+}
+
 template <class Layout>
 __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout* ub) {
     using L = typename Layout::layout_t;
@@ -2285,10 +2476,19 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
 #ifdef DEEPEP_EP32_STAGES
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
+        if constexpr (Layout::kPairCount) {
+            if (role == 2U) expand_paired_counts<Layout>(ctx, wire, qp);
+        }
         const auto stripe = ep32_roce::Partition(count, qp);
 #ifdef DEEPEP_EP32_UDMA
         if constexpr (decltype(fanout)::supported) {
             // Source length arrives in the stripe marker, including uneven batches.
+            if constexpr (Layout::kStreamPaired) {
+                if (host && count >= 128U) {
+                    fanout.Stream(role, source, qp, stripe, input, image, done);
+                    continue;
+                }
+            }
             if (count >= 32U) {
                 fanout.Expand(role, source, qp, stripe, input, image, done);
                 continue;
@@ -2532,11 +2732,13 @@ __aicore__ inline void send_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Sen
                 st.out = ub->buffers.sender.wire;
                 st.rdma_workspace = ub->buffers.sender.rdma_ws;
                 st.has_scratch = true;
+                st.input[1] = ub->buffers.sender.hidden[1];
                 send_ep32_stripe<Layout>(ctx, st);
                 return;
             }
             const uint32_t worker = ep32_roce::PrepackWorker(ctx.core.index, Layout::kPrepackWorkers);
-            const auto rows = ep32_roce::Producer(tokens, worker, Layout::kPrepackWorkers);
+            const auto rows = Layout::kStreamPaired && tokens >= 128U ? ep32_roce::Quantizer(tokens, worker) :
+                              ep32_roce::Producer(tokens, worker, Layout::kPrepackWorkers);
             st.start = rows.begin;
             st.count = rows.end - rows.begin;
             if (!st.count) return;
@@ -2682,9 +2884,21 @@ __aicore__ inline ReceiverProbeResult receiver_probe(DispatchContext& ctx, __ubu
     asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
     asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
     ub::SumPacketFlags(sums_, flags_, count, blocks * 8U);
+#ifdef DEEPEP_EP32_UDMA
+    if constexpr (Layout::kStreamPaired) {
+        asc_sync_pipe(PIPE_V);
+        asc_vf_call<ep32_roce::ReadyRows>(dim3(32), sums_, count, blocks);
+    }
+#endif
     asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
     asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
     ReceiverProbeResult result;
+    if constexpr (Layout::kStreamPaired) {
+        const auto* masks = reinterpret_cast<__ubuf__ uint32_t*>(sums_);
+        result.readyMask = masks[1];
+        result.keepFlagsMask = masks[2];
+        return result;
+    }
     for (uint32_t i = 0; i < count; ++i) {
         const auto state = PacketReceiveLayout::Decode(sums_[i * 8U], blocks);
         if (state != PacketReceiveLayout::State::Pending) result.readyMask |= 1U << i;
@@ -2695,7 +2909,7 @@ __aicore__ inline ReceiverProbeResult receiver_probe(DispatchContext& ctx, __ubu
 
 template <class Layout>
 __aicore__ inline void receiver_issue_load(DispatchContext& ctx, __ubuf__ Layout* ub, ReceiverPhaseState& st,
-                                           uint32_t j, uint32_t lane, bool keepFlags) {
+                                           uint32_t j, uint32_t lane, bool keepFlags, uint32_t probe) {
     using layout_t = typename Layout::layout_t;
     constexpr uint32_t laneStride_ = uint32_t(Layout::kLaneStride);
     constexpr EpServerDedupDataLayout data_ = layout_t::kData;
@@ -2703,15 +2917,22 @@ __aicore__ inline void receiver_issue_load(DispatchContext& ctx, __ubuf__ Layout
 
     asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(lane));
     auto* wire = laneBytes_ + lane * laneStride_;
+    auto* slot = receiver_slot(ctx, ub, st, j);
+    if constexpr (Layout::kStreamPaired) {
+        const float mark = ub->buffers.receiver.probe.sums[probe * 8U];
+        if (mark < 0.0f)
+            slot = ctx.view.local_ptr() + ctx.window_offset + data_.dispatchOffset +
+                   uint64_t((uint32_t(-mark) - 1U) >> 3U) * data_.tokenStride;
+    }
     if (keepFlags && !Layout::kEp32RankPrepack)
         asc_copy_gm2ub_align(
-            reinterpret_cast<__ubuf__ uint8_t*>(wire), reinterpret_cast<__gm__ uint8_t*>(receiver_slot(ctx, ub, st, j)),
+            reinterpret_cast<__ubuf__ uint8_t*>(wire), slot,
             1U, uint32_t(data_.tokenStride), 0U, 0U, false,
             (ctx.view.is_rdma() ? asc_load_l2_cache_mode::NOTALLOC_CLEAN : asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM),
             static_cast<uint32_t>(data_.tokenStride), math::align(static_cast<uint32_t>(data_.tokenStride), 32U));
     else
         asc_copy_gm2ub_align(
-            reinterpret_cast<__ubuf__ uint8_t*>(wire), reinterpret_cast<__gm__ uint8_t*>(receiver_slot(ctx, ub, st, j)),
+            reinterpret_cast<__ubuf__ uint8_t*>(wire), slot,
             uint32_t(data_.blockCount), 480U, 0U, 0U, false,
             (ctx.view.is_rdma() ? asc_load_l2_cache_mode::NOTALLOC_CLEAN : asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM),
             512U, 480U);
@@ -2763,7 +2984,7 @@ __aicore__ inline void receiver_record_processed(DispatchContext& ctx, __ubuf__ 
 
 template <class Layout>
 __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ Layout* ub, ReceiverPhaseState& st,
-                                               uint32_t j, uint32_t lane, bool keepFlags) {
+                                               uint32_t j, uint32_t lane, bool keepFlags, uint32_t probe = 0U) {
     using layout_t = typename Layout::layout_t;
     constexpr uint32_t k_ = Layout::kNumTopk;
     constexpr bool wireFp8_ = Layout::kPrequantizedMode || Layout::kSmoothInt8Mode;
@@ -2810,15 +3031,36 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     ServerDedupPacketTail tail(wire, headerOffset,
                                uint32_t(keepFlags ? data_.relayReadIndexWireOffset : data_.readIndexPayloadOffset));
     bool firstHop = false;
+    // Repeated destinations carry only a local reference to the leader.
+    // Clearing the leader's flags leaves the stripped payload immutable
+    // until the bank is retired. No payload copy or cross-core wait.
+    uint32_t followers = 0U;
+    // The first 256 words clear packet flags. Each live lane has a
+    // separate 32-byte-aligned immutable marker for every follower.
+    auto* alias = reinterpret_cast<__ubuf__ float*>(ub->workspace.routes) + 256U + lane * 64U;
     if (sharedRow) {
         auto* header = tail.get_header_ptr();
         const uint32_t position = st.tasks.get_position(j);
         type[0] = uint32_t(EpServerDedupTokenType::Direct);
         destination[0] = header[0];
         destination[1] = header[1];
-        destination[2] = ep32_roce::SharedSlot(tail.get_read_index_ptr(), header[6], position,
-                                                Layout::kNumMaxTokensPerRank, layout_t::kNumLocalExperts,
-                                                uint32_t(ctx.view.rank));
+        if constexpr (Layout::kStreamPaired) {
+            const float mark = ub->buffers.receiver.probe.sums[probe * 8U];
+            if (mark < 0.0f) {
+                destination[2] = (uint32_t(-mark) - 1U) & 7U;
+            } else {
+                const uint32_t slots = ep32_roce::RankSlots(header[2], header[6], uint32_t(ctx.view.rank));
+                destination[2] = uint32_t(__builtin_ctz(slots));
+                followers = slots & (slots - 1U);
+                for (uint32_t bits = followers; bits; bits &= bits - 1U) {
+                    const uint32_t k = __builtin_ctz(bits);
+                    alias[8U * k] = -float((position << 3U) + k + 1U);
+                }
+            }
+        } else {
+            destination[2] = ep32_roce::SharedSlot(tail.get_read_index_ptr(), header[6], position,
+                Layout::kNumMaxTokensPerRank, layout_t::kNumLocalExperts, uint32_t(ctx.view.rank));
+        }
     } else if (dedupMode_)
         firstHop = BuildServerDedupMetadata(type, destination, tail, st.tasks.get_position(j),
                                             Layout::kNumMaxTokensPerRank, uint32_t(layout_t::kNumLocalExperts),
@@ -2833,6 +3075,19 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
     asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
     asc_sync_wait(PIPE_MTE2, PIPE_MTE3, event_t(lane));
+    if constexpr (Layout::kStreamPaired) {
+        for (; followers; followers &= followers - 1U) {
+            const uint32_t k = __builtin_ctz(followers);
+            const uint32_t ordinal = __builtin_popcount(tail.get_header_ptr()[6] & ((1U << k) - 1U));
+            const uint32_t entry = tail.get_read_index_ptr()[2U * ordinal];
+            const auto offset = DispatchServerDedupDispatchOffset(data_, destination[0], ctx.view.rank,
+                (entry & 65535U) % layout_t::kNumLocalExperts, entry >> 16U, 32U, layout_t::kNumLocalExperts,
+                Layout::kNumMaxTokensPerRank);
+            asc_copy_ub2gm_align(ctx.view.local_ptr() + ctx.window_offset + offset + 480U,
+                                 reinterpret_cast<__ubuf__ uint8_t*>(alias + 8U * k), 1U, 4U,
+                                 asc_store_l2_cache_mode::NOTALLOC_CLEAN, 4U, 32U);
+        }
+    }
     if (keepFlags) {
         WriteServerDedupPayloadRange(expandX_ + uint64_t(row) * hiddenBytes_, wire, 0U, hiddenBytes_);
         if (wireFp8_)
@@ -2887,6 +3142,13 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
                              ctx.window_offset,
                          wire, uint32_t(data_.tokenStride), lane);
         }
+    }
+    if constexpr (Layout::kStreamPaired) {
+        // Aliases load only the leader payload, never its flags. Clear
+        // just this row while the next lane is already loading.
+        asc_copy_ub2gm_align(receiver_slot(ctx, ub, st, j) + 480U,
+            reinterpret_cast<__ubuf__ uint8_t*>(ub->workspace.routes), uint32_t(data_.blockCount), 32U,
+            asc_store_l2_cache_mode::NOTALLOC_CLEAN, 512U, 32U);
     }
     asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event_t(lane));
 }
@@ -2985,6 +3247,8 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
     }
     const uint32_t blocks = uint32_t(data_.blockCount);
     const uint32_t flagsBytes = kProbeBatch * blocks * 32U + 256U;
+    if constexpr (Layout::kStreamPaired)
+        ub::FillWords(reinterpret_cast<__ubuf__ uint32_t*>(ub->workspace.routes), 0U, blocks * 8U);
     ub::FillBytes(reinterpret_cast<__ubuf__ uint8_t*>(flags_), 0U, flagsBytes);
     asc_sync_notify(PIPE_V, PIPE_MTE2, EVENT_ID0);
     asc_sync_wait(PIPE_V, PIPE_MTE2, EVENT_ID0);
@@ -3037,28 +3301,49 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
 #endif
         }
 #endif
-        uint32_t nextLoad = count;
-        for (uint32_t i = count; i; --i) {
-            const uint32_t index = i - 1U;
-            if (!(probe.readyMask & (1U << index))) continue;
-            while (issued - consumed < st.lanes && nextLoad) {
-                --nextLoad;
-                if (!(probe.readyMask & (1U << nextLoad))) continue;
-                receiver_issue_load(ctx, ub, st, snapshot_[nextLoad], issued % st.lanes,
-                                    (probe.keepFlagsMask & (1U << nextLoad)) != 0U);
-                ++issued;
+        // Remove from the back so the swapped-in pending task remains valid.
+        if constexpr (Layout::kStreamPaired) {
+            const auto* compact = reinterpret_cast<__ubuf__ uint32_t*>(ub->buffers.receiver.probe.sums);
+            const uint32_t ready = __builtin_popcount(probe.readyMask);
+            uint32_t loaded = 0U;
+            for (uint32_t pos = 0U; pos < ready; ++pos) {
+                while (issued - consumed < st.lanes && loaded < ready) {
+                    const uint32_t next = compact[8U * loaded++ + 3U];
+                    receiver_issue_load(ctx, ub, st, snapshot_[next], issued++ % st.lanes,
+                                        (probe.keepFlagsMask & (1U << next)) != 0U, next);
+                }
+                const uint32_t idx = compact[8U * pos + 3U];
+                receiver_consume_loaded(ctx, ub, st, snapshot_[idx], consumed++ % st.lanes,
+                                        (probe.keepFlagsMask & (1U << idx)) != 0U, idx);
+                st.tasks.remove_pending(scan + idx);
             }
-            receiver_consume_loaded(ctx, ub, st, snapshot_[index], consumed % st.lanes,
-                                    (probe.keepFlagsMask & (1U << index)) != 0U);
-            st.tasks.remove_pending(scan + index);
-            ++consumed;
+        } else {
+            uint32_t loads = probe.readyMask;
+            for (uint32_t todo = loads; todo;) {
+                const uint32_t index = 31U - uint32_t(__builtin_clz(todo));
+                todo ^= 1U << index;
+                while (issued - consumed < st.lanes && loads) {
+                    const uint32_t nextLoad = 31U - uint32_t(__builtin_clz(loads));
+                    loads ^= 1U << nextLoad;
+                    receiver_issue_load(ctx, ub, st, snapshot_[nextLoad], issued % st.lanes,
+                                        (probe.keepFlagsMask & (1U << nextLoad)) != 0U, nextLoad);
+                    ++issued;
+                }
+                receiver_consume_loaded(ctx, ub, st, snapshot_[index], consumed % st.lanes,
+                                        (probe.keepFlagsMask & (1U << index)) != 0U);
+                st.tasks.remove_pending(scan + index);
+                ++consumed;
+            }
         }
 #if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         if (referenceEnabled) consumeCycles += profile->Clock() - pollEnd;
 #endif
     }
     for (uint32_t lane = 0; lane < st.lanes; ++lane) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(lane));
-    receiver_clear_flags(ctx, ub, st);
+#ifdef DEEPEP_EP32_STAGES
+    if (profile) profile->Detail(74U, profile->Clock());
+#endif
+    if constexpr (!Layout::kStreamPaired) receiver_clear_flags(ctx, ub, st);
     if (profile) profile->Mark<35>();  // w35: receive_lane_wait_clear_issue_end
     asc_sync_pipe(PIPE_ALL);
     if (profile) profile->Mark<36>();  // w36: receive_final_PIPE_ALL_end
@@ -3209,9 +3494,16 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
     const uint32_t send_cores = core.count / 2U;
     profile_state.Mark<5>();
 
-    profile_state.Mark<6>();
-    count_send<ub_layout_t>(context, ub, count_state);
-    profile_state.Mark<7>();
+    // The eight network workers post the paired histograms while all
+    // quantizers start. Local producers reuse the resident IDs after their
+    // last release. Count scratch and quantizer scratch overlap in UB.
+    const bool localCountsLater = ub_layout_t::kPairCount && context.view.ranks_per_host == kNumRanksPerHost &&
+                                  core.index >= ub_layout_t::kEp32Qps;
+    if (!localCountsLater) {
+        profile_state.Mark<6>();
+        count_send<ub_layout_t>(context, ub, count_state);
+        profile_state.Mark<7>();
+    }
 
     const bool sender_core = core.index < send_cores;
     // The latter half borrows the sender overlay until its metadata stores
@@ -3225,6 +3517,12 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
         profile_state.Mark<8>();
         send_stage<ub_layout_t, XType>(context, ub, sender_state);
     }
+    if (localCountsLater) {
+        context.routes_loaded = pack && sender_state.work_count;
+        profile_state.Mark<6>();
+        count_send<ub_layout_t>(context, ub, count_state);
+        profile_state.Mark<7>();
+    }
     if (sender_core) {
         if constexpr (ub_layout_t::kEp32RankPrepack) {
             if (sender_state.use_ep32_relay) {
@@ -3236,7 +3534,7 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
 #ifdef DEEPEP_EP32_STAGES
                     profile_state.Detail(107U, profile_state.Clock());
 #endif
-                    comm::Quiet(peer, sender_state.rdma_workspace + 512U);
+                    comm::Quiet(peer, sender_state.rdma_workspace + (ub_layout_t::kStreamPaired ? 768U : 512U));
 #ifdef DEEPEP_EP32_STAGES
                     profile_state.Detail(113U, profile_state.Clock());
 #endif

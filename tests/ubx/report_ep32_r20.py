@@ -60,6 +60,19 @@ def core_rows(path, operation, batch, tail):
     if dispatch and "stripe_poll_begin" in fields:
         marks += ["stripe_poll_begin", "paired_mirror_post", "local_mirror_post"]
         counts += ["stripe_probes", "udma_requests"]
+    if dispatch and "route_first_post" in fields:
+        marks += ["route_first_post", "stream_first_arrive", "stream_last_arrive", "mirror_first_post",
+                  "rx_last_output"]
+        marks += [name.format(i) for i in range(3) for name in
+                  ("rdma_phase{}_post", "quant_phase{}_ready", "phase{}_ticket_issue")]
+        counts += ["route_directory_bytes", "stream_probes", "stream_chunks"]
+    if dispatch and "pair_count_post" in fields:
+        marks += ["pair_count_post", "pair_count_forward"]
+        counts += ["pair_count_bytes"]
+    if dispatch and "udma_request_bytes" in fields:
+        counts += ["udma_request_bytes", "contiguous_merges", "sge_candidates"]
+    if dispatch and "sge_wqes" in fields:
+        counts += ["sge_wqes", "sge_rows"]
     samples = trace["samples"]
     if len(samples) < tail:
         raise ValueError(f"Incomplete trace in {path}")
@@ -98,6 +111,10 @@ def core_rows(path, operation, batch, tail):
                 out[key + "_us"] = row[key] / cycles
             for key in counts:
                 out[key] = row[key]
+            if dispatch and "udma_request_bytes" in fields:
+                out["bytes_per_udma_request"] = (row["udma_request_bytes"] / row["udma_requests"]
+                                                  if row["udma_requests"] else "")
+                out["paired_rdma_wqes"] = row["rdma_wqes"] + int(bool(row["pair_count_bytes"]))
             if not dispatch and "udma_wqes" in fields:
                 scatter = role == "scatter"
                 # Scatter and remote reducers reuse the same trace words.
@@ -120,7 +137,7 @@ def core_rows(path, operation, batch, tail):
                 out["udma_wqes"] = row["udma_wqes"]
                 out["member_rows"] = row["members_pushed"] if role == "scatter" else 0
                 out["scatter_peer"] = ((trace["rank"] & ~7) | ((trace["rank"] + core) & 7)
-                                       if role == "scatter" and row["total_rows"] > 384 else "")
+                                       if scatter and row["udma_rows"] else "")
                 if overlap:
                     final = scatter or role == "final"
                     def stamp(name):
@@ -138,8 +155,35 @@ def core_rows(path, operation, batch, tail):
                     out["dense_map_bytes"] = row["half_sent3"] if scatter else 0
                     out["return_payload_bytes"] = row["half_sent4"] if role == "remote_reduce" else 0
                     out["routes_ready_us"] = stamp("half_sent5") if role == "remote_reduce" else ""
+                    if layout.get("return_pipeline"):
+                        qp = role == "remote_reduce"
+                        feeder = scatter and 40 <= core < 48 and len(records) == 56 and batch >= 256
+                        runs = 0
+                        for size, name in enumerate(("total_rows", "members_pushed", "local_rows"), 1):
+                            number = row[name] if qp else 0
+                            out[f"return_runs_{size}"] = number
+                            runs += number
+                        if qp:
+                            out["local_rows"] = 0
+                        out["return_nonadjacent_runs"] = row["helper_rows"] if qp else 0
+                        if qp:
+                            out["helper_rows"] = 0
+                        if scatter and out["shared_index_bytes"]:
+                            out["role"] = "index"
+                            out["scatter_peer"] = ""
+                        out["return_avg_bytes"] = out["return_payload_bytes"] / runs if runs else ""
+                        out["return_max_post_gap_us"] = row["half_sent6"] / cycles if qp else ""
+                        out["return_ticket_probe_us"] = row["half_sent7"] / cycles if qp else ""
+                        out["feed_packed"] = row["half_sent4"] if feeder else 0
+                        out["feed_raw"] = row["half_sent5"] if feeder else 0
+                        out["feed_first_us"] = stamp("half_sent6") if feeder else ""
+                        out["feed_last_us"] = stamp("half_sent7") if feeder else ""
+                        if feeder:
+                            out["scatter_peer"] = ""
+                        for i in range(8):
+                            out[f"feed_seen{i}_us"] = stamp(f"member_seen{i}") if feeder else ""
                     if not half:
-                        for i in range(6):
+                        for i in range(8 if layout.get("return_pipeline") else 6):
                             out[f"half_sent{i}_us"] = ""
                     out["helper_first_publish_us"] = stamp("partial_send_first") if row["helper_begin"] else ""
                     if row["helper_begin"]:
@@ -206,6 +250,24 @@ def dispatch_tails(path):
                        mirror_submit_us=latest(mirror, "udma_last_submit_us"),
                        mirror_quiet_us=latest(mirror, "udma_quiet_end_us"),
                        mirror_end_us=latest(mirror, "end_us"), receive_end_us=latest(receivers, "end_us"))
+            if "pair_count_post_us" in rows[0]:
+                out.update(pair_count_post_us=latest(rows, "pair_count_post_us"),
+                           pair_count_bytes=sum(int(r["pair_count_bytes"]) for r in rows),
+                           pair_count_forward_us=latest(paired, "pair_count_forward_us"))
+            if "stream_first_arrive_us" in rows[0]:
+                def earliest(group, field):
+                    return min((float(r[field]) for r in group if r.get(field)), default="")
+                out.update(route_first_post_us=earliest(rows, "route_first_post_us"),
+                           paired_first_arrive_us=earliest(paired, "stream_first_arrive_us"),
+                           paired_last_arrive_us=latest(paired, "stream_last_arrive_us"),
+                           mirror_first_post_us=earliest(rows, "mirror_first_post_us"),
+                           mirror_first_arrive_us=earliest(mirror, "stream_first_arrive_us"),
+                           mirror_last_arrive_us=latest(mirror, "stream_last_arrive_us"),
+                           rx_last_output_us=latest(receivers, "rx_last_output_us"))
+                for phase in range(3):
+                    name = f"rdma_phase{phase}_post_us"
+                    out[name] = latest(rows, name)
+                    out[f"first_{name}"] = earliest(rows, name)
             if mirror and out["mirror_submit_us"] != "":
                 # Freeze other cores. This estimates exposed tail, not the
                 # benefit of cancelling a required completion mechanism.

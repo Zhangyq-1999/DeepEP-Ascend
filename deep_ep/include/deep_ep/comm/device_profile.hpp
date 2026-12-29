@@ -138,8 +138,11 @@ public:
 #if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         if (!record_) return;
         Mark<57>();  // w57: before_finalize; includes post-business packet-log export
+#ifndef DEEPEP_EP32_STAGES
+        // EP32 owns words 64..95 for phased prepack and relay events.
         send_[0] = 1U;
         for (uint32_t i = 0; i < 32U; ++i) record_[64U + i] = send_[i];
+#endif
         record_[50] = rank;                         // w50: rank (metadata, not a clock)
         record_[51] = AscendC::GetBlockIdx();        // w51: AIV_core
         record_[52] = world;                        // w52: EP

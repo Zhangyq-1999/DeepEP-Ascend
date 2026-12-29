@@ -57,6 +57,8 @@ static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
                                     group, h, k, e, ub_bytes, plan.wholeTable, plan.remoteFirst,
                                     profile != nullptr ? "true" : "false");
     }
+    if (world == 32U && h <= 4096)
+        source.insert(0, std::format("#define DEEPEP_EP32_ROW_HIDDEN {}\n", h));
     if (world == 32U && ep32Udma) source.insert(0, "#define DEEPEP_EP32_UDMA 1\n");
     deep_jit::ascend::CompilerOptions options;
     options.extra_bisheng_flags = dispatch_flags();

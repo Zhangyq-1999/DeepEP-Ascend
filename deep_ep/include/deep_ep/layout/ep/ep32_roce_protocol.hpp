@@ -23,6 +23,32 @@ constexpr __aicore__ __forceinline__ Stripe Producer(uint32_t b, uint32_t i, uin
     const uint32_t begin = i * (b / n) + (i < extra ? i : extra);
     return {begin, begin + b / n + (i < extra ? 1U : 0U)};
 }
+// Six quantizers feed each paired QP. Keep logical rows consecutive per
+// producer for the expert ordinal histogram. Store their three fragments in
+// phase order so a whole phase is a single contiguous RDMA write.
+constexpr uint32_t packLanes = 6U, phases = 3U;
+constexpr __aicore__ __forceinline__ uint32_t PhaseLimit(uint32_t n, uint32_t phase)
+{
+    return !phase ? 0U : phase == 1U ? (n + 23U) / 24U :
+           phase == 2U ? (5U * n + 47U) / 48U : (n + packLanes - 1U) / packLanes;
+}
+constexpr __aicore__ __forceinline__ uint32_t PhaseEnd(uint32_t n, uint32_t phase)
+{
+    const uint32_t stop = PhaseLimit(n, phase) * packLanes;
+    return n < stop ? n : stop;
+}
+constexpr __aicore__ __forceinline__ Stripe Quantizer(uint32_t bs, uint32_t worker)
+{
+    const auto stripe = Partition(bs, worker / packLanes);
+    const auto part = Producer(stripe.end - stripe.begin, worker % packLanes, packLanes);
+    return {stripe.begin + part.begin, stripe.begin + part.end};
+}
+constexpr __aicore__ __forceinline__ uint32_t WireStart(uint32_t n, uint32_t lane, uint32_t phase)
+{
+    const uint32_t begin = Producer(n, lane, packLanes).begin;
+    const uint32_t before = PhaseLimit(n, phase), limit = PhaseLimit(n, phase + 1U);
+    return PhaseEnd(n, phase) + (begin < limit * lane ? begin : limit * lane) - before * lane;
+}
 // Invert the balanced Producer partition. Empty stripes depend on no core.
 constexpr __aicore__ __forceinline__ uint32_t ProducerId(uint32_t t, uint32_t base, uint32_t extra)
 {
@@ -37,14 +63,14 @@ constexpr __aicore__ __forceinline__ Stripe Producers(Stripe s, uint32_t b, uint
     return {ProducerId(s.begin, base, extra), ProducerId(s.end - 1U, base, extra) + 1U};
 }
 // Reserve AIV 0..7 for the paired QPs. Interleave remaining cores across
-// stripes so the other remote Count senders (8..15) are not on one QP.
+// stripes so each QP has producers from several parts of the chip.
 constexpr __aicore__ __forceinline__ uint32_t PrepackWorker(uint32_t core, uint32_t workers)
 {
     const uint32_t i = core - qps;
     return Producer(workers, i % qps, qps).end - 1U - i / qps;
 }
 struct PrepackLayout {
-    uint64_t rx, done, tx, ready, mirror, mirrorDone, end;
+    uint64_t rx, done, tx, ready, mirror, mirrorDone, routeReady, routeTx, routeRx, routeMirror, end;
 };
 constexpr __aicore__ __forceinline__ PrepackLayout PlanPrepack(EpServerDedupDataLayout data, uint32_t capacity,
                                                                 uint32_t senders)
@@ -53,9 +79,12 @@ constexpr __aicore__ __forceinline__ PrepackLayout PlanPrepack(EpServerDedupData
     const uint64_t done = rx + uint64_t(capacity) * data.tokenStride;
     const uint64_t tx = done + uint64_t(qps) * 512U;
     const uint64_t ready = tx + uint64_t(capacity) * data.tokenStride;
-    const uint64_t mirror = DispatchDedupAlign(ready + uint64_t(senders) * 32U, 512U) + qps * 512U;
+    const uint64_t mirror = DispatchDedupAlign(ready + uint64_t(senders) * phases * 32U, 512U) + qps * 512U;
     const uint64_t mirrorDone = mirror + 2ULL * capacity * data.tokenStride;
-    return {rx, done, tx, ready, mirror, mirrorDone, mirrorDone + 2U * qps * 512U};
+    const uint64_t routeReady = mirrorDone + 2U * qps * 512U;
+    const uint64_t routeTx = routeReady + senders * 32U, size = capacity * 32U;
+    return {rx, done, tx, ready, mirror, mirrorDone, routeReady, routeTx, routeTx + size,
+            routeTx + size * 2U, routeTx + size * 3U};
 }
 constexpr __aicore__ __forceinline__ uint32_t RouteEntry(uint32_t expert, uint32_t ordinal)
 {
@@ -63,6 +92,16 @@ constexpr __aicore__ __forceinline__ uint32_t RouteEntry(uint32_t expert, uint32
 }
 constexpr __aicore__ __forceinline__ uint32_t RouteExpert(uint32_t word) { return word & 0xffffU; }
 constexpr __aicore__ __forceinline__ uint32_t RouteOrdinal(uint32_t word) { return word >> 16U; }
+// Compare five rank bits for all eight K slots in parallel.
+constexpr __aicore__ __forceinline__ uint32_t RankSlots(uint32_t low, uint32_t mask, uint32_t rank)
+{
+    const uint32_t want = ((rank & 1U) | ((rank & 2U) << 7U) | ((rank & 4U) << 14U) |
+                           ((rank & 8U) << 21U)) * 255U;
+    const uint32_t diff = low ^ want;
+    const uint32_t halves = diff | (diff >> 16U);
+    const uint32_t upper = (mask >> 8U) ^ (0U - (rank >> 4U));
+    return mask & ~(halves | (halves >> 8U) | upper) & 255U;
+}
 // Match both expert and source-local ordinal. Distinct slots can target
 // the same rank and a repeated expert can have multiple physical rows.
 template <class Index>
@@ -106,6 +145,15 @@ constexpr __aicore__ __forceinline__ uint32_t RunFormat(uint32_t fields, uint32_
 {
     return (fields >> (4U * (j & 7U))) & 15U;
 }
+constexpr __aicore__ __forceinline__ uint32_t RunMask(uint32_t formats)
+{
+    const uint32_t pairs = formats | (formats >> 1U);
+    const uint32_t bits = (pairs | (pairs >> 2U)) & 0x11111111U;
+    const uint32_t byte = (bits | (bits >> 3U)) & 0x03030303U;
+    const uint32_t half = (byte | (byte >> 6U)) & 0x000f000fU;
+    return (half | (half >> 12U)) & 255U;
+}
+
 constexpr __aicore__ __forceinline__ uint32_t RowBytes(uint32_t format, uint32_t width)
 {
     return format == 1U ? width * 2U : format * 512U;
@@ -133,8 +181,8 @@ struct ReduceLayout {
     static constexpr uint64_t rxFlag = txFlag + rows * 32U;
     // Raw rows keep their original slot. The dense region contains only
     // encodable rows, in (token,K) order, for one producer and one wave.
-    static constexpr uint32_t groups = 32U, groupSlots = 512U, denseRows = 128U;
-    static constexpr uint32_t directories = 8U * groups, directoryBytes = 512U;
+    static constexpr uint32_t groups = 32U, denseRows = 128U;
+    static constexpr uint32_t directories = 8U * groups, directoryBytes = 1024U;
     static constexpr uint64_t denseStride = uint64_t(denseRows) * 15U * 512U;
     static constexpr uint64_t txDirectory = rxFlag + rows * 32U;
     static constexpr uint64_t rxDirectory = txDirectory + directories * directoryBytes;
@@ -147,9 +195,10 @@ struct ReduceLayout {
     static constexpr uint64_t halfTx = frames + 4ULL * rows * slots * frameStride;
     static constexpr uint64_t halfTxFlag = halfTx + 2ULL * rows * raw;
     static constexpr uint64_t sharedIndex = halfTxFlag + 2ULL * rows * 32U;
-    static constexpr uint64_t indexStride = groups * (groupSlots * 4U + 64U);
-    static constexpr uint64_t indexReady = sharedIndex + qps * indexStride;
-    static constexpr uint64_t end = indexReady + qps * 32U;
+    // Per shard: 4096 jobs, two directory words per lane, up to
+    // seven padding words per lane, and a private final ready record.
+    static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
+    static constexpr uint64_t end = sharedIndex + 32ULL * shardStride;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;
@@ -180,14 +229,6 @@ constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
     if (n > 32U) return {q, LaneRows(n, q), 1U, 0U, 0U};
     if (slices == 1U) return {q, (n + 7U - q) / 8U, 1U, 0U, 8U};
     return {q / slices, uint32_t(q / slices < n), slices, q % slices, 1U};
-}
-// Keep every run (up to three rows, one head marker) on the same
-// consumer. Dedicated reducers take the first waves, then rotate across
-// complete groups of eight available scatter workers.
-constexpr __aicore__ __forceinline__ uint32_t FinalOwner(uint32_t wave, uint32_t waves, uint32_t helpers)
-{
-    const uint32_t first = (waves + 1U) / 2U;
-    return !helpers || wave < first ? 0U : 1U + (wave - first) % helpers;
 }
 static_assert(ReduceLayout::end <= kEpServerDedupWindowUsableBytes, "EP32 paired reduction exceeds bank");
 }  // namespace deep_ep::ep32_roce

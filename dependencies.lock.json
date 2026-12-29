@@ -3,20 +3,20 @@
   "cann_version": "9.2.0",
   "shmem": {
     "repository": "https://gitcode.com/cann/shmem",
-    "ref": "refs/heads/release/v1.8.0",
-    "revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "ref": "refs/heads/master",
+    "revision": "252a4f0299652a8cd0b5982f668561651b3f4f91",
     "distribution": "pinned third-party/shmem submodule or external SDK; headers and library recorded by record_shmem_sdk.py",
     "header_sha256_lf": {
-      "host/shmem_host_def.h": "901e48818b94154223203f9552d80ee841a3b90db476938db0c09a873f2b0140",
-      "host/init/shmem_host_init.h": "d2e5c97a75e04ebdac15394f7f16f496955a5ed10dfe3d70db6f2c5f8403242c",
-      "host/mem/shmem_host_heap.h": "5ef864fd9c6c812169de6e1dfbbb6b55481cd9cb67e543a681c3e19d5ce627b4",
+      "host/shmem_host_def.h": "215ffd10cf819640460e8276cd5aa499b3b37222aeb9852051717e7d3d73009b",
+      "host/init/shmem_host_init.h": "37b890861d804a3370a64faec36b2d84831f7003803a270f894f470358b32cda",
+      "host/mem/shmem_host_heap.h": "5a958b64bffb2bc7405ddf4d356bf92de53f7744bad4ab978619a3f71c261819",
       "host/data_plane/shmem_host_cc.h": "986dd4766c29b28682baf542eca39ea331ce818622bc32b302c5e7d4df6f6fa3",
-      "host_device/shmem_common_types.h": "528cd9698815312358253c40b74f4f0668b86af637843f9f767f6d625c273a34",
-      "host_device/shmem_common_macros.h": "d1540f47e041ddc544a975ddf9fda2e9801c5243d5730a5966598229adb7af60"
+      "host_device/shmem_common_types.h": "e32426f65d2b66e4895e4f00f40bea27d172edf283067d426f106fa0b0606a29",
+      "host_device/shmem_common_macros.h": "e5ea2b47924a659fdfd017ec3132aa8a091e9bffd2a270a26dfb8493bdffc63a"
     },
     "device_header_sha256_lf": {
-      "src/device/gm2gm/engine/rdma_backends/rdma_device_backend_hns_1825.hpp": "35db8880dceafb941dcd9671bdea1167dc926c9f37de150998619ca6ade9e263",
-      "src/device/gm2gm/engine/rdma_backends/rdma_device_backend_base.h": "a9152b78d63d459c7131b53043f4499eebbc536b5384603f058796b87edd3555",
+      "src/device/gm2gm/engine/rdma_backends/rdma_device_backend_hns_1825.hpp": "82a68cd0d53f14f9fb16dedb292616ab8fcf23d105b5d1254e1a7a792b38634c",
+      "src/device/gm2gm/engine/rdma_backends/rdma_device_backend_base.h": "ef7e761f2e8bccfbdbfbded5d7dd4f7bb31ab137d74fd5690b65409a50742345",
       "src/host_device/shmemi_rdma_cqe_layout.h": "a37e5da39945f97871243dd95381125840407cb34adddf0c0ff3753686182bc9"
     }
   },

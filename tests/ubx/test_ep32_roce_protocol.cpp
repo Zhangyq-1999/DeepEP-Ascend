@@ -66,13 +66,37 @@ static void scheduling() {
         std::array<unsigned, 512> seen{};
         for (unsigned q = 0; q < qps; ++q) {
             auto stripe = Partition(b, q);
-            for (unsigned helpers = 0; helpers <= 3; ++helpers) {
-                const unsigned waves = (b + 63U) / 64U;
-                for (unsigned w = 0; w < waves; ++w) {
-                    const auto worker = FinalOwner(w, waves, helpers);
-                    assert(worker <= helpers);
-                    if (worker) assert(worker <= waves / 2);
+            if (b >= 128U) {
+                const unsigned n = stripe.end - stripe.begin;
+                std::array<unsigned, 64> logical{};
+                unsigned cursor = 0U;
+                for (unsigned phase = 0; phase < phases; ++phase) {
+                    assert(cursor == PhaseEnd(n, phase));
+                    for (unsigned lane = 0; lane < packLanes; ++lane) {
+                        auto range = Quantizer(b, q * packLanes + lane);
+                        unsigned length = range.end - range.begin;
+                        const auto wire = WireStart(n, lane, phase);
+                        for (unsigned j = PhaseLimit(n, phase); j < std::min(length, PhaseLimit(n, phase + 1)); ++j) {
+                            assert(wire + j - PhaseLimit(n, phase) == cursor);
+                            assert(++logical[range.begin + j - stripe.begin] == 1U);
+                            ++cursor;
+                        }
+                    }
+                    if (b == 512U) assert(cursor == (phase == 0U ? 18U : phase == 1U ? 42U : 64U));
                 }
+                assert(cursor == n);
+                for (unsigned j = 0; j < n; ++j) assert(logical[j] == 1U);
+            }
+            for (unsigned qp = 0; qp < qps; ++qp) {
+                const unsigned n = SourceLane(b, qp).count;
+                unsigned done = 0;
+                for (unsigned tile = 0; tile * 4U < n; tile += tile ? 1U : 2U) {
+                    const unsigned first = tile / 2U * 8U, count = std::min(8U, n - first);
+                    const unsigned mask = ((1U << count) - 1U) & (!tile ? 255U : tile & 1U ? 240U : 15U);
+                    assert(first + __builtin_ctz(mask) == done);
+                    done += __builtin_popcount(mask);
+                }
+                assert(done == n);
             }
             for (unsigned cores : {8U, 16U, 24U, 28U, 32U, 40U, 48U}) {
                 std::array<unsigned, 48> workers{};
@@ -185,6 +209,33 @@ static void scheduling() {
     }
 }
 int main() {
+    // Every possible set of K holes. Include repeated ranks, same low
+    // nibble across hosts, first and last exactly representable alias.
+    for (unsigned mask = 0; mask < 256; ++mask)
+        for (unsigned s = 0; s < 32; ++s) {
+            unsigned planes = 0, upper = 0, slots[32]{};
+            for (unsigned k = 0; k < 8; ++k) {
+                const unsigned rank = (s + (k % 3) + (k % 2) * 16) & 31;
+                for (unsigned b = 0; b < 4; ++b)
+                    planes |= ((rank >> b) & 1U) << (b * 8U + k);
+                upper |= (rank >> 4) << (8U + k);
+                slots[rank] |= mask & (1U << k);
+                for (unsigned pos : {0U, 327679U, (1U << 21U) - 1U}) {
+                    float marker = -float(pos * 8U + k + 1U);
+                    assert(((unsigned(-marker) - 1U) >> 3U) == pos);
+                    assert(((unsigned(-marker) - 1U) & 7U) == k);
+                }
+            }
+            for (unsigned r = 0; r < 32; ++r)
+                assert(RankSlots(planes, mask | upper, r) == slots[r]);
+        }
+    for (unsigned mask = 0; mask < 256; ++mask)
+        for (unsigned frames = 0; frames <= 15; ++frames) {
+            unsigned formats = 0;
+            for (unsigned j = 0; j < 8; ++j)
+                if (mask & (1U << j)) formats |= RunField(j, frames);
+            assert(RunMask(formats) == mask);
+        }
     scheduling();
     for(unsigned b: {0U,1U,7U,8U,9U,31U,32U,128U,256U,448U,512U,1024U}) {
         unsigned last=0;

@@ -14,7 +14,7 @@ def test_expansion(tmp_path, stages):
         pytest.skip("Requires C++17")
     root = Path(__file__).resolve().parents[2]
     src = (root / "deep_ep/include/deep_ep/impls/ep/dispatch.hpp").read_text()
-    start = src.index("template <class Layout>\n__aicore__ inline void expand_ep32_stripes")
+    start = src.index("template <class Layout>\n__aicore__ inline void expand_paired_counts")
     function = src[start:src.index("template <class Layout, class XType>", start)]
     # Two nodes, two eight-rank groups per node. The host model stores the
     # selected source image only. Expert destinations are checked on delivery.
@@ -39,6 +39,10 @@ constexpr auto compactData() {
 }
 struct Sim {
     using layout_t=Sim;
+    static constexpr bool kPairCount=true;
+    static constexpr unsigned kPairCountBytes=1280;
+    struct CountLayout {unsigned cntOffset;};
+    static constexpr CountLayout kCountLayout{0};
     static constexpr unsigned kEp32Qps=8, kNumMaxTokensPerRank=512, kNumLocalExperts=20;
     static constexpr unsigned kSenderLanes=5, kNumVecCores=56;
     static constexpr auto kData=compactData();
@@ -49,7 +53,17 @@ constexpr auto d=Sim::kData;
 constexpr auto plan=Sim::kPrepack;
 constexpr uint64_t pitch=d.tokenStride;
 uint8_t* local;
-struct View {unsigned rank, num_ranks=32; uint8_t* local_ptr(){return local;}};
+alignas(32) uint8_t counts[16][32*20*512];
+struct View {
+    unsigned rank, num_ranks=32;
+    uint8_t* local_ptr(){return local;}
+    uint8_t* peer_ptr(unsigned r){assert((rank>>4)==(r>>4));return counts[r&15];}
+};
+enum {PIPE_MTE2, PIPE_MTE3, PIPE_S};
+template<int,int> void Sync() {}
+namespace count_ub {
+void Store(uint8_t* dst,uint8_t* src,unsigned size,unsigned,unsigned,bool){std::memcpy(dst,src,size);}
+}
 struct Profile {
     unsigned Clock(){return 1;}
     void Detail(unsigned, unsigned){}
@@ -91,7 +105,7 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
 }
 """ + function + r"""
 int main() {
-    std::vector<uint8_t> arena(plan.end-plan.rx);
+    std::vector<uint8_t> arena(plan.end-plan.rx+16*Sim::kPairCountBytes);
     // Shift all data addresses by a fixed window offset in the mock instead
     // of allocating an entire per-rank device window.
     static Sim sim{};
@@ -101,6 +115,11 @@ int main() {
         std::memset(posted,0,sizeof(posted));
         std::fill(arena.begin(),arena.end(),0);
         local=arena.data();
+        std::memset(counts,0,sizeof(counts));
+        for(unsigned i=0;i<320;++i){
+            auto* record=reinterpret_cast<unsigned*>(local+plan.end+8*Sim::kPairCountBytes+i*32);
+            record[0]=0x3f800000; record[1]=i;
+        }
         for(unsigned role=0;role<4;++role) {
             unsigned src=rank^(role*8), count=actual[src>>3];
             auto image=role&1 ? plan.mirror+(role/2)*512*pitch : role ? plan.rx : plan.tx;
@@ -135,6 +154,11 @@ int main() {
         for(unsigned c=0;c<28;++c) {
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             expand_ep32_stripes(ctx,&sim);
+        }
+        for(unsigned i=0;i<16;++i){
+            auto* frame=reinterpret_cast<unsigned*>(counts[i]+(rank^16)*20*512);
+            for(unsigned j=0;j<20;++j) assert(frame[8*j+1]==20*i+j);
+            assert(frame[8*20]==0x3f800000);
         }
         for(unsigned role=0;role<4;++role) {
             unsigned src=rank^(role*8);
