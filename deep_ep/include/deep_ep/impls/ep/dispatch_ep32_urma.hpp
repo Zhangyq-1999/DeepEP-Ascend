@@ -374,12 +374,31 @@ struct Fanout {
         asc_sync_notify(PIPE_MTE2, PIPE_V, event_t(lane));
     }
 
-    // Use the existing two self-copy slots for local FM destinations as
-    // well. Keep both banks busy until the consuming MTE3 retires each row.
-    __aicore__ inline void CopyRows(__gm__ uint8_t* src, __ubuf__ uint32_t* own, uint32_t total,
-                                    uint32_t peer, uint32_t& selfSlot, uint32_t& busy)
+    __aicore__ inline void Serve(__gm__ uint8_t* src, __ubuf__ uint32_t* list, __ubuf__ uint32_t* sizes,
+                                  uint32_t pos, uint32_t& selfSlot, uint32_t& busy)
     {
-        auto* local = ctx.view.peer_ptr(peer) + ctx.window_offset;
+        const uint32_t rank = ctx.view.rank;
+        auto* local = ctx.view.local_ptr() + ctx.window_offset;
+        // Skip empty bins. Serve a single batch before revisiting any
+        // busy peer, keeping the compacted slot order within the queue.
+        const uint32_t start = 1U + ((ctx.core.index + pos / depth) % 7U);
+        uint32_t active = 0U;
+        for (uint32_t i = 0U; i < 7U; ++i) {
+            const uint32_t p = (rank + 1U + ((start - 1U + i) % 7U)) & 7U;
+            const uint32_t total = sizes[p];
+            if (!total) continue;
+            Send((rank & ~7U) | p, src, list + p * 64U, math::min<uint32_t>(batch, total));
+            if (total > batch) active |= 1U << p;
+        }
+        for (uint32_t j = batch; active; j += batch) {
+            for (uint32_t todo = active; todo; todo &= todo - 1U) {
+                const uint32_t p = __builtin_ctz(todo), left = sizes[p] - j;
+                Send((rank & ~7U) | p, src, list + p * 64U + j, math::min<uint32_t>(batch, left));
+                if (left <= batch) active &= ~(1U << p);
+            }
+        }
+        const uint32_t total = sizes[rank & 7U];
+        auto* own = list + (rank & 7U) * 64U;
         for (uint32_t j = 0U; j < total; selfSlot ^= 1U) {
             const uint32_t token = own[j] & 511U;
             auto* row = ub->buffers.sender.wire + selfSlot * stride;
@@ -397,43 +416,9 @@ struct Fanout {
             asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event);
             busy |= 1U << selfSlot;
         }
-    }
-
-    __aicore__ inline void Serve(__gm__ uint8_t* src, __ubuf__ uint32_t* list, __ubuf__ uint32_t* sizes,
-                                  uint32_t pos, uint32_t& selfSlot, uint32_t& busy)
-    {
-        const uint32_t rank = ctx.view.rank;
-        // The first eight workers serve two full local stripes. The other
-        // workers retain the streaming path and its smaller queue set.
-        const uint32_t direct = ctx.core.index < qps ? 2U : 0U;
-        // Skip empty bins. Serve a single batch before revisiting any
-        // busy peer, keeping the compacted slot order within the queue.
-        const uint32_t start = 1U + ((ctx.core.index + pos / depth) % 7U);
-        uint32_t active = 0U;
-        for (uint32_t i = 0U; i < 7U; ++i) {
-            const uint32_t p = (rank + 1U + ((start - 1U + i) % 7U)) & 7U;
-            const uint32_t total = sizes[p];
-            if (!total || ((p ^ (rank & 7U)) <= direct)) continue;
-            Send((rank & ~7U) | p, src, list + p * 64U, math::min<uint32_t>(batch, total));
-            if (total > batch) active |= 1U << p;
-        }
-        for (uint32_t j = batch; active; j += batch) {
-            for (uint32_t todo = active; todo; todo &= todo - 1U) {
-                const uint32_t p = __builtin_ctz(todo), left = sizes[p] - j;
-                Send((rank & ~7U) | p, src, list + p * 64U + j, math::min<uint32_t>(batch, left));
-                if (left <= batch) active &= ~(1U << p);
-            }
-        }
-        for (uint32_t delta = 0; delta <= direct; ++delta) {
-            const uint32_t peer = rank ^ delta, slot = peer & 7U;
-            const uint32_t total = sizes[slot];
-            if (!total) continue;
-            CopyRows(src, list + slot * 64U, total, peer, selfSlot, busy);
 #ifdef DEEPEP_EP32_STAGES
-            if (delta) fm += total;
-            else self += total;
+        self += total;
 #endif
-        }
     }
 
     // The paired card can forward a record as soon as all its frames
