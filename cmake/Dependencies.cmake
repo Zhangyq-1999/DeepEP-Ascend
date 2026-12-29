@@ -26,8 +26,18 @@ string(JSON _patches_count ERROR_VARIABLE _count_error LENGTH "${_sdk_identity}"
 string(JSON _target ERROR_VARIABLE _target_error GET "${_sdk_identity}" build target)
 if(_fields_error OR _type_error OR _count_error OR _target_error
    OR NOT _patches_type STREQUAL "ARRAY" OR NOT _target STREQUAL "Ascend950"
-   OR NOT _field_count EQUAL 6)
+   OR NOT (_field_count EQUAL 6 OR _field_count EQUAL 7))
     message(FATAL_ERROR "Require a current native SHMEM SDK identity; stop SDK users and rebuild explicitly")
+endif()
+if(_field_count EQUAL 7)
+    # The bundled SDK records the exact EP16 device patch. Legacy SDKs omit it.
+    string(JSON _udma_digest ERROR_VARIABLE _udma_error GET "${_sdk_identity}" build udma_patch_sha256)
+    set(_udma_patch "${CMAKE_CURRENT_LIST_DIR}/../third-party/patches/shmem-ep16-udma.patch")
+    file(SHA256 "${_udma_patch}" _expected_udma_digest)
+    if(_udma_error OR NOT _udma_digest STREQUAL _expected_udma_digest)
+        message(FATAL_ERROR "SHMEM SDK udma_patch_sha256 must match shmem-ep16-udma.patch")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_udma_patch}")
 endif()
 foreach(_identity_key cann_version cann_timestamp target)
     string(JSON _identity_type ERROR_VARIABLE _identity_error TYPE "${_sdk_identity}" build ${_identity_key})
