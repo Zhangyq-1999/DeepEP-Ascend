@@ -385,7 +385,7 @@ def make_parser():
     parser.add_argument("--dispatch-only", action="store_true")
     parser.add_argument("--ep32-cache-lib", help="L2 / 64 KiB NOP library for EP32 graph acceptance")
     parser.add_argument("--ep32-warm-compare", action="store_true",
-                        help="Repeat clean Combine after cold measurements without cache operations")
+                        help="Add hot Combine control and separate L2/ICache diagnostics for staged EP32 BS1/32")
     parser.add_argument("--ep32-stages", action="store_true", help="Separate Dispatch and Combine profile replays")
     parser.add_argument("--repeat-combine", type=int, default=2)
     parser.add_argument(
@@ -2107,8 +2107,12 @@ def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
                 raise AssertionError(f"Expected eight paired RoCE owners, got {owners}")
 
 
+def graph_capture_suffix(stage, cache_mode):
+    return ("_stages" if stage else "") + ("" if cache_mode == "full" else "_" + cache_mode)
+
+
 def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, check=None, expected_counts=None,
-                          activation=None, stage_handle=None, unflushed=False):
+                          activation=None, stage_handle=None, cache_mode="full"):
     """Capture one wait+operation pair per iteration, then replay with a refreshed table.
 
     Preparation order is part of the protocol: resources, first compile, core
@@ -2146,14 +2150,14 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     )
     if stage:
         directory = directory / "stages"
-    if unflushed:
-        directory = directory / "unflushed"
+    if cache_mode != "full":
+        directory = directory / cache_mode
     directory.mkdir(parents=True, exist_ok=True)
     prepare_cache = None
-    cache_lib = None if unflushed else ep32_cache_path(args, world)
+    cache_lib = None if cache_mode == "unflushed" else ep32_cache_path(args, world)
     if cache_lib:
         helpers = runpy.run_path(str(Path(__file__).resolve().parents[1] / "ubx" / "ep32_l2_cache.py"))
-        prepare_cache = helpers["AcceptanceCache"](cache_lib, activation)
+        prepare_cache = helpers["AcceptanceCache"](cache_lib, activation, mode=cache_mode)
         (directory / "cache.json").write_text(json.dumps(prepare_cache.metadata(), indent=2))
     if stage:
         layout = dispatch_stage_layout(native) if is_dispatch else native.ubx_combine_profile_layout()
@@ -2423,7 +2427,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     )
     if not hasattr(args, "clock_alignment_metadata"):
         args.clock_alignment_metadata = {}
-    suffix = "_unflushed" if unflushed else "_stages" if stage else ""
+    suffix = graph_capture_suffix(stage, cache_mode)
     args.clock_alignment_metadata[operation + suffix] = summary
     return summary
 
@@ -2912,21 +2916,24 @@ def run_case(buffer, args, rank, world, m, mode):
         live = expert_output[:sum(counts)]
         def graph_combine():
             return combine(expert_output, handle, topk_weights=None)
-        for stage in ([False, True] if args.ep32_stages else [False]):
-            progress("combine.graph.stages" if stage else "combine.graph.clean")
+        # Keep the two acceptance captures first. Controls reuse the same
+        # handle, expert output and clock protocol without repeating Dispatch.
+        captures = [("full", False)]
+        if args.ep32_stages:
+            captures.append(("full", True))
+        if getattr(args, "ep32_warm_compare", False) and ep32_cache_path(args, world):
+            captures.append(("unflushed", False))
+            if world == 32 and args.ep32_stages and args.num_tokens in (1, 32):
+                captures.extend([("unflushed", True), ("l2_only", False), ("icache_only", False)])
+        for cache_mode, stage in captures:
+            suffix = graph_capture_suffix(stage, cache_mode)
+            progress("combine.graph." + (suffix[1:] or "clean"))
             summary = graph_clock_alignment(
                 buffer, graph_combine, args, "combine", rank, world, mode,
                 check=None if args.skip_check else check_timed_combine,
-                activation=live, stage_handle=handle if stage else None)
+                activation=live, stage_handle=handle if stage else None, cache_mode=cache_mode)
             if summary["performance"] is not None:
-                result["combine_stages" if stage else "combine"] = summary["performance"]
-        if getattr(args, "ep32_warm_compare", False) and ep32_cache_path(args, world):
-            progress("combine.graph.unflushed")
-            hot = graph_clock_alignment(
-                buffer, graph_combine, args, "combine", rank, world, mode,
-                check=None if args.skip_check else check_timed_combine, activation=live, unflushed=True)
-            if hot["performance"] is not None:
-                result["combine_unflushed"] = hot["performance"]
+                result["combine" + suffix] = summary["performance"]
     elif not args.skip_perf_test or diagnostic_requested(args):
         if rank == 0:
             print(f"[LL ST] timing dispatch/combine: warmup={args.warmup}, iterations={args.num_iters}", flush=True)

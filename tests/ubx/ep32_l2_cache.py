@@ -236,7 +236,7 @@ class ICacheFlusher:
 class AcceptanceCache:
     """Capture flush, CMO on live activations, and a 64 KiB instruction sweep."""
 
-    def __init__(self, lib_path, activation):
+    def __init__(self, lib_path, activation, mode="full"):
         import torch
 
         if isinstance(activation, tuple):
@@ -245,22 +245,31 @@ class AcceptanceCache:
             raise ValueError("CMO activation must be contiguous")
         self.activation = activation
         self.size = activation.numel() * activation.element_size()
-        self.l2 = L2CacheFlusher(lib_path, activation.device)
-        sink = torch.empty(1024 * 1024, dtype=torch.uint8, device=activation.device)
-        self.nop = ICacheFlusher(lib_path, sink, self.l2.aic_count, self.l2.l2_bytes)
+        self.mode = mode
+        self.l2 = None if mode == "icache_only" else L2CacheFlusher(lib_path, activation.device)
+        self.nop = None
+        if mode != "l2_only":
+            topology = ((self.l2.aic_count, self.l2.l2_bytes) if self.l2 is not None
+                        else resolve_device_cache_info(activation.device.index))
+            sink = torch.empty(1024 * 1024, dtype=torch.uint8, device=activation.device)
+            self.nop = ICacheFlusher(lib_path, sink, *topology)
 
     def __call__(self):
         import torch_npu
 
-        self.l2()
-        if self.size:
+        if self.l2 is not None:
+            self.l2()
+        if self.l2 is not None and self.size:
             stream = int(torch_npu.npu.current_stream().npu_stream)
             rc = self.l2._cmo_fn(ctypes.c_void_p(self.activation.data_ptr()), self.size,
                                  ACL_RT_CMO_TYPE_PREFETCH, ctypes.c_void_p(stream))
             if rc:
                 raise RuntimeError(f"CMO activation reload failed with {rc}")
-        self.nop()
+        if self.nop is not None:
+            self.nop()
 
     def metadata(self):
-        return dict(l2=self.l2.metadata(), activation_bytes=self.size, prefetch="aclrtCmoAsync",
-                    icache=self.nop.metadata())
+        return dict(mode=self.mode, l2=self.l2.metadata() if self.l2 else None,
+                    activation_bytes=self.size if self.l2 else 0,
+                    prefetch="aclrtCmoAsync" if self.l2 and self.size else None,
+                    icache=self.nop.metadata() if self.nop else None)

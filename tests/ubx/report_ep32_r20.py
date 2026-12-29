@@ -335,6 +335,30 @@ def dispatch_tails(path):
             yield out
 
 
+def combine_cache_stages(cold, warm):
+    """Keep each rank and iteration local. Compare distributions across captures."""
+    for mode, path in (("full", cold), ("unflushed", warm)):
+        with path.open(newline="") as stream:
+            batches = groupby(csv.DictReader(stream), lambda r: (r["bs"], r["rank"], r["iteration"]))
+            for (bs, rank, iteration), records in batches:
+                if int(bs) not in (1, 32):
+                    continue
+                rows = list(records)
+                senders = [r for r in rows if int(r["core"]) < 8]
+                last = max(rows, key=lambda r: float(r["end_us"]))
+                tail = max(senders, key=lambda r: float(r["quiet_end_us"]))
+                out = dict(bs=bs, rank=rank, iteration=iteration, mode=mode,
+                           last_core=last["core"], end_us=last["end_us"], last_qp=tail["core"])
+                for name in ("route_post", "route_arrive", "partial_send_first", "partial_send_last",
+                             "quiet_begin", "quiet_end"):
+                    field = name + "_us"
+                    out["last_qp_" + field] = tail[field]
+                    out["latest_" + field] = max((float(r[field]) for r in senders if r[field]), default="")
+                out["last_qp_quiet_us"] = float(tail["quiet_end_us"]) - float(tail["quiet_begin_us"])
+                out["after_quiet_us"] = float(last["end_us"]) - float(tail["quiet_end_us"])
+                yield out
+
+
 def report(root, summary_csv="r20_summary.csv"):
     data = json.loads((root / "summary.json").read_text())
     if data["world_size"] != 32 or data["status"] != "completed":
@@ -349,8 +373,10 @@ def report(root, summary_csv="r20_summary.csv"):
                 if result["correctness"] != "passed":
                     raise ValueError(f"Missing accuracy check for BS{bs}")
                 modes = [("clean", clean), ("stages", staged)]
-                if op == "combine" and "combine_unflushed" in result:
-                    modes.append(("unflushed", result["combine_unflushed"]))
+                if op == "combine":
+                    modes.extend((kind, result["combine_" + kind]) for kind in
+                                 ("unflushed", "stages_unflushed", "l2_only", "icache_only")
+                                 if "combine_" + kind in result)
                 timings = {}
                 for kind, perf in modes:
                     if len(perf["ranks"]) != 32 or any(len(r["kernel_us"]) != 10 for r in perf["ranks"]):
@@ -368,11 +394,18 @@ def report(root, summary_csv="r20_summary.csv"):
                     cold, hot = timings["clean"], timings["unflushed"]
                     delta = cold - hot
                     flagged = (delta > 5 and delta > 0.2 * hot) or (bs in (1, 32) and delta > 3)
+                    l2, ic = timings.get("l2_only"), timings.get("icache_only")
                     cache.append(dict(bs=bs, cold_us=cold, unflushed_us=hot, delta_us=delta,
-                                      delta_pct=100 * delta / hot, investigate=int(flagged)))
+                                      delta_pct=100 * delta / hot, investigate=int(flagged),
+                                      l2_only_us=l2, icache_only_us=ic,
+                                      l2_only_minus_hot_us=l2 - hot if l2 is not None else None,
+                                      icache_only_minus_hot_us=ic - hot if ic is not None else None,
+                                      interaction_us=cold - l2 - ic + hot if None not in (l2, ic) else None))
                 for rank in range(32):
                     path = base / f"rank_{rank:03d}"
-                    if not all((directory / "cache.json").is_file() for directory in (path, path / "stages")):
+                    directories = [path, path / "stages"]
+                    directories.extend(path / name for name in ("l2_only", "icache_only") if name in timings)
+                    if not all((directory / "cache.json").is_file() for directory in directories):
                         raise ValueError(f"Missing cache evidence in {path}")
                     yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
         write_rows(root / f"{op}_cores.csv", rows())
@@ -381,6 +414,17 @@ def report(root, summary_csv="r20_summary.csv"):
     write_rows(root / "iterations.csv", iterations)
     if cache:
         write_rows(root / "combine_cache.csv", cache)
+    controls = [r for r in data["results"] if "combine_stages_unflushed" in r]
+    if controls:
+        def hot_rows():
+            for result in controls:
+                base = root / f"case_{result['case_id']:05d}" / result["route"] / "clock_graph/combine"
+                for rank in range(32):
+                    trace = base / f"rank_{rank:03d}/stages/unflushed/stages_00.json"
+                    yield from core_rows(trace, "combine", result["config"]["B"], 5)
+        hot_path = root / "combine_unflushed_cores.csv"
+        write_rows(hot_path, hot_rows())
+        write_rows(root / "combine_cache_stages.csv", combine_cache_stages(root / "combine_cores.csv", hot_path))
 
 
 if __name__ == "__main__":

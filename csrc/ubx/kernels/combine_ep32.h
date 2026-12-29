@@ -311,6 +311,11 @@ class PairedReduce {
     {
         return UbxTransport::Tensor(args_->peerMems[peer] + bank_ + off, true);
     }
+    // Poll control lines uncached. Payload is immutable once its tag is visible.
+    __aicore__ inline GlobalTensor<uint8_t> Payload(uint32_t peer, uint64_t off)
+    {
+        return UbxTransport::Tensor(args_->peerMems[peer] + bank_ + off);
+    }
     __aicore__ inline __ubuf__ uint8_t* Ptr(LocalTensor<uint8_t> x)
     {
         return reinterpret_cast<__ubuf__ uint8_t*>(x.GetPhyAddr());
@@ -353,19 +358,6 @@ class PairedReduce {
             Fence<HardEvent::MTE2_S>();
         } while (status_.GetValue(0) != epoch_ || status_.GetValue(1) != ~epoch_);
         return status_.GetValue(2);
-    }
-    // QP index is the physical core, 0..7. Each operation has private UB
-    // scratch and an immutable symmetric GM source until the one tail Quiet.
-    __aicore__ inline void Post(uint64_t tx, uint64_t rx, uint32_t bytes)
-    {
-        const uint32_t peer = rank_ ^ 16U;
-        UbxTransport::Put(args_, peer, UbxTransport::RemoteAddress(args_, peer, bank_ + rx),
-                          args_->peerMems[rank_] + bank_ + tx, bytes, scratch_[issued_]);
-        issued_ += 128U;
-        p_->First(prof::first_wqe);
-        p_->Last(prof::last_wqe);
-        p_->Add(prof::cross_host_rdma_bytes, bytes);
-        p_->Add(prof::rdma_packets);
     }
     __aicore__ inline uint32_t PackedFrames(uint32_t misses)
     {
@@ -539,7 +531,7 @@ class PairedReduce {
     }
     static constexpr uint32_t signalOffset = 192U, prefixOffset = 512U, helperOffset = 224U;
     static constexpr uint32_t rxMaps = 158720U;
-    static_assert(tableUb + 2U * 128U + 64U * 320U + 128U <= rxMaps);
+    static_assert(tableUb + 65U * 320U + 128U <= rxMaps);
     static_assert(rxMaps + lanes * signalOffset <= 160U * 1024U);
     static constexpr uint32_t mapOffset = 256U, mapBytes = 8U * 32U;
     struct DenseSize {
@@ -695,7 +687,7 @@ class PairedReduce {
                 const uint32_t frames = (lengths >> (offset * 8U)) & 255U;
                 if (!frames) continue;
                 const uint32_t slot = base + offset;
-                DataCopy(Gm(rank_, target + packed.Bytes()), Packet(slot), frames * 512U);
+                DataCopy(Payload(rank_, target + packed.Bytes()), Packet(slot), frames * 512U);
                 ++packed.rows;
                 packed.frames += frames;
                 SetFlag<HardEvent::MTE3_MTE2>(slot);
@@ -995,6 +987,9 @@ class PairedReduce {
         const auto lane = Source(bs_);
         const uint32_t n = lane.count;
         const uint32_t block = lane.step ? 1U : 8U;
+        const uint32_t peer = rank_ ^ 16U;
+        auto* local = args_->peerMems[rank_] + bank_;
+        aclshmemx_submit_state_t batch{};
         for (uint32_t j = 0; j < n; j += block) {
             const uint32_t count = n - j < block ? n - j : block;
             const uint32_t t = lane.token(j);
@@ -1009,12 +1004,27 @@ class PairedReduce {
                 n, rank_);
             Fence<HardEvent::V_MTE3>();
             DataCopy(Gm(rank_, Routes(0)), routes_, RouteBytes(n) + (n > 8U ? 32U : 0U));
+            // Build the first request during the local store. Publish fences
+            // the body and the submit below waits for the local tag as well.
+            aclshmemx_roce_qp_put_nbi(UbxTransport::RemoteAddress(args_, peer, bank_ + Routes(2)),
+                local + Routes(0), Ptr(scratch_), RouteBytes(n), peer, q_, 7U, aclshmemx_defer_t(batch));
         }
         Publish(rank_, RouteFlag(0), bs_);
         p_->Mark(trace::routed);
         Fence<HardEvent::MTE3_S>();
-        if (n) Post(Routes(0), Routes(2), RouteBytes(n));
-        Post(RouteFlag(0), RouteFlag(2), 32U);
+        auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + RouteFlag(2));
+        if (n) {
+            aclshmemx_roce_qp_put_nbi(dst, local + RouteFlag(0), Ptr(scratch_), 32U, peer, q_, 7U,
+                                      aclshmemx_submit_t(batch));
+            issued_ = 320U;
+        } else {
+            UbxTransport::Put(args_, peer, dst, local + RouteFlag(0), 32U, scratch_);
+            issued_ = 128U;
+        }
+        p_->First(prof::first_wqe);
+        p_->Last(prof::last_wqe);
+        p_->Add(prof::cross_host_rdma_bytes, RouteBytes(n) + 32U);
+        p_->Add(prof::rdma_packets, n ? 2U : 1U);
         p_->Mark(prof::route_post);
         ForwardRoutes(1U, n);
     }
@@ -1264,23 +1274,23 @@ class PairedReduce {
                 DataCopy(out, UbxTransport::Tensor(expert_ + uint64_t(format - firstLocal) * rawBytes + offset), width_ * 2U);
                 p_->Add(prof::local_mte_bytes, width_ * 2U);
             } else {
-                DataCopy(out, Gm(rank_, L::member + slot * L::raw + offset), width_ * 2U);
+                DataCopy(out, Payload(rank_, L::member + slot * L::raw + offset), width_ * 2U);
             }
         } else {
             const uint32_t i = (j & 7U) * 8U + k;
             while (!SlotReady(role, j, k)) {}
             const uint32_t info = LocalRows().GetValue(i);
             if (!info) {
-                DataCopy(out, Gm(rank_, L::member + slot * L::raw), rawBytes);
+                DataCopy(out, Payload(rank_, L::member + slot * L::raw), rawBytes);
             } else {
                 const uint32_t n = info & 255U;
                 const uint64_t at = (frames_ & (1U << p)) ? L::frames + uint64_t(slot) * L::frameStride :
                     Rx(p, L::Group(role, t)) + uint64_t(info >> 8U) * 512U;
                 packed = n == rawFrames ? 0U : n;
                 const bool overflow = n * 512U > L::raw;
-                DataCopy(out, Gm(rank_, at), overflow ? L::raw : n * 512U);
+                DataCopy(out, Payload(rank_, at), overflow ? L::raw : n * 512U);
                 auto last = overflow ? ub_[flagScratch] : out[(n - 1U) * 512U];
-                if (overflow) DataCopy(last, Gm(rank_, at + L::raw), 512U);
+                if (overflow) DataCopy(last, Payload(rank_, at + L::raw), 512U);
                 Fence<HardEvent::MTE2_V>();
                 asc_vf_call<UnstampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(out.GetPhyAddr()),
                                             reinterpret_cast<__ubuf__ const uint32_t*>(last.GetPhyAddr()), n);
@@ -1545,7 +1555,7 @@ class PairedReduce {
         const uint32_t packed = (halfPacked_ >> (4U * (j & 7U))) & 15U;
         const uint32_t offset = HalfOffsets().GetValue(j & 7U);
         if (role || GetBlockIdx() >= 3U * lanes) WaveEnd(prof::half_seen0, j / 8U);
-        DataCopy(out, Gm(rank_, L::halfData + offset), packed ? packed * 512U : width_ * 2U);
+        DataCopy(out, Payload(rank_, L::halfData + offset), packed ? packed * 512U : width_ * 2U);
         return packed;
     }
     __aicore__ inline void FoldSubtotal(bool first, bool packed)
@@ -1604,7 +1614,7 @@ class PairedReduce {
         // A run contains up to three ready rows in increasing slot order. Zero is absent,
         // 1 means raw. Larger values encode the number of complete frames.
         formats |= wire::RunField(j, packed);
-        DataCopy(Gm(rank_, dst), data, bytes);
+        DataCopy(Payload(rank_, dst), data, bytes);
         if (GetBlockIdx() < lanes) p_->Add(packed ? prof::packed_returns : prof::raw_returns);
         else p_->Add(trace::feed_counts, packed ? 1U : 1ULL << 32U);
         return bytes;
@@ -1943,7 +1953,7 @@ class PairedReduce {
         }
         if (remote) {
             if (!format) return false;
-            DataCopy(a_, Gm(rank_, L::rx + runs.offset[i]), wire::RowBytes(format, width_));
+            DataCopy(a_, Payload(rank_, L::rx + runs.offset[i]), wire::RowBytes(format, width_));
         }
         if (remote || lastHalf) Fence<HardEvent::MTE2_V>();
         if (busy & (1U << (slot & 1U))) WaitFlag<HardEvent::MTE3_V>(slot & 1U);
