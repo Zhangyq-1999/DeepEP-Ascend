@@ -124,6 +124,10 @@ def prepare(root=ROOT, *, rebuild=False, if_needed=False, allow_local_changes=Fa
             "(cluster launcher: --allow-local-shmem)"
         )
 
+    # The EP16 extension consists only of inline device headers. Apply it
+    # to the installed SDK before hashing, leaving the pinned checkout clean.
+    udma_patch = (root / "third-party/patches/shmem-ep16-udma.patch").read_bytes()
+    udma_digest = hashlib.sha256(udma_patch).hexdigest()
     version = cann_version(lock["cann_version"])
     jobs = os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "4")
     if not jobs.isdecimal() or not 1 <= int(jobs) <= 64:
@@ -144,6 +148,7 @@ def prepare(root=ROOT, *, rebuild=False, if_needed=False, allow_local_changes=Fa
             "cann_timestamp": version.get("timestamp", "unknown"),
             "target": lock["target"],
             "source_patches": patches,
+            "udma_patch_sha256": udma_digest,
             "rdma_backend": rdma_backend,
             **mode_info,
         }
@@ -218,6 +223,11 @@ def prepare(root=ROOT, *, rebuild=False, if_needed=False, allow_local_changes=Fa
         if mode_info and mode_info["hns_1825_pi_on_chip"] != compiled_mode:
             raise RuntimeError("Compiled HNS doorbell mode differs from the requested mode")
         mode_info["hns_1825_pi_on_chip"] = compiled_mode
+    subprocess.run(
+        ["git", "-C", str(source), "apply", "--directory=install/shmem", "-"],
+        input=udma_patch,
+        check=True,
+    )
     manifest = record(
         sdk,
         revision,
@@ -226,6 +236,7 @@ def prepare(root=ROOT, *, rebuild=False, if_needed=False, allow_local_changes=Fa
             "cann_timestamp": version.get("timestamp", "unknown"),
             "target": lock["target"],
             "source_patches": patches,
+            "udma_patch_sha256": udma_digest,
             "rdma_backend": rdma_backend,
             **mode_info,
         },
