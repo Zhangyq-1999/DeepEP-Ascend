@@ -49,6 +49,10 @@ inline constexpr auto return_runs = prof::direct_rows_sent, relay_bytes = prof::
 inline constexpr auto relay_total = prof::route_post, final_half = prof::expert_first_read;
 inline constexpr auto windows = prof::same_host_peer_mte_bytes;
 inline constexpr auto remote_last = prof::half_sent4, local_first = prof::half_sent5;
+// Queue owners 32..39 never produce half subtotals. Count helper
+// results actually selected on the remote path, not just encoded rows.
+inline constexpr auto remote_candidates = prof::half_sent0, remote_packed = prof::half_sent1;
+inline constexpr auto remote_late = prof::half_sent6;
 }  // namespace trace
 #if defined(DEEPEP_EP32_UDMA)
 inline constexpr aclshmemx_udma_op_config_t roDefer{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_RO};
@@ -106,11 +110,11 @@ __simt_vf__ __launch_bounds__(256) inline void ShardJobs(__ubuf__ const int32_t*
     }
 }
 __simt_vf__ __launch_bounds__(256) inline void UnpackJobs(__ubuf__ const uint32_t* jobs,
-        __ubuf__ uint32_t* index, __ubuf__ uint32_t* bits, uint32_t n, uint32_t which)
+        __ubuf__ uint32_t* index, __ubuf__ uint32_t* bits, uint32_t n, uint32_t buckets)
 {
     for (uint32_t i = threadIdx.x; i < n; i += 256U) {
         const uint32_t key = jobs[i], slot = key >> 17U;
-        if (which < 2U && (slot < 3U * 512U + 256U || slot / 512U % 3U != which)) continue;
+        if (buckets != UINT32_MAX && (slot < 3U * 512U + 256U || !(buckets & (1U << (slot >> 9U))))) continue;
         index[slot] = (key & 0x1ffffU) + 1U;
         asc_atomic_or(bits + slot / 32U, 1U << (slot & 31U));
     }
@@ -819,7 +823,7 @@ class PairedReduce {
         }
         p_->Mark(trace::index_end);
     }
-    __aicore__ inline void ReadIndex(uint32_t rows, uint32_t lane, uint32_t which)
+    __aicore__ inline void ReadIndex(uint32_t rows, uint32_t lane, uint32_t buckets)
     {
         auto flags = ub_[bitsUb].template ReinterpretCast<uint32_t>();
         Duplicate(flags, 0U, L::groups * 16U);
@@ -839,7 +843,7 @@ class PairedReduce {
             PipeBarrier<PIPE_V>();
             asc_vf_call<UnpackJobs>(dim3(256), reinterpret_cast<__ubuf__ const uint32_t*>(Ptr(jobs)),
                                    reinterpret_cast<__ubuf__ uint32_t*>(Ptr(ub_[indexUb])),
-                                   reinterpret_cast<__ubuf__ uint32_t*>(flags.GetPhyAddr()), n, which);
+                                   reinterpret_cast<__ubuf__ uint32_t*>(flags.GetPhyAddr()), n, buckets);
             if (j + 1U < 2U * shards) Fence<HardEvent::V_MTE2>();
         }
         Fence<HardEvent::V_S>();
@@ -851,14 +855,15 @@ class PairedReduce {
             ProduceIndex(rows, i / 8U);
             return;
         }
-        const uint32_t first = 3U + i / 8U, groups = L::groups;
+        constexpr uint32_t first = wire::EncoderBuckets(0U), second = wire::EncoderBuckets(1U);
+        const uint32_t buckets = i < lanes ? first : second;
         p_->Mark(trace::helper_begin);
-        ReadIndex(rows, lane, i / 8U);
+        ReadIndex(rows, lane, buckets);
         p_->Mark(trace::index_end);
         const uint32_t peer = Peer(i);
-        for (uint32_t order = 0; order < groups; ++order) {
+        for (uint32_t order = 0; order < L::groups; ++order) {
             const uint32_t g = wire::MemberOrder(order);
-            if (g < first || (g - first) % 3U) continue;
+            if (!(buckets & (1U << g))) continue;
             DenseSize submitted;
             uint32_t count = 0U;
             for (uint32_t w = 0U; w < 8U; ++w) count += __builtin_popcountll(Bits(g).GetValue(w));
@@ -943,7 +948,16 @@ class PairedReduce {
             if (Probe(tx + helperOffset, trace::helper_wait_ticks)) {
                 packed.rows = status_.GetValue(2);
                 packed.frames = status_.GetValue(3);
-            } else p_->Add(trace::late_rows, n);
+            } else {
+                p_->Add(trace::late_rows, n);
+                if constexpr (Profile) if (!(g & 2U)) p_->Add(trace::remote_late, n);
+            }
+            if constexpr (Profile) {
+                if (!(g & 2U)) {
+                    p_->Add(trace::remote_candidates, n);
+                    p_->Add(trace::remote_packed, packed.rows);
+                }
+            }
             if (packed.rows && packed.rows < n) {
                 DataCopy(ub_[formatUb], Gm(rank_, tx), 64U);
                 Fence<HardEvent::MTE2_S>();
@@ -998,7 +1012,7 @@ class PairedReduce {
             return;
         }
         const uint32_t shards = team ? 1U : (GetBlockNum() - groupCores + 7U - (i & 7U)) / lanes;
-        if (team) ReadIndex(rows, i, 2U);
+        if (team) ReadIndex(rows, i, UINT32_MAX);
         else BuildIndex(rows, i, shards);
         p_->Mark(trace::index_end);
         bool posted = false;
@@ -1022,7 +1036,8 @@ class PairedReduce {
             }
             if (n) {
                 FlushDirect();
-                SendGroup(peer, g, n, team && g >= 3U && g % 3U != 2U);
+                constexpr uint32_t assisted = wire::EncoderBuckets(0U) | wire::EncoderBuckets(1U);
+                SendGroup(peer, g, n, team && (assisted & (1U << g)));
                 posted = true;
             }
         }
@@ -1427,7 +1442,7 @@ class PairedReduce {
         if constexpr (Profile) {
             const uint32_t core = GetBlockIdx();
             if (core >= groupCores) WaveEnd(prof::subtotal_post0, t / 64U);
-            else if (role || core >= 3U * lanes) WaveEnd(prof::member_seen0, t / 64U);
+            else if (role) WaveEnd(prof::member_seen0, t / 64U);
         }
         p_->First(prof::member_ready_first);
         p_->Last(prof::member_ready_last);

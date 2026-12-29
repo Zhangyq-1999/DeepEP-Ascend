@@ -45,7 +45,10 @@ def mixed_returns(out, row, role, core, cores, stamp, remote_first):
         out.update(
             window_probes=snapshots & 0xffffffff,
             window_ready_slots=snapshots >> 32,
-            remote_member_last_submit_us=stamp("half_sent4") if sender else "",
+            remote_helper_candidates=row["half_sent0"] if sender else 0,
+        remote_helper_packed=row["half_sent1"] if sender else 0,
+        remote_helper_late=row["half_sent6"] if sender else 0,
+        remote_member_last_submit_us=stamp("half_sent4") if sender else "",
             local_member_first_submit_us=stamp("half_sent5") if sender else "",
         )
     # Member reads on mixed cores may belong to either role. The two
@@ -99,6 +102,9 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         return_max_post_gap_us=row["reuse_ticks"] / cycles if sum(sizes) > 1 else "",
         roce_submit_ticks_us=row["udma_issue_ticks"] / cycles if qp else 0,
         window_probes=probes & 0xffffffff, window_ready_slots=probes >> 32,
+        remote_helper_candidates=row["half_sent0"] if sender else 0,
+        remote_helper_packed=row["half_sent1"] if sender else 0,
+        remote_helper_late=row["half_sent6"] if sender else 0,
         remote_member_last_submit_us=stamp("half_sent4") if sender else "",
         local_member_first_submit_us=stamp("half_sent5") if sender else "",
         final_half_seen7_us=stamp("half_seen7" if scatter else "expert_first_read"),
@@ -561,6 +567,12 @@ def combine_tails(path):
                        # Member compression and cross-host subtotal assistance are independent.
                        member_helper_packed_rows=total(rows, "helper_rows"),
                        member_helper_late_rows=total(rows, "late_helper_rows"),
+                       remote_helper_candidates=total(rows, "remote_helper_candidates"),
+                       remote_helper_packed=total(rows, "remote_helper_packed"),
+                       remote_helper_late=total(rows, "remote_helper_late"),
+                       last_member_helper_us=edge(rows, "helper_end_us"),
+                       first_final_worker_us=edge(rows, "source_begin_us", min),
+                       last_core_quiet_begin_us=last.get("quiet_begin_us", ""),
                        helper_rows=total(rows, "feed_packed") + total(rows, "feed_raw"),
                        posted_helper_rows=total(owners, "qp_assisted_rows"),
                        early_rows=total(early, "feed_packed") + total(early, "feed_raw"),

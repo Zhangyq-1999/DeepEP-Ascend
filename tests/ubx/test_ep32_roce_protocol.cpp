@@ -55,6 +55,17 @@ static void returnSchedule() {
         assert(g == order[step / 2] + step % 2);
     }
     assert(visited == UINT32_MAX);
+    // Complete, exclusive ownership. For relay and owner rows in
+    // waves 1..7 there is no inline encode on the queue owner.
+    constexpr auto a = EncoderBuckets(0), b = EncoderBuckets(1), sq = EncoderBuckets(2);
+    static_assert(!(a & b) && !((a | b) & sq));
+    static_assert((a | b | sq) == (UINT32_MAX << 3));
+    for (unsigned wave=1; wave<8; ++wave) {
+        assert((a >> (4*wave) & 3U) == 1U);
+        assert((b >> (4*wave) & 3U) == 2U);
+    }
+    for (unsigned g=3; g<32; ++g)
+        if (g & 2U) assert((EncoderBuckets(g % 3) & (1U << g)) != 0U);
     // Even and odd local relay waves stay whole. A run crossing a block
     // boundary would overlap the other relay's SQ reservation.
     assert((LocalRelayRows(0) | LocalRelayRows(1)) == ~0ULL);

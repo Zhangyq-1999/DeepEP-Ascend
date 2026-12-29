@@ -146,6 +146,18 @@ constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
                             (pair & 1U) ? pair + 1U : pair - 1U;
     return 2U * bucket + (g & 1U);
 }
+// Buckets 0..2 start directly from the expert tensor. After that,
+// dedicate one helper to each remote half. The queue owner encodes
+// only its share of local buckets while the remote rows are in flight.
+constexpr __aicore__ __forceinline__ uint32_t EncoderBuckets(uint32_t helper)
+{
+    uint32_t mask = 0U;
+    for (uint32_t g = 3U; g < 32U; ++g) {
+        const uint32_t owner = (g & 2U) ? g % 3U : g & 1U;
+        if (owner == helper) mask |= 1U << g;
+    }
+    return mask;
+}
 constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);
