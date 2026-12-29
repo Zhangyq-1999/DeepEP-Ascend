@@ -15,6 +15,7 @@
 - RDMA return staging increased to 512 KiB per physical QP.
 - Return batch retirement happens at the tail. A Quiet is issued only before a stage slot must be reused or at final flush.
 - EP32 intra-host traffic remains FM/Clos. Cross-host return uses the existing same-card relay and one writer per physical QP.
+- Relay done markers cover sender and partial-reducer producers. Final-only receiver cores do not participate in the relay completion scan.
 - Dispatch retains the existing EP16-derived two-stage Smooth INT8 quantize/pack pipeline and Group8 `rank ^ 16` cross-host relay. No intra-host RDMA diversion is enabled.
 
 The EP16 fixed codec, fixed wave mailbox and short-row wire coalescing remain separate experiments because EP32 uses world32 direct triples and a different fixed packet layout.
@@ -47,6 +48,7 @@ Return clean and stage profile for every BS.
 
 - first and last FM, Clos and cross-host RDMA WQE submission and arrival
 - per-QP WQE count, first/last DB, Quiet start/end and maximum live stage slots
+- relay producer count, marker publication count and relay wait completion
 - member partial reduction start/end
 - subtotal return, DIRECT arrival and final source-token aggregation end
 - actual bytes and effective bandwidth from first submission to last observed arrival

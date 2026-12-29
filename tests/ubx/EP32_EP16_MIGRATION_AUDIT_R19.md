@@ -10,6 +10,7 @@ R19 follows the comparison with EP16 `perf/ep16-combine-triples` at `8949092c`.
 | Cross-host same-card QP pressure control | EP32 Combine still keeps intra-host traffic on FM/Clos. Cross-host return traffic enters the RDMA ring only through the same-card relay path. The ring is one-writer-per-core and uses the configured physical QP count. |
 | EP16 two-row FP32 reduction | R18 implementation remains enabled for partial and final aggregation. |
 | Public transport submission | R18 removed the generic path's private WQE builder. |
+| Relay completion ownership | EP32 relay completion now waits for sender and partial-reducer producers only. Final-only receiver cores are excluded from the marker scan. |
 
 ## Dispatch audit
 
