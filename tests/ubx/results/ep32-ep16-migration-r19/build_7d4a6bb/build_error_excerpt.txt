@@ -1,0 +1,27 @@
+            ^
+      86 warnings generated.
+      86 warnings generated.
+      In file included from /data00/zyq/ep32-r19-src/csrc/kernels/combine/low_latency.cpp:15:
+      /data00/zyq/ep32-r19-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:1798:24: error: no member named 'relay_tokens' in 'deep_ep::SenderPhaseState'; did you mean 'relay_count'?
+                          st.relay_tokens[st.relay_count++] = token;
+                             ^~~~~~~~~~~~
+                             relay_count
+      /data00/zyq/ep32-r19-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:1539:14: note: 'relay_count' declared here
+          uint32_t relay_count = 0U;
+                   ^
+      /data00/zyq/ep32-r19-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:1798:36: error: subscripted value is not an array, pointer, or vector
+                          st.relay_tokens[st.relay_count++] = token;
+                          ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~
+      /data00/zyq/ep32-r19-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:1969:49: error: no member named 'relay_tokens' in 'deep_ep::SenderPhaseState'; did you mean 'relay_count'?
+                                          uint64_t(st.relay_tokens[i]) * stride;
+                                                      ^~~~~~~~~~~~
+                                                      relay_count
+      /data00/zyq/ep32-r19-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:1539:14: note: 'relay_count' declared here
+          uint32_t relay_count = 0U;
+                   ^
+      /data00/zyq/ep32-r19-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:1969:61: error: subscripted value is not an array, pointer, or vector
+                                          uint64_t(st.relay_tokens[i]) * stride;
+                                                   ~~~~~~~~~~~~~~~^~
+      97 warnings generated.
+      97 warnings and 4 errors generated.
+      In file included from /data00/zyq/ep32-r19-src/build/temp.linux-x86_64-cpython-311/7b5c443be5032bf2/device/CMakeFiles/deepep_clos_kernels.dir/Unity/unity_0_cxx.cxx:4:

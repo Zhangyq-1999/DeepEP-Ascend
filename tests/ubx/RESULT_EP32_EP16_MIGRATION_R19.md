@@ -9,7 +9,7 @@ All 32 ranks (ubx1 ranks 0-15, ubx2 ranks 16-31) reached `dispatch.check` then f
 
 - Protocol / code branch: `agent1/ep32-ep16-full-migrate-r19` @ `8456e50536f7e646e0c67cba31a8e661b72648a4`
 - Code under test: `ceba5a5` (relay marker fix, branch commit `8456e50`, on top of R18 base `1c41ecf90d01a32b2a26b401640a235b68ce66ad`)
-- Remote branch advanced during reporting to `7d4a6bbda...`/`7d4a6bb` (dispatch token relay dedup/prepack); `git diff 8456e50..7d4a6bb -- csrc/ubx/kernels/combine_server_dedup_reduce.h csrc/ubx/kernels/combine_server_dedup_partial.h csrc/ubx/kernels/combine_server_dedup_kernel.h csrc/ubx/kernels/combine_entry.h` is empty, so the same Combine JIT compile failure applies to the new tip. This report records the completed BS1 run on `8456e50`.
+- Remote branch advanced during reporting to `7d4a6bb` (dispatch token relay dedup/prepack). A subsequent clean build of `7d4a6bb` on both nodes failed in host C++ compilation of `dispatch.hpp`; see the update section below. This report first records the completed BS1 run on `8456e50`.
 - Protocol: `tests/ubx/PROTOCOL_EP32_EP16_MIGRATION_R19.md` (R19 tip adds relay dedup/prepack profiling fields; failing Combine files unchanged)
 - Result branch: `agent1/ep32-ep16-full-migrate-r19-results`
 - Raw result directory: `tests/ubx/results/ep32-ep16-migration-r19/`
@@ -125,3 +125,28 @@ Because BS1 failed at the compile stage, the following protocol deliverables wer
 ## Conclusion / next step
 
 The R19 code cannot JIT-compile the generic Combine kernel on this CANN/bisheng environment: `combine_server_dedup_reduce.h` calls undeclared `asc_create_mask_b32` at lines 43 and 71. Fix the declaration/API usage (and add a compatible mask helper/include), then rerun the clean build and BS1 gate with the protocol's cache/ICache/profiling口径 before attempting BS 32-512.
+
+
+## Update 2026-12-29 10:49 CST — latest branch tip `7d4a6bb` clean-build failure
+
+After the report above was published, `agent1/ep32-ep16-full-migrate-r19` advanced from `8456e50` to `7d4a6bb` (`0a58435` dedup, `f9c38cc` docs, `7d4a6bb` prepack relay tokens). The changed source headers (`deep_ep/include/deep_ep/comm/transport.hpp` sha256 `4149bf818c3691d814d90980db2d676d64bb63bab979c3c6cfb5348abb54fc41`; `deep_ep/include/deep_ep/impls/ep/dispatch.hpp` sha256 `b529b662d00795d9ae9544aee3fd3da2524a1c25dd7c5a6f180795f23dc67f76`) were synced to both nodes and a clean build (`rm -rf build deep_ep.egg-info`; same CANN 9.2.T101 / Ascend950 / venv / SHMEM_ROOT) was attempted on ubx1 and ubx2.
+
+**Both nodes failed the clean build with the same 4 C++ errors** while compiling `csrc/kernels/combine/low_latency.cpp` (included through `dispatch.hpp`):
+
+```
+/data00/zyq/ep32-r19-src/deep_ep/include/deep_ep/impls/ep/dispatch.hpp:1798:24: error: no member named 'relay_tokens' in 'deep_ep::SenderPhaseState'; did you mean 'relay_count'?
+    st.relay_tokens[st.relay_count++] = token;
+                       ^~~~~~~~~~~~
+                       relay_count
+.../dispatch.hpp:1798:36: error: subscripted value is not an array, pointer, or vector
+.../dispatch.hpp:1969:49: error: no member named 'relay_tokens' in 'deep_ep::SenderPhaseState'; did you mean 'relay_count'?
+    uint64_t(st.relay_tokens[i]) * stride;
+.../dispatch.hpp:1969:61: error: subscripted value is not an array, pointer, or vector
+97 warnings and 4 errors generated.
+```
+
+`SenderPhaseState` (`dispatch.hpp:1529-1542`) declares `uint32_t relay_count = 0U;` but no `relay_tokens` array. A `relay_tokens[kNumPerCoreTokens]` field exists in the UB buffer overlay `SenderState` at `dispatch.hpp:631`, not in `SenderPhaseState`. CMake target `deepep_kernel_ll_plain` (`low_latency.cpp.o`) failed with exit status 2, so no wheel was produced on either node for `7d4a6bb`; the BS1/runtime test was not attempted for `7d4a6bb`. The currently installed wheel remains the earlier `8456e50` build used for the BS1 JIT failure above.
+
+Build evidence files: `build_7d4a6bb/build_error_excerpt.txt`, `build_7d4a6bb/build_ubx1_7d4a6bb.log.gz`, `build_7d4a6bb/build_ubx2_7d4a6bb.log.gz`, `build_7d4a6bb/hashes.txt`. Build log sha256: ubx1 `7f9030253c78ff4417d9a89c9765c09a267c72ef7848a1eeb02779177d7413db`, ubx2 `4f080a508210154cb8965ec5d96a55a96d1fd4393f23763cdd96f062c593dc2d`.
+
+The latest R19 tip is therefore blocked at clean build before runtime; the earlier `8456e50` BS1 Combine JIT failure (`asc_create_mask_b32`) also remains unresolved.
