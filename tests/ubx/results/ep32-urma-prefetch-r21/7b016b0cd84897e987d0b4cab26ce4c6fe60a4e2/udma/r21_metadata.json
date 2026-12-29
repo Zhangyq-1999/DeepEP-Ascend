@@ -1,0 +1,132 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md",
+  "result_branch": "agent1/ep32-urma-prefetch-r21-results",
+  "code_branch": "agent1/ep32-urma-prefetch-r21",
+  "commit": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+  "status": "completed_all_cases_passed",
+  "started_utc": "node0 2026-12-29T05:29:59Z; node1 2026-12-29T05:30:00Z (watcher launch CST 13:29:57)",
+  "ended_utc": "node0 2026-12-29T05:42:32Z rc=0; node1 2026-12-29T05:42:33Z rc=0",
+  "cases_json_mtime_utc": "2026-12-29T05:46:18Z",
+  "summary_json_mtime_utc": "2026-12-29T05:47:04Z",
+  "r21_summary_csv_mtime_utc": "2026-12-29T05:46:18Z",
+  "nodes": {
+    "node0": {
+      "role": "node0 (ranks 000-015)",
+      "build_rc": 0,
+      "wheel_sha256_from_build_log": "4e9e6430fc714d4acbd2e6dff2b378ff157adaaa59fa572ef14267519870ae4d",
+      "run_log": "<WORK>/r21_run_node0.log",
+      "build_log": "<WORK>/build_r21_node0.log",
+      "installed_libraries_from_loaded_rank_000": {
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "14915af35d6313a1aff596695fe70bd7ea2dbc613331219f7e9e8dae430eef4f",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/libshmem.so": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "bc98f158318252421f332e64b2344d23a82631587da988aad9f956d758c102ef"
+      }
+    },
+    "node1": {
+      "role": "node1 (ranks 016-031)",
+      "build_rc": 0,
+      "wheel_sha256_from_build_log": "4a6a20b0213f1eb619924b24509d251db29e6d6a4be49690b580f1578f3f585f",
+      "run_log": "<WORK>/r21_run_node1.log",
+      "build_log": "<WORK>/build_r21_node1.log",
+      "installed_libraries_from_loaded_rank_016": {
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "780c664e6a3dcbc9aa894cbee831fef4b33ae5d8dd897b7ec75667e311dd41d6",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/libshmem.so": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+        "<WORK>/ep32-round5-venv/lib/python3.11/site-packages/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "bc98f158318252421f332e64b2344d23a82631587da988aad9f956d758c102ef"
+      }
+    }
+  },
+  "environment": {
+    "hardware": "2x Ascend 950 UBX, 16 NPU per node, EP32 (2 nodes x 16)",
+    "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "python": "Python 3.11 (<WORK>/ep32-round5-venv/bin/python)",
+    "package": "ascend-deepep 0.1.0.dev5",
+    "build_env": {
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "DEEPEP_NATIVE_ROCE": "1",
+      "SHMEM_ROOT": "<WORK>/ep32-r21-src/third-party/shmem/install/shmem"
+    },
+    "run_env": {
+      "DEEPEP_NATIVE_ROCE": "1",
+      "DEEPEP_LL_BACKEND": "rdma",
+      "DEEPEP_EP32_UDMA": "1",
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "HCCL_SOCKET_IFNAME": "eth1",
+      "GLOO_SOCKET_IFNAME": "eth1",
+      "MASTER_PORT": "32972",
+      "DEEPEP_SHMEM_ENDPOINT": "tcp://<IP0>:32973",
+      "NODE_RANK": "0 / 1",
+      "ASCEND_RT_VISIBLE_DEVICES": "0-15",
+      "EP_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229g",
+      "DJ_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229g",
+      "TMPDIR": "<WORK>/r21-tmp-20261229g",
+      "SPOT_CACHE_LIB": "<WORK>/ep32-l2-libs/libspot_cache_flush.so",
+      "ulimit_Sn": "65536"
+    },
+    "shmem_submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_libsha256": "d1e9797de366a1432de44e8e289640da5f850caee35f3bc74fd9980a436be18b",
+    "spot_cache_libsha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250"
+  },
+  "commands": {
+    "clean_build_both_nodes": "source /usr/local/Ascend/cann-9.2.T101/set_env.sh; PATH+=<cmake>; cd <WORK>/ep32-r21-src && DEEPEP_NPU_ARCH=Ascend950 DEEPEP_LL_REFERENCE_PROFILE=OFF DEEPEP_NATIVE_ROCE=1 SHMEM_ROOT=<WORK>/ep32-r21-src/third-party/shmem/install/shmem <WORK>/ep32-round5-venv/bin/python -m pip install . --no-build-isolation --no-deps --no-cache-dir --force-reinstall",
+    "plan": "PYTHON=<WORK>/ep32-round5-venv/bin/python MASTER_ADDR=<IP0> MASTER_PORT=32972 DEEPEP_SHMEM_ENDPOINT=tcp://<IP0>:32973 NODE_RANK=0 bash tests/ubx/run_ep32_r20.sh --plan (rc=0)",
+    "run": "containers: bash <WORK>/run_r21_node.sh <0|1> (exec timeout -k 30 3000 bash tests/ubx/run_ep32_r20.sh)",
+    "report": "python tests/ubx/report_ep32_r20.py <WORK>/ep32-r21-merged-12290530__81szfot --summary-csv r21_summary.csv (rc=0)"
+  },
+  "run": {
+    "run_id": "12290530__81szfot",
+    "run_directory_node0": "<WORK>/ep32-r21-src/benchmark-runs/12290530__81szfot",
+    "run_directory_node1": "<WORK>/ep32-r21-src/benchmark-runs/12290530__81szfot",
+    "merged_directory_node0": "<WORK>/ep32-r21-merged-12290530__81szfot",
+    "bs_list": [
+      1,
+      32,
+      128,
+      256,
+      448,
+      512
+    ],
+    "route": "normal",
+    "M": 512,
+    "H": 4096,
+    "num_experts": 640,
+    "num_topk": 8,
+    "dtype": "bf16",
+    "smooth": "shared",
+    "seed": 0,
+    "init_count": 1,
+    "warmup": 5,
+    "graph_rounds": 10,
+    "tail_rounds": 5,
+    "result_note": "all 6 cases completed with correctness=passed; both nodes exited rc=0 and NPUs released; see r21_summary.csv / summary.json / CSVs",
+    "previous_attempt10_partial": "attempt10 (run 12290513_vc28r1zo) partial BS1-448 results preserved in same udma directory as attempt10_* files and report attempt10 section; attempt11 supersedes it with complete BS1-512 data"
+  },
+  "evidence": {
+    "r21_summary.csv": "clean vs stages summary all BS/ops generated by report_ep32_r20.py",
+    "dispatch_cores.csv": "per-rank/per-core dispatch profiling rows (tail 5 rounds)",
+    "combine_cores.csv": "per-rank/per-core combine profiling rows (tail 5 rounds)",
+    "summary.json": "full harness summary with all 32 ranks x 6 BS kernel_us samples and comparison metadata",
+    "summary.csv": "original run summary",
+    "ranks.csv": "original harness rank summary",
+    "cases.json": "R21 plan",
+    "rank_means.csv": "flattened per-rank mean/spread table all BS/ops/modes",
+    "attempt11_accuracy/": "per-case result.json with correctness=passed and comparison metadata (attempt11 full; attempt10 partial preserved under accuracy/)",
+    "accuracy_summary.json": "correctness/waits/profiled_replay summary all 6 BS",
+    "validation_checks.json": "automated protocol checks (dispatch/combine cores, cache, limitations)",
+    "cache/": "per-rank cache.json files all cases/ops clean+stages",
+    "raw_timeline_rank000_031.tar.gz": "sanitized rank 000-031 raw clock_alignment.json, replay_00.json, stages/stages_00.json, cache.json, result.json, progress_rank files (profiler replay_00 binary payload dirs excluded due size; retained on nodes in original run dir)",
+    "build/run logs": "sanitized gzip logs for both nodes (ROCE/libibverbs noise dropped)",
+    "jit_manifest_*.txt": "two-end JIT cache (tag g) sha256 manifests",
+    "plan_ep32_r21.txt": "plan output both nodes",
+    "stage_bs1_result.json.gz": "BS1 full result.json compressed",
+    "loaded_ranks/": "loaded_rank_000..031.json including installed library/shared library hashes"
+  },
+  "limitations": {
+    "numeric_accuracy_error_details": "R21 harness persists only correctness=passed + comparison metadata; no node-wise numeric max error or failed sample list was emitted because all checks passed.",
+    "unflushed_cache_control": "R21 protocol specifies cold-cache flushed graph timing only; no unflushed control / L2 regression gate is defined or emitted by R21 harness.",
+    "wheel_original_file": "pip install used a wheel built in clean step (build log sha256 recorded per node); wheel file itself was not retained on nodes after install; installed library hashes captured from loaded_rank_000/016."
+  }
+}

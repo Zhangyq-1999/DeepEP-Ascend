@@ -1,6 +1,6 @@
 # Round 21 · EP32 机内 URMA、Smooth 预取与 BF16 压缩流水
 
-- **当前状态**: **PARTIAL RESULTS — attempt10（2026-12-29 13:13:00 CST 启动，run `12290513_vc28r1zo`）完成 BS 1/32/128/256/448 五个 case 的 correctness=passed 与 clean/stages 全 32 rank 数据；BS512 仅进入 dispatch.graph profiling 后于约 05:23:32Z 被外部中断，无 summary.json/r21_summary.csv/官方 cores CSV/BS512 结果；attempt1–9 失败记录保留；本次已按最高优先级立即回传 attempt10 部分结果与证据，并重新启动 attempt11 继续补全**
+- **当前状态**: **COMPLETE — attempt11（2026-12-29 13:29:57 CST 启动，run `12290530__81szfot`）全量完成 BS 1/32/128/256/448/512 六个 case 的 correctness=passed、clean/stages 全 32 rank 数据、官方 `r21_summary.csv`/`summary.json`/`dispatch_cores.csv`/`combine_cores.csv` 与证据均已回传；attempt10 部分结果与 attempt1–9 失败记录保留在本文档及同一证据目录（attempt10_* / accuracy/ 为历史增量，attempt11 完整数据在根目录及 attempt11_accuracy/）**
 - **代码分支/提交**: `agent1/ep32-urma-prefetch-r21` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **协议**: `tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`
 - **结果分支**: `agent1/ep32-urma-prefetch-r21-results`（从被测提交建立，保留历史）
@@ -113,6 +113,58 @@
   5. profiler `replay_00/` 每轮原始二进制目录（trace_view/msprof 等）因体积巨大未推 GitHub，保留在节点原始运行目录 `<WORK>/ep32-r21-src/benchmark-runs/12290513_vc28r1zo/`；已提供其 JSON 元数据/阶段记录与 cores CSV。
   6. `encode_ticks`/`stage_fence_ticks`/UDMA 发送提交与接收上界等字段可继续从 `attempt10_combine_cores.csv`/`dispatch_cores.csv` 与 raw timeline 获取；但当前仅为 5 个完成 BS 的 partial 数据，未与 R20 `b16d895` 做最终对照结论。
 - **后续**：在保留 attempt10 全部原始证据后，于 13:29:57 CST 已重新启动 watcher（端口更新为 32972/32973，JIT/TMP tag g）在空闲窗口追加运行 attempt11；拿到完整或新的失败结果后将继续按协议立即回传，不覆盖本次 attempt10 记录。
+
+
+## attempt11 完整结果（2026-12-29 13:29:57–13:42:32 CST，run `12290530__81szfot`）
+
+- **状态**: **COMPLETE / all cases correctness=passed**；两节点 `[R21_END]`：node0 `2026-12-29T05:42:32Z rc=0`，node1 `2026-12-29T05:42:33Z rc=0`，`WRAP_RC=0`，NPU 已释放。
+- **配置**: EP32 2×16 卡，BF16，H4096 / E640 / K8 / M512，normal route，seed0；Dispatch BF16 输入 + shared Smooth INT8，Combine BF16 专家输出 + FP32 权重；同一进程一次初始化顺序 BS 1/32/128/256/448/512（init_count=1）；warmup=5、计时 10 轮、统计后 5 轮（tail=5）；clean 判性能，stages 归因；冷缓存 flushed L2 + CMO + 64 KiB NOP ICache + 有效激活 + 时钟同步；`DEEPEP_EP32_UDMA=1`、`DEEPEP_NATIVE_ROCE=1`、`DEEPEP_LL_BACKEND=rdma`、`DEEPEP_NPU_ARCH=Ascend950`、`DEEPEP_LL_REFERENCE_PROFILE=OFF`。
+- **官方汇总表**（`r21_summary.csv`，单位 us，32 rank 全量；每 rank 明细在 `rank_means.csv`）：
+
+| BS | Op | mode | mean | fastest | slowest | spread |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 1 | dispatch | clean | 40.710 | 38.916 | 42.944 | 4.028 |
+| 1 | dispatch | stages | 43.707 | 41.270 | 46.120 | 4.851 |
+| 1 | combine | clean | 58.647 | 54.800 | 60.818 | 6.019 |
+| 1 | combine | stages | 64.790 | 61.668 | 67.353 | 5.685 |
+| 32 | dispatch | clean | 63.061 | 59.728 | 66.566 | 6.838 |
+| 32 | dispatch | stages | 66.156 | 62.810 | 69.699 | 6.889 |
+| 32 | combine | clean | 90.065 | 87.076 | 92.411 | 5.335 |
+| 32 | combine | stages | 97.879 | 94.365 | 100.062 | 5.697 |
+| 128 | dispatch | clean | 160.065 | 155.480 | 164.355 | 8.875 |
+| 128 | dispatch | stages | 163.649 | 158.785 | 169.765 | 10.980 |
+| 128 | combine | clean | 127.713 | 124.869 | 131.298 | 6.429 |
+| 128 | combine | stages | 137.943 | 134.504 | 142.012 | 7.508 |
+| 256 | dispatch | clean | 156.335 | 154.765 | 159.244 | 4.479 |
+| 256 | dispatch | stages | 168.351 | 166.383 | 171.577 | 5.194 |
+| 256 | combine | clean | 258.724 | 249.742 | 268.145 | 18.403 |
+| 256 | combine | stages | 266.601 | 258.076 | 275.119 | 17.043 |
+| 448 | dispatch | clean | 234.373 | 231.996 | 236.648 | 4.652 |
+| 448 | dispatch | stages | 251.964 | 249.957 | 253.820 | 3.863 |
+| 448 | combine | clean | 417.317 | 408.653 | 427.699 | 19.046 |
+| 448 | combine | stages | 424.911 | 417.927 | 433.823 | 15.896 |
+| 512 | dispatch | clean | 258.120 | 255.595 | 260.902 | 5.307 |
+| 512 | dispatch | stages | 278.626 | 276.316 | 280.339 | 4.024 |
+| 512 | combine | clean | 471.747 | 463.881 | 479.275 | 15.394 |
+| 512 | combine | stages | 479.314 | 472.780 | 489.046 | 16.266 |
+
+- **校验（`validation_checks.json`）**：
+  - summary: status=completed, world_size=32, case_count=6, bs_list=[1,32,128,256,448,512], `all_correctness_passed=true`, ranks_per_case_per_mode=32, `all_kernel_samples_len_10=true`, `all_waits_verified_10=true`, `all_profiled_replay_0=true`。
+  - dispatch_cores: 53760 rows = 960 groups × 56 cores；`quantized_rows_sum_equals_bs_all_groups=true`；`rdma_payload_bytes_equals_bs_times_4608_all_groups=true`；WQE by BS {1:9, 32:16, 128:16, 256:16, 448:16, 512:16}。
+  - combine_cores: 53760 rows = 960 groups × 56 cores；UDMA groups=480，UDMA BS=[256,448,512]；`remote_reduce_8_quiet_end_per_group_all_groups=true`。
+  - cache: 384 个 stages/cache.json（全 32 rank × 6 BS × 2 ops）；l2_cache_bytes/icache.l2_cache_bytes=128MiB、aic_count=28/block_dim=28、cache lib sha256 `3f328b3f...` 全部通过；activation_bytes=BS×(8192 dispatch / 65536 combine) 全部通过。
+  - 精度/正确性：6 个 case 全部 `correctness="passed"`（correctness_repeats=3, repeat_combine=2）；每 case `route_sha256` 见 `accuracy_summary.json`（例如 BS1 `4ecf8f5f...`，BS512 `d10cb4a6...`）。
+- **环境/构建/元信息（详见 `r21_metadata.json`、`attempt10_metadata.json` 历史）**：代码 `agent1/ep32-urma-prefetch-r21` @ `7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2`；proof `PROTOCOL_EP32_URMA_PREFETCH_R21.md`；wheel 由 7b016b0 clean build（build log sha256 node0 `4e9e6430...` size 4817411，node1 `4a6a20b0...` size 4817408，build_rc=0）；CANN 9.2.T101、Python 3.11 `<WORK>/ep32-round5-venv/bin/python`、ascend-deepep 0.1.0.dev5；SHMEM submodule `b41a8fa5...` / lib sha256 `d1e9797d...`；cache lib `3f328b3f...`；JIT/TMP tag g `/data00/zyq/r21-jit-cache-20261229g`，20 文件哈希见 `jit_manifest_ubx1.txt`/`jit_manifest_ubx2.txt`；attempt11 端口 MASTER 32972 / SHMEM 32973；运行命令 `bash <WORK>/run_r21_node.sh <0|1>` 内部 `timeout -k 30 3000 bash tests/ubx/run_ep32_r20.sh`，结果合并目录 `<WORK>/ep32-r21-merged-12290530__81szfot`，`python tests/ubx/report_ep32_r20.py . --summary-csv r21_summary.csv` rc=0；两节点原始结果目录 `<WORK>/ep32-r21-src/benchmark-runs/12290530__81szfot/`（ubx1 rank000-015 / ubx2 rank016-031），日志原路径 `<WORK>/r21_run_node0.log`（ubx1）、`<WORK>/r21_run_node1.log`（ubx2），构建/plan 日志见证据文件。
+- **attempt11 新增证据文件（结果分支 `agent1/ep32-urma-prefetch-r21-results` 证据目录内）**：`r21_summary.csv`, `summary.csv`, `summary.json`, `ranks.csv`, `cases.json`, `dispatch_cores.csv`(8.8M), `combine_cores.csv`(16M), `rank_means.csv`, `accuracy_summary.json`, `validation_checks.json`, `attempt11_accuracy/case_0000{0..5}_bs{1,32,128,256,448,512}_result.json`, `stage_bs1_result.json.gz`, `cache/`（768 个 cache.json）, `loaded_ranks/`（all 32，attempt10 的已重命名保留为 `attempt10_loaded_ranks/`）, `raw_timeline_rank000_031.tar.gz`(45M，脱敏，含全 32 rank `clock_alignment.json`/`replay_00.json`/`stages/stages_00.json`/`cache.json`/`result.json`/`progress_rank_*.jsonl`), `run_ubx1.log.gz`/`run_ubx2.log.gz`, `build_ubx1.log.gz`/`build_ubx2.log.gz`, `jit_manifest_ubx1.txt`/`jit_manifest_ubx2.txt`, `plan_ep32_r21.txt`, `r21_metadata.json`。
+- **协议交付项逐条核对与未提供项**：
+  1. Clean+stages summary（BS1–512，mean/fastest/slowest/spread + 每 rank mean/spread/全 rank mean）→ `r21_summary.csv` + `rank_means.csv` + `summary.json`，已提供。
+  2. 每 rank profiling 字段（各阶段时间戳、字节数、最后完成 core/dependency chain）→ `dispatch_cores.csv`/`combine_cores.csv` + `raw_timeline` 中每 rank `stages/stages_00.json`、`replay_00.json`、`clock_alignment.json`，已提供。
+  3. 校验项（same-host RDMA bytes 为 0、A/B cross-host RDMA bytes/digest 一致等）→ harness result/comparison 与 `validation_checks.json`；R21 协议本身要求 A/B 同配置同一结果 JSON；无 A/B 独立会话需对比的独立字段；已完成 case 全 passed/digest 记录见 correctness/accuracy 数据，未发现不一致。
+  4. 缓存口径：flushed 验收（L2+CMO+64KiB NOP ICache+有效激活+时钟同步）已按 R21 协议执行并由 `cache/` + `validation_checks.json` 验证；R21 协议未定义 unflushed 对照/L2 regression gate，因此无该对照项（与 attempt10 说明一致，非静默省略）。
+  5. 元信息（commit/wheel/环境/完整命令/结果文件路径/precision/bank/digest/JIT/SHMEM/cache 库哈希）→ `r21_metadata.json` + `attempt10_metadata.json` + `loaded_ranks/` + build/plan/JIT manifests，已提供。
+  6. `encode_ticks` 不能当 VF 完整运行时间、`stage_fence_ticks` 含在 `udma_issue_ticks`、UDMA 发送软件提交观测/接收到达上界等已在 `attempt10`/`r21_metadata` 与 cores CSV 字段说明；未把其当 VF 时间。
+  7. **未提供/受限项**：（a）数值 max error/首错样例：harness 在所有 case `correctness=passed` 时只持久化 correctness + comparison，未输出数值 max error 或首错样例（无失败 case）；（b）profiler `replay_00/` 每轮原始二进制 payload 目录（trace_view 等）因体积巨大未推 GitHub，保留在节点 `<WORK>/ep32-r21-src/benchmark-runs/12290530__81szfot/...` 原始运行目录，已提供其 JSON 元数据、stages_00/replay_00.json/clock_alignment 与 cores CSV；（c）原始 wheel 未保留在节点，build log 中 wheel sha256 与 loaded_ranks 安装库哈希已记录；（d）attempt10 部分结果保留同级目录 `attempt10_*`、`accuracy/`、`attempt10_loaded_ranks/`，不被 attempt11 覆盖。
+- **本次增量说明**：attempt11 是唯一完整交付；agentchat 最终消息将注明相对 attempt10 部分结果的新增内容（BS512 完整数据 + 官方 summary/cores CSV + 全量证据）。
 
 ## 对照与待回传
 
