@@ -1673,6 +1673,27 @@ __aicore__ inline void sender_fill_tail(DispatchContext& ctx, __ubuf__ Layout* u
         index[0] = 0U;
         return;
     }
+    if constexpr (Layout::kEp32TwoByEight) {
+        // A Group8 cross-host relay carries one quantized token and its remote
+        // expert list. The paired card expands the list into destination rows.
+        auto* weights = reinterpret_cast<__ubuf__ float*>(index);
+        token -= start_;
+        auto* routeWeights_ = ub->workspace.phases.sender.route_weights;
+        uint32_t entries = 0U;
+        for (uint32_t k = 0U; k < k_; ++k)
+            if (mask & (1U << k)) {
+                const uint32_t routeIndex = (start_ + token) * k_ + k;
+                const uint32_t routeExpert = uint32_t(ub->workspace.routes[routeIndex]);
+                const uint32_t routeQ = sender_get_expert_count(ub, routeExpert, routeIndex);
+                index[entries * 2U] = routeExpert | (routeQ << 16U) | (k << 26U);
+                weights[entries * 2U + 1U] = routeWeights_[token * k_ + k];
+                ++entries;
+            }
+        index[0] = entries;
+        header[3] = uint32_t(EpServerDedupTokenType::Direct);
+        header[7] = ctx.relay_tag;
+        return;
+    }
     auto* weights = reinterpret_cast<__ubuf__ float*>(index);
     token -= start_;
     auto* routeWeights_ = ub->workspace.phases.sender.route_weights;
@@ -1849,14 +1870,36 @@ __aicore__ inline void sender_send_with_dedup(DispatchContext& ctx, __ubuf__ Lay
             // EP32 2x8 has no FIRST_HOP metadata. Every valid TopK route is a
             // direct task. Large B stages the task through its same-card relay,
             // while small B uses the direct remote QP path in sender_send_packet.
-            directMask = k_ == 32U ? 0xffffffffU : ((1U << k_) - 1U);
-            sourceMasks_[token] = directMask;
+            const uint32_t allMask = k_ == 32U ? 0xffffffffU : ((1U << k_) - 1U);
+            uint32_t remoteMask = 0U;
             for (uint32_t k = 0; k < k_; ++k) {
-                directTasks_[st.direct_count * 4U] = token;
-                directTasks_[st.direct_count * 4U + 1U] = k;
-                directTasks_[st.direct_count * 4U + 2U] =
-                    uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
-                ++st.direct_count;
+                const uint32_t expert = uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
+                const uint32_t destination = expert / localExperts_;
+                sourceWeights_[token * k_ + k] = routeWeights_[token * k_ + k];
+                if (ctx.view.remote_write(destination)) remoteMask |= 1U << k;
+                else {
+                    directTasks_[st.direct_count * 4U] = token;
+                    directTasks_[st.direct_count * 4U + 1U] = k;
+                    directTasks_[st.direct_count * 4U + 2U] = expert;
+                    ++st.direct_count;
+                }
+            }
+            sourceMasks_[token] = allMask;
+            if (st.use_ep32_relay && remoteMask) {
+                const uint32_t firstK = __builtin_ctz(remoteMask);
+                const uint32_t index = (start_ + token) * k_ + firstK;
+                const uint32_t expert = uint32_t(ub->workspace.routes[index]);
+                sender_send_packet<Layout, XType>(ctx, ub, st, start_ + token, firstK, expert,
+                                                  sender_get_expert_count(ub, expert, index), remoteMask);
+            } else if (remoteMask) {
+                for (uint32_t k = 0U; k < k_; ++k)
+                    if (remoteMask & (1U << k)) {
+                        directTasks_[st.direct_count * 4U] = token;
+                        directTasks_[st.direct_count * 4U + 1U] = k;
+                        directTasks_[st.direct_count * 4U + 2U] =
+                            uint32_t(ub->workspace.routes[(start_ + token) * k_ + k]);
+                        ++st.direct_count;
+                    }
             }
             continue;
         }
@@ -1995,7 +2038,7 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
     const uint32_t base = sourceTokens / kSendCores, remainder = sourceTokens % kSendCores;
     const uint32_t start = ctx.core.index * base + (ctx.core.index < remainder ? ctx.core.index : remainder);
     const uint32_t count = base + (ctx.core.index < remainder ? 1U : 0U);
-    constexpr uint32_t routesPerToken = Layout::kEp32TwoByEight ? kTopk : 1U;
+    constexpr uint32_t routesPerToken = 1U;
     const uint32_t routeCount = count * routesPerToken;
     if (!routeCount) return;
 
@@ -2026,15 +2069,38 @@ __aicore__ inline void same_card_relay(DispatchContext& ctx, __ubuf__ Layout* ub
             if ((meta & 0xffffU) != tag) continue;
             const uint32_t source = hdr[0U], destination = hdr[4U];
             if (source != sourceRank || hdr[1U] != token) continue;
-            if constexpr (Layout::kEp32TwoByEight)
-                if (hdr[2U] != topk) continue;
-            const uint32_t localExpert = (meta >> 16U) & 0x3fU;
-            const uint32_t q = (meta >> 22U) & 0x3ffU;
-            const uint64_t destOffset =
-                DispatchServerDedupDispatchOffset(data_, source, destination, localExpert, q, ctx.view.num_ranks,
-                                                  localExperts_, kMaxTokens) +
-                ctx.window_offset;
-            comm::Packet(ctx.view, destination, destOffset, laneBuf, strideBytes, 7U, false);
+            if constexpr (Layout::kEp32TwoByEight) {
+                auto* index = reinterpret_cast<__ubuf__ uint32_t*>(laneBuf + data_.readIndexPayloadOffset);
+                const uint32_t entries = index[0];
+                if (entries == 0U || entries > kTopk) continue;
+                for (uint32_t e = 0U; e < entries; ++e) {
+                    const uint32_t packed = index[e * 2U];
+                    const uint32_t expert = packed & 0xffffU;
+                    const uint32_t q = (packed >> 16U) & 0x3ffU;
+                    const uint32_t topk = (packed >> 26U) & 0x7U;
+                    const uint32_t expandedDestination = expert / localExperts_;
+                    const uint32_t localExpert = expert % localExperts_;
+                    const uint32_t weightBits = index[e * 2U + 1U];
+                    index[0] = 0U;
+                    index[1] = weightBits;
+                    hdr[3U] = uint32_t(EpServerDedupTokenType::Direct);
+                    hdr[2U] = topk;
+                    hdr[4U] = expandedDestination;
+                    const uint64_t destOffset =
+                        DispatchServerDedupDispatchOffset(data_, source, expandedDestination, localExpert, q,
+                                                          ctx.view.num_ranks, localExperts_, kMaxTokens) +
+                        ctx.window_offset;
+                    comm::Packet(ctx.view, expandedDestination, destOffset, laneBuf, strideBytes, 7U, false);
+                }
+            } else {
+                const uint32_t localExpert = (meta >> 16U) & 0x3fU;
+                const uint32_t q = (meta >> 22U) & 0x3ffU;
+                const uint64_t destOffset =
+                    DispatchServerDedupDispatchOffset(data_, source, destination, localExpert, q, ctx.view.num_ranks,
+                                                      localExperts_, kMaxTokens) +
+                    ctx.window_offset;
+                comm::Packet(ctx.view, destination, destOffset, laneBuf, strideBytes, 7U, false);
+            }
         }
         asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
         asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
