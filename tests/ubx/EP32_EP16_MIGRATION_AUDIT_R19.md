@@ -1,5 +1,7 @@
 # EP32 and latest EP16 migration audit R19
 
+> Current handoff on this branch: [Round 20](PROTOCOL_EP32_EP16_MIGRATION_R20.md). The following describes R19 only.
+
 R19 follows the comparison with EP16 `perf/ep16-combine-triples` at `8949092c`.
 
 ## Added in R19

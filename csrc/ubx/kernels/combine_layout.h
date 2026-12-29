@@ -23,11 +23,12 @@ inline bool BuildLayout(int64_t p, int64_t b, int64_t h, int64_t k, int64_t e, d
     // An exact Dispatch may return fewer expert rows (including zero). The
     // device checks this same bound before touching expert storage.
     const uint32_t rowLimit = uint32_t(uint64_t(expertRows) < capacity ? uint64_t(expertRows) : capacity);
-    const auto peak = PlanPutRows(rowLimit, b, h, k, EpCombineRecvCoreCount(coreNum), ubBytes);
+    const uint32_t group = UbxDispatch::LlGroupForWorld(uint32_t(p));
+    const uint32_t layoutRecv = CombinePartialReceiverCount(uint32_t(p), group, EpCombineRecvCoreCount(coreNum));
+    const auto peak = PlanPutRows(rowLimit, b, h, k, layoutRecv, ubBytes);
     if (!peak.lanes) return false;
     const uint64_t packet = (h * 2 + 479) / 480 * 512;
     uint64_t bytes = COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + b * k * packet + slots * packet;
-    const uint32_t group = UbxDispatch::LlGroupForWorld(uint32_t(p));
     if (CombineSameCardRelay(uint32_t(p), group))
         bytes += CombineSameCardRelayBytes(uint64_t(b), uint64_t(k), packet, group, coreNum, uint32_t(p));
     if (bytes > UbxDispatch::kEpServerDedupWindowUsableBytes ||

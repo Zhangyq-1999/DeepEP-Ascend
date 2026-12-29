@@ -1,0 +1,111 @@
+"""Summarize R20 cold graph timings and core timelines from both hosts."""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+from statistics import mean
+
+
+def core_rows(path, operation, batch, tail):
+    trace = json.loads(path.read_text())
+    layout = trace["layout"]
+    dispatch = operation == "dispatch"
+    begin = "kernel_entry" if dispatch else "entry"
+    end = "final_drain_end_PIPE_ALL" if dispatch else "end"
+    hz = layout["clock_hz"]
+    fields = layout["fields"]
+    cycles = hz / 1e6
+    if dispatch:
+        marks = ["send_count_begin", "send_count_issue_end", "prepack_begin", "prepack_end",
+                 "stripe_ready", "rdma_first_issue", "rdma_last_post", "rdma_quiet_begin", "rdma_quiet_end", "local_stripe_read",
+                 "paired_stripe_arrive", "mirror_remote_arrive", "mirror_local_arrive",
+                 "send_packets_issue_end", "recv_count_end", "receive_buffers_ready", "first_packet_ready",
+                 "rx_last_ready", "receive_final_PIPE_ALL_end"]
+        ticks = ["receive_packet_poll_accum_cycles", "receive_load_consume_submit_accum_cycles"]
+        counts = ["rdma_payload_bytes", "rdma_wqes", "quantized_rows", "expanded_rows", "mirror_rows",
+                  "fm_payload_bytes", "clos_payload_bytes", "mirror_payload_bytes", "self_payload_bytes"]
+    else:
+        marks = ["push_begin", "push_end", "route_post", "route_arrive", "first_wqe", "last_wqe",
+                 "fm_first", "fm_last", "clos_first", "clos_last", "partial_begin", "partial_end",
+                 "quiet_begin", "quiet_end", "source_begin", "output_done", "member_ready_first",
+                 "member_ready_last", "remote_ready_first", "remote_ready_last", "partial_send_first",
+                 "partial_send_last", "final_first_token", "final_last_token"]
+        marks += [prefix + str(i) for prefix in ("member_seen", "half_sent", "half_seen", "subtotal_post",
+                                                 "subtotal_seen", "final_end") for i in range(8)]
+        ticks = ["route_wait_ticks", "encode_ticks", "member_poll_ticks", "half_wait_ticks",
+                 "final_poll_ticks", "udma_quiet_ticks"]
+        counts = ["rdma_packets", "cross_host_rdma_bytes", "clos_bytes", "fm_bytes", "udma_rows",
+                  "udma_batches", "udma_bytes", "udma_quiets", "packed_members", "raw_members",
+                  "packed_returns", "raw_returns", "merged_returns", "partial_tokens", "final_tokens"]
+    samples = trace["samples"]
+    if len(samples) < tail:
+        raise ValueError(f"Incomplete trace in {path}")
+    for iteration, raw in enumerate(samples[-tail:], len(samples) - tail):
+        records = [dict(zip(fields, row)) for row in raw]
+        origin = min(row[begin] for row in records)
+        last = max(row[end] for row in records)
+        for core, row in enumerate(records):
+            if row["magic"] != layout["magic"] or row[end] < row[begin] or not row[begin]:
+                raise ValueError(f"Invalid stage record in {path}, sample {iteration}, core {core}")
+            if dispatch:
+                role = "receive" if core >= len(records) // 2 else "stripe" if core < 8 else "expand"
+            else:
+                role = ("remote_reduce", "remote_half", "local_half", "final", "scatter")[row["role"]]
+            out = dict(bs=batch, rank=trace["rank"], iteration=iteration, core=core, role=role,
+                       last_core=int(row[end] == last), entry_cycle=row[begin],
+                       start_us=(row[begin] - origin) / cycles, end_us=(row[end] - origin) / cycles)
+            for key in marks:
+                out[key + "_us"] = (row[key] - origin) / cycles if row[key] else ""
+            for key in ticks:
+                out[key + "_us"] = row[key] / cycles
+            for key in counts:
+                out[key] = row[key]
+            yield out
+
+
+def write_rows(path, rows):
+    with path.open("w", newline="") as stream:
+        writer = None
+        for row in rows:
+            if writer is None:
+                writer = csv.DictWriter(stream, fieldnames=list(row))
+                writer.writeheader()
+            writer.writerow(row)
+        if writer is None:
+            raise ValueError(f"No rows for {path}")
+
+
+def report(root):
+    data = json.loads((root / "summary.json").read_text())
+    if data["world_size"] != 32 or data["status"] != "completed":
+        raise ValueError("Expected a complete EP32 run")
+    summary = []
+    for op in ("dispatch", "combine"):
+        def rows():
+            for result in data["results"]:
+                bs = result["config"]["B"]
+                clean, staged = result[op], result[op + "_stages"]
+                base = root / f"case_{result['case_id']:05d}" / result["route"] / "clock_graph" / op
+                if result["correctness"] != "passed":
+                    raise ValueError(f"Missing accuracy check for BS{bs}")
+                for kind, perf in (("clean", clean), ("stages", staged)):
+                    if len(perf["ranks"]) != 32 or any(len(r["kernel_us"]) != 10 for r in perf["ranks"]):
+                        raise ValueError("Expected ten samples on each of 32 ranks")
+                    means = [mean(r["kernel_us"][-5:]) for r in perf["ranks"]]
+                    summary.append(dict(bs=bs, operation=op, mode=kind, mean_us=mean(means),
+                                        fastest_us=min(means), slowest_us=max(means),
+                                        spread_us=max(means)-min(means)))
+                for rank in range(32):
+                    path = base / f"rank_{rank:03d}"
+                    if not all((directory / "cache.json").is_file() for directory in (path, path / "stages")):
+                        raise ValueError(f"Missing cache evidence in {path}")
+                    yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
+        write_rows(root / f"{op}_cores.csv", rows())
+    write_rows(root / "r20_summary.csv", summary)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path, help="Merged run directory holding rank 0 through 31")
+    report(parser.parse_args().root)

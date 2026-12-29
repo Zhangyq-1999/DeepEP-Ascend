@@ -112,14 +112,16 @@ int main() {
                     const auto shape = deepep::ubx::v2_plan(world, tokens, 3584, 8, 512, cores, 16, maxUb);
                     assert(shape.capacityRows == uint64_t(world * tokens * std::min(8, 512 / world)));
                     assert(shape.remoteFirst == (world == 32 && tokens >= 32));
-                    const auto peak = UbxCombine::PlanPutRows(shape.capacityRows, tokens, 3584, 8, cores / 2, maxUb);
+                    const auto group = deep_ep::LlGroupForWorld(world);
+                    const auto recv = UbxCombine::CombinePartialReceiverCount(world, group, UbxCombine::EpCombineRecvCoreCount(cores));
+                    const auto peak = UbxCombine::PlanPutRows(shape.capacityRows, tokens, 3584, 8, recv, maxUb);
                     assert(shape.wholeTable == (peak.rows == shape.capacityRows));
                     const auto bytes = deepep::ubx::v2_tiling(world, tokens, 3584, 8, 512, dtype, 256, cores, 16, maxUb);
                     UbxCombine::EpServerDedupCombineTilingData td{};
                     std::memcpy(&td, bytes.data(), sizeof(td));
                     assert(td.bs == uint32_t(tokens) && td.h == 3584 && td.moeExpertNum == 512 && td.topK == 8);
                     assert(td.dtype == dtype && td.numMaxTokensPerRank == 256 && td.quantMode == 0);
-                    assert(td.tilingKey == (world <= 16 ? 4 : 16));
+                    assert(td.tilingKey == deep_ep::LlTilingKeyForWorld(world));
                 }
     for (unsigned budgetKiB : {200U, 216U, 240U}) {
         const unsigned ub = deepep::ubx::combine_ub_bytes(budgetKiB * 1024);
@@ -179,15 +181,16 @@ int main() {
             }
         }
     }
-    // Both spans admit three lanes here. Early tiling would only add scans.
+    // R19 enlarged per-QP SDK workspace. Wide rows can require additional
+    // tiling; assert the actual fit boundary, not the previous lane count.
     const auto wide = UbxCombine::PlanPutRows(3000, 64, 11520, 4, 28, 216*1024);
-    assert(wide.rows == 3000 && wide.lanes == 3);
-    assert(UbxCombine::FitPutRows(2048, 64, 11520, 4, 28, 216*1024).lanes == 3);
-    // With fewer cores and a larger hidden size, the receive arena cannot fit
-    // even the first 2048-row fallback. The same host/device planner halves it.
-    const auto capacity = deepep::ubx::v2_plan(32, 32, 12800, 4, 512, 16, 16, maxUb).capacityRows;
-    const auto reduced = UbxCombine::PlanPutRows(capacity, 32, 12800, 4, 8, maxUb);
-    assert(capacity == 4096 && reduced.rows == 1024 && reduced.lanes && reduced.receive.inputLanes);
+    assert(wide.rows && wide.rows <= 3000 && wide.lanes && wide.receive.inputLanes);
+    assert(UbxCombine::FitPutRows(wide.rows, 64, 11520, 4, 28, 216*1024).lanes == wide.lanes);
+    // Host rejects the shape that cannot fit the EP32 split receive arena.
+    bool wideRejected = false;
+    try { deepep::ubx::v2_plan(32, 32, 12800, 4, 512, 16, 16, maxUb); }
+    catch (const std::invalid_argument&) { wideRejected = true; }
+    assert(wideRejected);
     // Only the sender partition owns TERMINAL rows, including partial last tiles.
     for (unsigned cores : {16U, 28U, 56U, 64U}) {
         const auto senders = cores - UbxCombine::EpCombineRecvCoreCount(cores);
@@ -224,7 +227,9 @@ int main() {
     for (int rows : {0, 1, 239, 4096, 65536, 131072}) {
         const auto shape = deepep::ubx::v2_plan(32, 256, 3584, 8, 384, 56, 16, 216*1024, rows);
         assert(shape.capacityRows == unsigned(std::min(rows, 65536)));
-        assert(shape.wholeTable == (rows <= 4096));
+        const auto peak = UbxCombine::PlanPutRows(shape.capacityRows, 256, 3584, 8,
+            UbxCombine::CombinePartialReceiverCount(32, 8, UbxCombine::EpCombineRecvCoreCount(56)), 216*1024);
+        assert(shape.wholeTable == (peak.rows == shape.capacityRows));
     }
     int rejected = 0;
     try { deepep::ubx::v2_plan(32, 32, 3584, 8, 384, 56, 16, maxUb, -1); }

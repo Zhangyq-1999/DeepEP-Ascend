@@ -170,6 +170,8 @@ def comparison_metadata(args, world, m):
         per_iteration_device_alignment=alignment_protocol if clock_aligned else "none",
         clock_alignment=getattr(args, "clock_alignment_metadata", None),
         perf_enabled=not args.skip_perf_test,
+        cold_cache=bool(ep32_cache_path(args, world)),
+        ep32_udma=world == 32 and os.getenv("DEEPEP_EP32_UDMA") == "1",
         world_size=world,
         local_world_size=int(os.environ.get("LOCAL_WORLD_SIZE", args.num_processes)),
         case=case_config(args, m),
@@ -381,6 +383,8 @@ def make_parser():
         help="GetSystemCycle frequency; default 1GHz (ticks/1000 us)",
     )
     parser.add_argument("--dispatch-only", action="store_true")
+    parser.add_argument("--ep32-cache-lib", help="L2 / 64 KiB NOP library for EP32 graph acceptance")
+    parser.add_argument("--ep32-stages", action="store_true", help="Separate Dispatch and Combine profile replays")
     parser.add_argument("--repeat-combine", type=int, default=2)
     parser.add_argument(
         "--correctness-repeats", type=int, default=3, help="Fresh routes on the same Buffer; outside profiling"
@@ -695,6 +699,16 @@ def resolve_delay_counts(args):
             setattr(args, name, default)
 
 
+def ep32_cache_path(args, world):
+    """Cold graph replay is the default for EP32 Smooth INT8 acceptance."""
+    if getattr(args, "ep32_cache_lib", None):
+        return args.ep32_cache_lib
+    if (world == 32 and getattr(args, "backend", None) == "rdma" and getattr(args, "clock_align", False) and
+            args.clock_align_mode == "graph" and getattr(args, "smooth", "none") == "shared"):
+        return os.environ.get("SPOT_CACHE_LIB") or "libspot_cache_flush.so"
+    return None
+
+
 def validate_args(args, world):
     resolve_delay_counts(args)
     if any(isinstance(getattr(args, key), list) for key in MATRIX_FIELDS):
@@ -706,11 +720,16 @@ def validate_args(args, world):
                 values = {key: getattr(case, key) for key in MATRIX_FIELDS}
                 raise ValueError(f"Unsupported LL combination {values}: {exc}") from exc
         return max(capacities)
+    if ep32_cache_path(args, world) or getattr(args, "ep32_stages", False):
+        if world != 32 or args.backend != "rdma" or not args.clock_align or args.clock_align_mode != "graph":
+            raise ValueError("EP32 cache/profile runs require --backend rdma --clock-align --clock-align-mode graph")
+        if args.dispatch_only and args.ep32_stages:
+            raise ValueError("EP32 stages require an end-to-end run")
     if args.num_bytes != 8 << 30:
         raise ValueError("LL ST requires --num-bytes 8589934592 (exactly 8 GiB)")
     if getattr(args, "smooth", "none") != "none":
-        if args.dtype != "bf16" or not args.dispatch_only:
-            raise ValueError("Smooth ST requires --dtype bf16 --dispatch-only")
+        if args.dtype != "bf16" or (not args.dispatch_only and (world != 32 or args.backend == "mte")):
+            raise ValueError("Smooth requires BF16. End-to-end Smooth is enabled for EP32 RDMA.")
     if world not in (16, 32, 64, 128, 256):
         raise ValueError("LL ST requires EP16/32/64/128/256; EP8 would exercise HT, not LL")
     m = args.num_tokens if args.num_max_tokens_per_rank is None else args.num_max_tokens_per_rank
@@ -737,8 +756,8 @@ def validate_args(args, world):
         raise ValueError("Stage diagnostics require correctness checks")
     if args.clock_align:
         if getattr(args, "clock_align_mode", "stream") == "graph":
-            if not args.dispatch_only:
-                raise ValueError("Graph clock alignment requires --dispatch-only")
+            if not args.dispatch_only and not (world == 32 and args.backend == "rdma"):
+                raise ValueError("Graph clock alignment requires --dispatch-only outside EP32 RDMA")
             if args.do_cpu_sync != 0:
                 raise ValueError("Graph clock alignment requires --do-cpu-sync 0; host count reads cannot be captured")
             if not 1 <= args.clock_align_replays <= 16:
@@ -931,11 +950,14 @@ def fp8_scales(sources, tokens, hidden, scale_dtype):
     return bits.to(torch.int32).contiguous().view(torch.float32)
 
 
-def expected_combine(routes, rank, hidden, dtype, fp32_scales=False):
+def expected_combine(routes, rank, hidden, dtype, fp32_scales=False, smooth=None):
     import torch
 
     b, k = len(routes[rank]), len(routes[rank][0])
     x = payload([rank] * b, list(range(b)), hidden, dtype).float()
+    if smooth is not None:
+        quantized, scale = smooth_reference(x, smooth)
+        x = quantized.float() * scale
     if fp32_scales:
         x *= fp8_scales([rank] * b, list(range(b)), hidden, "float32").repeat_interleave(128, dim=1)[:, :hidden]
     expected = torch.zeros_like(x)
@@ -958,7 +980,10 @@ def prepare_experts(recv, counts, rank, experts, world, expert_dtype):
         expert = rank * (experts // world) + local
         block = values[start : start + count].float()
         if isinstance(recv, tuple) and recv[1].dtype == torch.float32:
-            block = block * recv[1][start : start + count].repeat_interleave(128, dim=1)[:, : values.shape[1]]
+            scale = recv[1][start : start + count]
+            if scale.shape[1] != 1:
+                scale = scale.repeat_interleave(128, dim=1)[:, : values.shape[1]]
+            block = block * scale
         output[start : start + count] = (block * ((expert % 4 + 1) / 4) + (expert % 3 - 1) / 8).to(expert_dtype)
         start += count
     return output
@@ -1737,7 +1762,7 @@ def finish_clock_alignment(state, args, operation, profile_dir):
     )
     if not hasattr(args, "clock_alignment_metadata"):
         args.clock_alignment_metadata = {}
-    args.clock_alignment_metadata[operation] = summary
+    args.clock_alignment_metadata[operation + ("_stages" if stage else "")] = summary
     return summary
 
 
@@ -1906,23 +1931,18 @@ def replay_with_profile(graph, stream, directory, iterations, operation, prepare
 
 
 def graph_replay_perf(root, iterations, operation):
-    """Extract Dispatch durations and prove the wait -> Dispatch order.
-
-    Both AOT and JIT task names map to the same logical Dispatch, so the same
-    extraction works for either build; nothing outside the two admitted names
-    is merged into the samples.
-    """
-    rows = profiler_kernel_records(root, (WAIT_PROFILER_ENTRY, *DISPATCH_PROFILER_ENTRIES))
+    """Extract only the target kernel and check the one-to-one clock waits."""
+    entries = ("combine_put_jit",) if operation == "combine" else DISPATCH_PROFILER_ENTRIES
+    kernel = "combine_put_jit" if operation == "combine" else DISPATCH_LOGICAL_NAME
+    rows = profiler_kernel_records(root, (WAIT_PROFILER_ENTRY, *entries))
     waits = [row for row in rows if row["logical"] == WAIT_PROFILER_ENTRY]
-    dispatches = [row for row in rows if row["logical"] == DISPATCH_LOGICAL_NAME]
-    if len(waits) != iterations or len(dispatches) != iterations:
-        raise ValueError(
-            f"Graph replay profiler saw {len(waits)} waits and {len(dispatches)} Dispatch tasks; "
-            f"expected {iterations} each in {root}"
-        )
-    if [row["logical"] for row in rows] != [WAIT_PROFILER_ENTRY, DISPATCH_LOGICAL_NAME] * iterations:
-        raise ValueError(f"Graph replay did not alternate wait -> Dispatch in {root}")
-    return [row["duration"] for row in dispatches]
+    tasks = [row for row in rows if row["logical"] == kernel]
+    if len(waits) != iterations or len(tasks) != iterations:
+        raise ValueError(f"Graph replay profiler saw {len(waits)} waits and {len(tasks)} {operation} tasks, "
+                         f"expected {iterations} each in {root}")
+    if [row["logical"] for row in rows] != [WAIT_PROFILER_ENTRY, kernel] * iterations:
+        raise ValueError(f"Graph replay did not alternate wait -> {operation.title()} in {root}")
+    return [row["duration"] for row in tasks]
 
 
 def expected_send_counts(entries, world):
@@ -2020,7 +2040,36 @@ def probe_capture_records(clear, replay, rows, *, iterations, cores, words, stri
     )
 
 
-def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, check=None, expected_counts=None):
+def dispatch_stage_layout(native):
+    reference = native.low_latency_reference_profile_layout()
+    fields = list(reference["words"])
+    fields[107] = "rdma_quiet_begin"
+    fields[108:128] = [
+        "prepack_begin", "prepack_end", "stripe_ready", "rdma_first_issue",
+        "rdma_last_post", "rdma_quiet_end", "rdma_payload_bytes", "rdma_wqes",
+        "local_stripe_read", "paired_stripe_arrive", "mirror_remote_arrive", "mirror_local_arrive",
+        "fm_payload_bytes", "clos_payload_bytes", "mirror_payload_bytes", "self_payload_bytes",
+        "expanded_rows", "mirror_rows", "rx_last_ready", "quantized_rows"
+    ]
+    return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000)
+
+
+def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
+    path.write_text(json.dumps(dict(layout=layout, rank=rank, samples=rows)))
+    fields = layout["fields"]
+    magic = fields.index("magic")
+    if any(row[magic] != layout["magic"] for batch in rows for row in batch):
+        raise AssertionError("Missing per-core stage record")
+    if expect_paired:
+        quiet = fields.index("rdma_quiet_end" if dispatch else "quiet_end")
+        for batch in rows:
+            owners = [i for i, row in enumerate(batch) if row[quiet]]
+            if owners != list(range(8)):
+                raise AssertionError(f"Expected eight paired RoCE owners, got {owners}")
+
+
+def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, check=None, expected_counts=None,
+                          activation=None, stage_handle=None):
     """Capture one wait+operation pair per iteration, then replay with a refreshed table.
 
     Preparation order is part of the protocol: resources, first compile, core
@@ -2033,8 +2082,8 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     import torch
     import torch_npu  # noqa: F401
 
-    if operation != "dispatch":
-        raise ValueError("Graph clock alignment covers dispatch only")
+    is_dispatch = operation == "dispatch"
+    stage = stage_handle is not None
     if bool(args.do_cpu_sync):
         raise ValueError("Graph clock alignment cannot capture host count reads")
     if not hasattr(torch.npu, "NPUGraph"):
@@ -2047,7 +2096,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     iterations = int(args.num_iters)
     if cores <= 0 or iterations < 1:
         raise ValueError("Graph clock alignment requires active AIV cores and positive iterations")
-    if expected_counts is None and check is not None:
+    if is_dispatch and expected_counts is None and check is not None:
         raise ValueError("Graph clock alignment needs the expected count output with a payload check")
     device = f"npu:{runtime.device}"
     stream = runtime.stream
@@ -2056,7 +2105,20 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     directory = (
         Path(args.run_directory) / f"case_{args.case_id:05d}" / mode / "clock_graph" / operation / f"rank_{rank:03d}"
     )
+    if stage:
+        directory = directory / "stages"
     directory.mkdir(parents=True, exist_ok=True)
+    prepare_cache = None
+    cache_lib = ep32_cache_path(args, world)
+    if cache_lib:
+        helpers = runpy.run_path(str(Path(__file__).resolve().parents[1] / "ubx" / "ep32_l2_cache.py"))
+        prepare_cache = helpers["AcceptanceCache"](cache_lib, activation)
+        (directory / "cache.json").write_text(json.dumps(prepare_cache.metadata(), indent=2))
+    if stage:
+        layout = dispatch_stage_layout(native) if is_dispatch else native.ubx_combine_profile_layout()
+        count = iterations * cores * layout["words"]
+        memory = torch.zeros(count + 63, dtype=torch.int64, device=device)
+        stages = memory.narrow(0, (-memory.data_ptr()) % 512 // 8, count).view(iterations, cores, layout["words"])
     # The captured scalar tag cannot change on replay; replay identity stays on
     # the Host side, next to the per-replay sentinel refill.
     batch_tag = 1
@@ -2064,9 +2126,38 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     deadlines = torch.zeros((iterations,), dtype=torch.int64, device=device)
     records = torch.full((iterations, cores, stride_words), -1, dtype=torch.int64, device=device)
 
+    def enqueue(index, measuring):
+        def before_target(tensors=None):
+            if stage and is_dispatch:
+                tensors["ep32_stages"] = stages[index]
+            if prepare_cache is not None:
+                prepare_cache()
+            if measuring:
+                native.low_latency_clock_wait_table(
+                    runtime.native, deadlines, iterations, index, records, batch_tag, True, stream.npu_stream
+                )
+
+        # Dispatch converts TopK IDs to int32. Capture that conversion *before*
+        # preparing the caches so the clock release directly precedes the kernel.
+        if is_dispatch and (prepare_cache is not None or stage):
+            buffer._ep32_graph_step = before_target
+            try:
+                return invoke()
+            finally:
+                del buffer._ep32_graph_step
+        if stage:
+            stage_handle._ubx_profile = stages[index]
+        try:
+            before_target()
+            return invoke()
+        finally:
+            if stage:
+                del stage_handle._ubx_profile
+
     completion_boundary(args)
-    for _ in range(max(1, args.warmup)):
-        invoke()
+    with torch.npu.stream(stream):
+        for _ in range(max(1, args.warmup)):
+            enqueue(0, False)
     torch.npu.synchronize()
     with torch.npu.stream(stream):
         # First compile, core pinning and a wait launch before capture starts.
@@ -2080,10 +2171,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     captured = []
     with torch.npu.graph(graph, stream=stream):
         for index in range(iterations):
-            native.low_latency_clock_wait_table(
-                runtime.native, deadlines, iterations, index, records, batch_tag, True, stream.npu_stream
-            )
-            captured.append(invoke())
+            captured.append(enqueue(index, True))
     torch.npu.synchronize()
 
     def replay_graph():
@@ -2160,9 +2248,11 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
             )
 
             with torch.npu.stream(stream):
+                if stage:
+                    stages.zero_()
                 records.fill_(-1)  # a missing write must never look like valid evidence
                 deadlines.copy_(torch.tensor(table, dtype=torch.int64, device=device))
-                if captured:
+                if captured and is_dispatch:
                     fill_count_sentinels(captured)
             # Same-stream ordering makes the refreshed table, sentinels and
             # counts visible to the replay without an extra storage flush.
@@ -2188,7 +2278,19 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
                 rank=rank,
                 label=f"replay {replay_id}",
             )
-            checked = verify_graph_outputs(captured, expected_counts, check, rank, replay_id) if captured else 0
+            if is_dispatch:
+                checked = verify_graph_outputs(captured, expected_counts, check, rank, replay_id) if captured else 0
+            else:
+                checked = 0
+                if check is not None:
+                    for item in captured:
+                        check(item)
+                        checked += 1
+            if stage:
+                save_ep32_stages(
+                    directory / f"stages_{replay_id:02d}.json", layout, rank, stages.cpu().tolist(),
+                    dispatch=is_dispatch, expect_paired=args.hidden == 4096 and args.num_topk == 8 and cores > 32,
+                )
         except Exception:
             (directory / f"replay_{replay_id:02d}_failure.json").write_text(
                 json.dumps(
@@ -2219,7 +2321,8 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
         )
         if samples is not None:
             gathered = host_gather(args, samples, f"{operation}.graph.perf.{replay_id}")
-            perf = summarize_kernel(gathered, DISPATCH_LOGICAL_NAME, args.perf_tail)
+            perf = summarize_kernel(gathered, DISPATCH_LOGICAL_NAME if is_dispatch else "combine_put_jit",
+                                    args.perf_tail)
             perf.update(profiled_replay=replay_id, waits_verified=iterations, record_stride_bytes=stride_words * 8)
 
     stripped = [
@@ -2278,7 +2381,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
     )
     if not hasattr(args, "clock_alignment_metadata"):
         args.clock_alignment_metadata = {}
-    args.clock_alignment_metadata[operation] = summary
+    args.clock_alignment_metadata[operation + ("_stages" if stage else "")] = summary
     return summary
 
 
@@ -2671,6 +2774,7 @@ def run_case(buffer, args, rank, world, m, mode):
                 if args.skip_check
                 else (lambda output: verify_dispatch(output[0], output[3], entries, args, world, m)),
                 expected_counts=expected_send_counts(entries, world),
+                activation=x,
             )
             result["clock_alignment"] = clock_summary
             if clock_summary.get("performance") is not None:
@@ -2703,6 +2807,7 @@ def run_case(buffer, args, rank, world, m, mode):
             args.hidden,
             expert_dtype,
             fp32_scales=args.dtype == "fp8" and args.fp8_scale_dtype == "float32",
+            smooth=smooth_table(args.num_experts, args.hidden, args.smooth) if smooth is not None else None,
         )
         if not args.skip_check
         else None
@@ -2742,7 +2847,32 @@ def run_case(buffer, args, rank, world, m, mode):
         "backend": "ll",
         "config": case_config(args, m),
     }
-    if not args.skip_perf_test or diagnostic_requested(args):
+    if args.clock_align and args.clock_align_mode == "graph":
+        progress("dispatch.graph")
+        for stage in ([False, True] if args.ep32_stages else [False]):
+            summary = graph_clock_alignment(
+                buffer, dispatch, args, "dispatch", rank, world, mode,
+                check=lambda output: verify_dispatch(output[0], output[3], entries, args, world, m, routes),
+                expected_counts=expected_send_counts(entries, world), activation=x, stage_handle=buffer if stage else None)
+            if summary["performance"] is not None:
+                result["dispatch_stages" if stage else "dispatch"] = summary["performance"]
+        completion_boundary(args)
+        recv, _, _, handle, event = dispatch()
+        event.current_stream_wait()
+        torch.npu.synchronize()
+        expert_output = prepare_experts(recv, counts, rank, args.num_experts, world, expert_dtype)
+        live = expert_output[:sum(counts)]
+        def graph_combine():
+            return combine(expert_output, handle, topk_weights=None)
+        progress("combine.graph")
+        for stage in ([False, True] if args.ep32_stages else [False]):
+            summary = graph_clock_alignment(
+                buffer, graph_combine, args, "combine", rank, world, mode,
+                check=None if args.skip_check else check_timed_combine,
+                activation=live, stage_handle=handle if stage else None)
+            if summary["performance"] is not None:
+                result["combine_stages" if stage else "combine"] = summary["performance"]
+    elif not args.skip_perf_test or diagnostic_requested(args):
         if rank == 0:
             print(f"[LL ST] timing dispatch/combine: warmup={args.warmup}, iterations={args.num_iters}", flush=True)
         perf = sample_operation(
@@ -2808,6 +2938,11 @@ def worker(local_rank, args):
         raise RuntimeError("Installed wheel has no LL native entry; rebuild and install the migrated package")
     if args.clock_align and getattr(args, "clock_align_mode", "stream") == "graph":
         clock_wait_table_contract(native)
+        if args.ep32_stages and native.low_latency_reference_profile_enabled:
+            raise RuntimeError("Build R20 with DEEPEP_LL_REFERENCE_PROFILE=OFF for separate clean and stage JITs")
+        cache_lib = ep32_cache_path(args, world)
+        if cache_lib and not Path(cache_lib).is_file():
+            raise FileNotFoundError(f"Cold graph requires libspot_cache_flush.so, got {cache_lib}")
     validate_native_cases(native, cases, world)
     control = None
     if args.group_backend == "tcpstore":
@@ -2891,6 +3026,8 @@ def worker(local_rank, args):
         agree_check(reserve_directory, args, rank)
         directories = host_gather(args, run_directory[0], "run_directory.all_gather")
         args.run_directory = directories[0]
+        # Nodes may have separate filesystems with the same working directory.
+        Path(args.run_directory).mkdir(parents=True, exist_ok=True)
         modes = (args.route,)
 
         def save_plan():
@@ -2985,9 +3122,9 @@ def worker(local_rank, args):
         if rank == 0:
             if args.clock_align and getattr(args, "clock_align_mode", "stream") == "graph":
                 clock_note = (
-                    "one captured wait+Dispatch pair per iteration; each replay re-anchors the affine "
+                    "one captured wait+target pair per iteration; each replay re-anchors the affine "
                     "clock model, refreshes the deadline table at the captured address and is verified "
-                    "against its own per-core records; the profiled replay yields Dispatch durations"
+                    "against its own per-core records; only target kernel durations enter the measurement"
                 )
             elif args.clock_align:
                 clock_note = "fresh four-timestamp calibration and one device sleep-at before every measured call"
@@ -3077,6 +3214,9 @@ def main(argv=None):
                     "case_count": len(cases),
                     "cases": cases,
                     "sampling": dict(
+                        cache_library=ep32_cache_path(args, world),
+                        cache_steps=(["l2_read", "l2_d2d", "l2_cmo", "activation_cmo", "icache_nop_64k",
+                                      "clock_wait", "target"] if ep32_cache_path(args, world) else []),
                         protocol=sampling_protocol(args),
                         exp_prefix_repeats=(
                             int(args.clock_align_graph_exp_prefix)

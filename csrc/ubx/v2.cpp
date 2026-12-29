@@ -40,10 +40,10 @@ PutLaunchPlan v2_plan(int world, int tokens, int hidden, int topk, int experts, 
 std::array<uint8_t, 16> v2_tiling(int world, int tokens, int hidden, int topk, int experts, uint8_t dtype, int capacity,
                                   uint32_t cores, uint32_t ranks_per_host, uint32_t ub_bytes)
 {
-    v2_plan(world, tokens, hidden, topk, experts, cores, ranks_per_host, ub_bytes);
-    if (capacity < tokens || capacity > (world == 16 ? int(deep_ep::kEp16MaxTokens) : 65535) ||
+    if (tokens < 1 || capacity < tokens || capacity > (world == 16 ? int(deep_ep::kEp16MaxTokens) : 65535) ||
         (dtype != UbxDispatch::DISPATCH_DEDUP_DATA_TYPE_BFP16 && dtype != UbxDispatch::DISPATCH_DEDUP_DATA_TYPE_FP16))
         throw std::invalid_argument("Invalid UBX Combine capacity or dtype");
+    v2_plan(world, world == 32 ? capacity : tokens, hidden, topk, experts, cores, ranks_per_host, ub_bytes);
     UbxCombine::EpServerDedupCombineTilingData data{};
     data.bs = tokens;
     data.h = hidden;

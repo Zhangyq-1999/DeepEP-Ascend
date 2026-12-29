@@ -231,3 +231,36 @@ class ICacheFlusher:
             "block_dim": self.aic_count,
             "l2_cache_bytes": self.l2_cache_bytes,
         }
+
+
+class AcceptanceCache:
+    """Capture flush, CMO on live activations, and a 64 KiB instruction sweep."""
+
+    def __init__(self, lib_path, activation):
+        import torch
+
+        if isinstance(activation, tuple):
+            activation = activation[0]
+        if not activation.is_contiguous():
+            raise ValueError("CMO activation must be contiguous")
+        self.activation = activation
+        self.size = activation.numel() * activation.element_size()
+        self.l2 = L2CacheFlusher(lib_path, activation.device)
+        sink = torch.empty(1024 * 1024, dtype=torch.uint8, device=activation.device)
+        self.nop = ICacheFlusher(lib_path, sink, self.l2.aic_count, self.l2.l2_bytes)
+
+    def __call__(self):
+        import torch_npu
+
+        self.l2()
+        if self.size:
+            stream = int(torch_npu.npu.current_stream().npu_stream)
+            rc = self.l2._cmo_fn(ctypes.c_void_p(self.activation.data_ptr()), self.size,
+                                 ACL_RT_CMO_TYPE_PREFETCH, ctypes.c_void_p(stream))
+            if rc:
+                raise RuntimeError(f"CMO activation reload failed with {rc}")
+        self.nop()
+
+    def metadata(self):
+        return dict(l2=self.l2.metadata(), activation_bytes=self.size, prefetch="aclrtCmoAsync",
+                    icache=self.nop.metadata())

@@ -536,6 +536,15 @@ void bind_low_latency(py::module_& module)
         void* input_scales =
             smooth_int8 ? smooth_ptr : (fp8 ? get("scales", {b, (h + 127) / 128}, scale_dtype) : nullptr);
         void* profile_out = reference_profile(tensors, cores);
+        if (tensors.contains("ep32_stages")) {
+            if (!session.ll_rdma() || session.world() != 32 || profile_out)
+                throw std::invalid_argument("Invalid EP32 Dispatch stage capture");
+            profile_out = get("ep32_stages", {cores, profile::kWordsPerCore}, "int64");
+            auto out = py::reinterpret_borrow<py::object>(tensors["ep32_stages"]);
+            if (reinterpret_cast<uintptr_t>(profile_out) % 512U ||
+                !out.attr("device").attr("__eq__")(tensors["input"].attr("device")).cast<bool>())
+                throw std::invalid_argument("EP32 stages require aligned memory on the input NPU");
+        }
         if (ep16) {
             if (profile_out != nullptr)
                 throw std::invalid_argument("EP16 Dispatch does not support reference-profile capture");
@@ -561,7 +570,7 @@ void bind_low_latency(py::module_& module)
         if (session.combine_only()) throw std::invalid_argument("LL requires a dense-channel Session");
         ubx::PutLaunchPlan put_plan{};
         const bool pair8 = session.ll_rdma() && session.world() == 16;
-        const int pitch = pair8 ? capacity : b;
+        const int pitch = (pair8 || (session.ll_rdma() && session.world() == 32)) ? capacity : b;
         if (!stream_address || session.capacity() != deep_ep::kEpServerDedupPeerBytes ||
             (dtype != "bfloat16" && dtype != "float16") || b < 0 || (!pair8 && !b) || capacity < b) {
             throw std::invalid_argument("Invalid LL combine dtype, shape, workspace or stream");
@@ -618,6 +627,9 @@ void bind_low_latency(py::module_& module)
             args.sourceMask = get("source_mask", {capacity}, "int32");
             args.tilingData = get("tiling", {sizeof(CombineDedup::EpServerDedupCombineTilingData)}, "uint8");
         }
+        uint8_t* source_ids = nullptr;
+        if (session.world() == 32 && tensors.contains("source_ids"))
+            source_ids = get("source_ids", {b, k}, "int64");
         uint8_t* ubx_profile = nullptr;
         if (tensors.contains("ubx_profile") && !tensors["ubx_profile"].is_none()) {
             if (pair8)
@@ -638,7 +650,7 @@ void bind_low_latency(py::module_& module)
                 reinterpret_cast<void*>(stream_address), cores, session.world(), b, ub_bytes, h, k, e,
                 dtype == "bfloat16", put_plan, args.commArgs, args.expertOut, args.destinationIndex, args.sendCounts, args.expertScales,
                 args.tokenType, args.relayReadIndex, args.sourceMask, args.yOut, args.tilingData, pitch, lengths,
-                ubx_profile);
+                ubx_profile, source_ids, session.ep32_udma());
         } else {
             combine_server_dedup_kernel_do(reinterpret_cast<void*>(stream_address), &args);
         }

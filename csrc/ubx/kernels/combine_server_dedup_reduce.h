@@ -1,7 +1,10 @@
 // Copyright (c) 2026, Lu Lu
 #pragma once
 
+#include <c_api/reg_compute/compute/reg_mask.h>
+#include <c_api/reg_compute/compute/reg_broadcast.h>
 #include <c_api/reg_compute/load/loadalign.h>
+#include <c_api/reg_compute/store/storealign.h>
 #include <c_api/reg_compute/reg_convert.h>
 #include <c_api/reg_compute/compute/reg_arith.h>
 

@@ -89,7 +89,7 @@ public:
         work_ = Allocate<float>(EpCombineM5WorkBytes(h, k));
         sumFlags_ = Allocate<float>(32U);
         if (sameCard_) {
-            for (uint32_t i = 0U; i < 8U; ++i) markerUb_.SetValue(i, i == 0U ? relayTag_ : 0U);
+            for (uint32_t i = 0U; i < 8U; ++i) markerUb_.SetValue(i, i == 0U ? relayTag_ : (i == 1U ? ~relayTag_ : 0U));
             Sync<HardEvent::S_MTE3>();
         }
         rdmaBatch_->EnablePrepare();
@@ -525,6 +525,7 @@ private:
         GlobalTensor<uint32_t> dst;
         dst.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(args_->peerMems[pair] + relayMarker_ +
                                                               uint64_t(slot) * CombineSameCardSlotBytes()));
+        dst.SetL2CacheHint(CacheMode::CACHE_MODE_DISABLE);
         DataCopy(dst, markerUb_, CombineSameCardSlotBytes() / 4U);
     }
 

@@ -150,6 +150,11 @@ static void __instantiate_kernel() {{
     source += "SK_BIND(dispatch_jit, 0, dispatch_jit_sk0, dispatch_jit_sk1, dispatch_jit_sk2, dispatch_jit_sk3);\n";
     deep_jit::ascend::CompilerOptions options;
     options.extra_bisheng_flags = dispatch_flags();
+#ifndef DEEPEP_LL_REFERENCE_PROFILE
+    // Separate JIT identities. The regular wheel needs no trace build.
+    if (rdma && num_ranks == 32 && profile_out)
+        source.insert(0, "#define DEEPEP_EP32_STAGES 1\n");
+#endif
     if (rdma && num_ranks == 16) {
         // 仅设备特化解析单文件 EP16 实现；hidden/capacity 由模板实参传入。
         options.extra_bisheng_flags.emplace_back("-DDEEPEP_EP16_DISPATCH=1");

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Start once on each host from the matching installation of the public branch.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export DEEPEP_LL_BACKEND=rdma
+export DEEPEP_EP32_UDMA="${DEEPEP_EP32_UDMA:-1}"
+export DEEPEP_LL_RUN_REVISION="$(git rev-parse HEAD)"
+export DEEPEP_LL_RUN_DIRTY="$(git status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+plan=()
+if [[ "${1:-}" == --plan ]]; then
+    plan=(--plan)
+    shift
+    NODE_RANK="${NODE_RANK:-0}"
+else
+    : "${MASTER_ADDR:?set rank-zero address}" "${MASTER_PORT:?set TCPStore port}"
+    : "${NODE_RANK:?0 or 1}" "${DEEPEP_SHMEM_ENDPOINT:?set SHMEM endpoint}"
+    : "${SPOT_CACHE_LIB:?set absolute path to moe-comm-bench libspot_cache_flush.so}"
+    [[ -r "$SPOT_CACHE_LIB" ]] || { echo "Missing cache library: $SPOT_CACHE_LIB" >&2; exit 2; }
+fi
+[[ "$DEEPEP_EP32_UDMA" =~ ^[01]$ && "$NODE_RANK" =~ ^[01]$ ]] || exit 2
+# Standalone node launcher, not a torchrun child.
+unset LOCAL_RANK LOCAL_WORLD_SIZE RANK WORLD_SIZE
+if [[ $# == 0 ]]; then set -- 1 32 128 256 448 512; fi
+for bs in "$@"; do [[ "$bs" =~ ^[1-9][0-9]*$ ]] && (( bs <= 512 )) || exit 2; done
+exec "${PYTHON:-python3}" tests/elastic/test_ep_low_latency.py "${plan[@]}" \
+    --backend rdma --group-backend tcpstore --num-nodes 2 --num-processes 16 --node-rank "$NODE_RANK" \
+    --num-tokens "$@" --num-max-tokens-per-rank 512 --num-bytes 8589934592 \
+    --hidden 4096 --num-experts 640 --num-topk 8 --dtype bf16 --smooth shared --route normal --seed 0 \
+    --do-cpu-sync 0 --do-handle-copy 0 --warmup 5 --num-iters 10 --perf-tail 5 \
+    --clock-align --clock-align-mode graph --clock-align-lead-us 2000000 --clock-align-interval-us 50000 \
+    --clock-align-replays 1 --ep32-cache-lib "${SPOT_CACHE_LIB:-libspot_cache_flush.so}" --ep32-stages

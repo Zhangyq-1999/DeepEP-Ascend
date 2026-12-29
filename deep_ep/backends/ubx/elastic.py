@@ -104,6 +104,11 @@ def combine(
                         cached = (key, buffer._upload_low_latency(tiling, x.device))
                         handle._ubx_combine_tiling = cached
                     tensors["tiling"] = cached[1]
+                    if runtime.world_size == 32:
+                        tensors["source_ids"] = handle.topk_idx
+                    profile = getattr(handle, "_ubx_profile", None)
+                    if profile is not None:
+                        tensors["ubx_profile"] = profile
                     for name in ("source_weights", "token_type", "relay_read_index", "source_mask"):
                         tensors[name] = getattr(handle, name)
                 retained = (*tensors.values(), *biases, handle)

@@ -15,7 +15,8 @@ def test_member_preload_preserves_order_and_lane_bounds(tmp_path):
     kernels = Path(__file__).resolve().parents[2] / "csrc/ubx/kernels"
     partial = (kernels / "combine_server_dedup_partial.h").read_text()
     methods = partial[partial.index("    __aicore__ inline void Load(uint32_t row,"):
-                      partial.index("    template <class T>\n    __aicore__ inline void Aggregate(")]
+                      partial.index("    template <class T>\n    __aicore__ inline void AggregateScalar(")]
+    methods = "\n".join(line for line in methods.splitlines() if "prof_->" not in line)
     wire = (kernels / "combine_stage_wire.h").read_text()
     wire = wire[wire.index("__aicore__ inline void LoadStageWire("):wire.index("}  // namespace UbxCombine")]
     source = r"""

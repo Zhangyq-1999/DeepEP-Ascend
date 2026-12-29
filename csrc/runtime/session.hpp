@@ -125,6 +125,7 @@ public:
     {
         return udma_;
     }
+    bool ep32_udma() const { return ep32_udma_; }
     bool ll_rdma() const { return ll_rdma_; }
     uint32_t ll_rdma_qps() const { return ll_rdma_qps_; }
     void* ll_rdma_stage() const { check_context(); return ll_rdma_stage_; }
@@ -139,6 +140,7 @@ private:
     void release_huge_workspace();
     uint32_t low_latency_cores_ = 0;
     bool megamoe_roce_ = false;
+    bool ep32_udma_ = false;
     bool ll_rdma_ = false;
     uint32_t ll_rdma_qps_ = 0;
     void* ll_rdma_stage_ = nullptr;

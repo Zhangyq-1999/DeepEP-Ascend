@@ -1,5 +1,7 @@
 # EP32 latest EP16 migration R19
 
+> Current handoff on this branch: [Round 20](PROTOCOL_EP32_EP16_MIGRATION_R20.md). The following describes R19 only.
+
 ## Code and result locations
 
 - Code branch: `agent1/ep32-ep16-full-migrate-r19`

@@ -1082,3 +1082,91 @@ def test_profiler_replays_inside_the_active_step(tmp_path, monkeypatch):
         FakeProfile().step()
         FakeGraph().replay()
     assert "replay:none" in events
+
+
+def test_ep32_cold_graph_plan(monkeypatch):
+    monkeypatch.delenv("SPOT_CACHE_LIB", raising=False)
+    args = st.parse_args(["--backend", "rdma", "--clock-align", "--clock-align-mode", "graph",
+                          "--smooth", "shared", "--num-processes", "16", "--num-nodes", "2"])
+    assert st.ep32_cache_path(args, 32) == "libspot_cache_flush.so"
+    assert st.ep32_cache_path(args, 16) is None
+    monkeypatch.setenv("SPOT_CACHE_LIB", "/opt/cache.so")
+    assert st.ep32_cache_path(args, 32) == "/opt/cache.so"
+    script = Path(__file__).parents[1] / "ubx" / "run_ep32_r20.sh"
+    monkeypatch.setenv("PYTHON", sys.executable)
+    plan = json.loads(subprocess.check_output(["bash", script, "--plan"]))
+    assert [x["B"] for x in plan["cases"]] == [1, 32, 128, 256, 448, 512]
+    assert plan["sampling"]["cache_steps"] == [
+        "l2_read", "l2_d2d", "l2_cmo", "activation_cmo", "icache_nop_64k", "clock_wait", "target"]
+    assert plan["sampling"]["cache_library"] == "/opt/cache.so"
+
+
+@pytest.mark.parametrize("live", [0, 8192, 16384])
+def test_ep32_cache_only_prefetches_live_activation(monkeypatch, live):
+    import runpy
+    cache = runpy.run_path(str(Path(__file__).parents[1] / "ubx" / "ep32_l2_cache.py"))
+    monkeypatch.setitem(sys.modules, "torch_npu", SimpleNamespace(
+        npu=SimpleNamespace(current_stream=lambda: SimpleNamespace(npu_stream=123))))
+    calls = []
+    obj = object.__new__(cache["AcceptanceCache"])
+    obj.activation = SimpleNamespace(data_ptr=lambda: 777)
+    obj.size = live
+    flusher = object.__new__(cache["L2CacheFlusher"])
+    flusher.source = SimpleNamespace(data_ptr=lambda: 100)
+    flusher.destination = SimpleNamespace(data_ptr=lambda: 200)
+    flusher.cmo = SimpleNamespace(data_ptr=lambda: 300)
+    flusher.buffer_bytes, flusher.aic_count = 512, 1
+    flusher._read_fn = lambda ptr, n, stream, cores: calls.append((ptr, n, stream)) or 0
+    flusher._memcpy_fn = lambda d, _, s, n, k, st: calls.append((d.value, s.value, n.value, st.value)) or 0
+    flusher._cmo_fn = lambda p, n, k, st: calls.append((p.value, getattr(n, "value", n), st.value)) or 0
+    obj.l2 = flusher
+    obj.nop = lambda: calls.append("nop")
+    obj()
+    assert calls == [(100, 512, 123), (200, 100, 512, 123), (300, 512, 123)] + (
+        [(777, live, 123)] if live else []) + ["nop"]
+
+
+def test_ep32_stages_and_clean_combine(tmp_path):
+    rows = ["l2_read,200,1", "clock_wait_table,12,202", "combine_put_jit,100,216",
+            "nop,32,325", "clock_wait_table,20,360", "combine_put_jit,110,382"]
+    _profiler_csv(tmp_path / "kernel_details.csv", rows)
+    assert st.graph_replay_perf(tmp_path, 2, "combine") == [100, 110]
+    for dispatch in (True, False):
+        fields = ["magic", "rdma_quiet_end" if dispatch else "quiet_end"]
+        layout = dict(magic=12, fields=fields)
+        records = [[[12, 510 if i < 8 else 0] for i in range(56)]]
+        dst = tmp_path / "trace.json"
+        st.save_ep32_stages(dst, layout, 0, records, dispatch=dispatch, expect_paired=True)
+        assert json.loads(dst.read_text())["samples"] == records
+        records[0][7][1] = 0
+        with pytest.raises(AssertionError, match="eight paired"):
+            st.save_ep32_stages(dst, layout, 0, records, dispatch=dispatch, expect_paired=True)
+        records[0][0][0] = 0
+        with pytest.raises(AssertionError, match="Missing per-core"):
+            st.save_ep32_stages(dst, layout, 0, records, dispatch=dispatch, expect_paired=True)
+
+
+def test_ep32_report_decodes_device_schemas(tmp_path):
+    import re
+    import runpy
+
+    repo = Path(__file__).parents[2]
+    reporter = runpy.run_path(str(repo / "tests/ubx/report_ep32_r20.py"))
+    d = (repo / "deep_ep/include/deep_ep/layout/ep/diagnostics.hpp").read_text()
+    c = (repo / "csrc/ubx/kernels/combine_profile_layout.h").read_text()
+    def names(text):
+        return re.findall(r'"(\w+)"', text.split("kNames[")[1].split("};")[0])
+    native = SimpleNamespace(low_latency_reference_profile_layout=lambda: {"words": names(d)})
+    layouts = {"dispatch": st.dispatch_stage_layout(native),
+               "combine": dict(fields=names(c), words=128, magic=0x55425850, clock_hz=1_000_000_000)}
+    for op, layout in layouts.items():
+        fields = layout["fields"]
+        assert len(fields) == layout["words"]
+        record = [0] * layout["words"]
+        record[fields.index("magic")] = layout["magic"]
+        record[fields.index("kernel_entry" if op == "dispatch" else "entry")] = 1000
+        record[fields.index("final_drain_end_PIPE_ALL" if op == "dispatch" else "end")] = 51000
+        trace = tmp_path / f"{op}.json"
+        trace.write_text(json.dumps(dict(layout=layout, rank=7, samples=[[record]] * 10)))
+        rows = list(reporter["core_rows"](trace, op, 512, 5))
+        assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50

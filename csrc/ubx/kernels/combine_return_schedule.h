@@ -126,8 +126,8 @@ COMBINE_RETURN_INLINE uint32_t CombineFinalReceiverCount(uint32_t rankSize, uint
 }
 COMBINE_RETURN_INLINE uint32_t CombineSameCardTag(uint32_t magic)
 {
-    const uint32_t sub = magic & 0x00FFFFFFU;
-    return 0xA5000000U | (sub ? sub : 1U);
+    // Full nonzero generation; the second marker word carries its complement.
+    return magic ? magic : 1U;
 }
 #undef COMBINE_RETURN_INLINE
 }  // namespace UbxCombine

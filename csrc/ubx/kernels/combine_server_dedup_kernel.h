@@ -5,6 +5,7 @@
 #define COMBINE_DEDUP_EP_COMBINE_MEMORY_SERVER_DEDUP_KERNEL_H
 
 #include <kernel_operator.h>
+#include <deep_ep/layout/ep/ep32_roce_protocol.hpp>
 
 #include <ubx/kernels/ep_memory_server_dedup_count_layout.h>
 #include <ubx/kernels/comm_args.h>
@@ -30,7 +31,7 @@ class CombineMemoryServerDedupKernel {
 public:
     __aicore__ inline void Init(GM_ADDR commArgs, GM_ADDR expertOut, GM_ADDR assistInfoForCombine, GM_ADDR sendCounts,
                                 GM_ADDR expertScales, GM_ADDR tokenType, GM_ADDR relayReadIndex, GM_ADDR sourceMask,
-                                GM_ADDR yOut, uint32_t bs, uint32_t h, uint32_t topK,
+                                GM_ADDR yOut, uint32_t bs, uint32_t capacity, uint32_t h, uint32_t topK,
                                 uint32_t experts, uint8_t dtype, int64_t magic, bool enableDedup, uint32_t rowLimit,
                                 Prof* profiler = nullptr)
     {
@@ -52,6 +53,8 @@ public:
         h_ = h;
         topK_ = topK;
         bs_ = bs;
+        // The paired card's actual B may differ. All wire addresses use M.
+        wireBs_ = deep_ep::ep32_roce::WireCapacity(uint32_t(args_->rankSize), Group, bs, capacity);
         dtype_ = dtype;
         expertAddr_ = expertOut;
         tableAddr_ = assistInfoForCombine;
@@ -97,15 +100,15 @@ public:
         laneBytes_ = blocks_ * 480U;
         resultStride_ = blocks_ * 512U;
         window_ = UbxDispatch::DispatchServerDedupWindowOffset(magic);
-        stageBase_ = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + uint64_t(bs) * topK * resultStride_;
+        stageBase_ = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + uint64_t(wireBs_) * topK * resultStride_;
         relayTag_ = CombineSameCardTag(uint32_t(magic));
         relayProducerCount_ = CombineRelayProducerCount(uint32_t(args_->rankSize), Group, cores_);
         sameCard_ = enableDedup_ && CombineSameCardRelay(uint32_t(args_->rankSize), Group);
         relayPeerStride_ = CombineRelayPeerStride(uint32_t(args_->rankSize), Group);
         if (sameCard_) {
-            relayPayloadBase_ = stageBase_ + uint64_t(args_->rankSize) * bs_ * topK_ * resultStride_;
-            relayMarkerBase_ = relayPayloadBase_ + CombineSameCardPayloadBytes(bs_, topK_, resultStride_);
-            relayDoneBase_ = relayMarkerBase_ + CombineSameCardMarkerBytes(bs_, topK_);
+            relayPayloadBase_ = stageBase_ + uint64_t(args_->rankSize) * wireBs_ * topK_ * resultStride_;
+            relayMarkerBase_ = relayPayloadBase_ + CombineSameCardPayloadBytes(wireBs_, topK_, resultStride_);
+            relayDoneBase_ = relayMarkerBase_ + CombineSameCardMarkerBytes(wireBs_, topK_);
         }
         // An exact-sized Dispatch may leave this rank with no expert storage.
         if (totalRows_ != 0U) expert_.SetGlobalBuffer(reinterpret_cast<__gm__ uint16_t*>(expertOut));
@@ -119,9 +122,9 @@ public:
         packedUb_ = Allocate<int32_t>(rowBytes);
         const uint32_t maskBytes = EpCombineAlign((tokens_ + 7U) / 8U + 32U, 256U);
         maskUb_ = Allocate<uint8_t>(maskBytes);
-        markerUb_ = maskUb_[maskBytes - 32U].ReinterpretCast<uint32_t>();
+        markerUb_ = maskUb_[maskBytes - 32U].template ReinterpretCast<uint32_t>();
         if (sameCard_) {
-            for (uint32_t i = 0U; i < 8U; ++i) markerUb_.SetValue(i, i == 0U ? relayTag_ : 0U);
+            for (uint32_t i = 0U; i < 8U; ++i) markerUb_.SetValue(i, i == 0U ? relayTag_ : (i == 1U ? ~relayTag_ : 0U));
             Sync<HardEvent::S_MTE3>();
         }
         tableUb_ = Allocate<int32_t>(kEpServerDedupCombineTableRows * 12U);
@@ -191,9 +194,13 @@ public:
                 if (WholeTable || tile == totalRows_) ReturnPartialTokens(0U, recvIndex, partialCores);
                 else ForEachTile<RowPhase::Partial>(tile, recvIndex, partialCores);
                 if (sameCard_) MarkRelayProducerDone(sendCores_ + recvIndex);
+                DrainSharedOutputs();
             } else {
                 // The second half consumes DIRECT and subtotal rows while the
                 // first half is still producing them.
+                // This core never ran M4, so it must seed all shared output events.
+                for (uint32_t lane = 0; lane < workspace_.outputLanes; ++lane)
+                    SetFlag<HardEvent::MTE3_V>(lane);
                 uint32_t retired = AggregateSourceTokens(recvIndex - partialCores, finalCores, 0U);
                 DrainSharedOutputs(retired);
             }
@@ -291,7 +298,7 @@ private:
             Compares(maskUb_, typeUb_, type, CMPMODE::EQ, EpCombineAlign(tokens_, 64U));
             CreateVecIndex(indexUb_, int32_t(0), tokens_);
             PipeBarrier<PIPE_V>();
-            GatherMask(packedUb_, indexUb_, maskUb_.ReinterpretCast<uint32_t>(), true, tokens_, {1U, 1U, 0U, 0U},
+            GatherMask(packedUb_, indexUb_, maskUb_.template ReinterpretCast<uint32_t>(), true, tokens_, {1U, 1U, 0U, 0U},
                        selected_);
             Sync<HardEvent::V_S>();
         }
@@ -302,7 +309,7 @@ private:
         const auto owned = EpCombineSenderRows(uint32_t(selected_), core_, sendCores_);
         uint64_t mask[2] = {0xffU, 0U};
         for (uint32_t lane = 0; lane < lanes_; ++lane)
-            Duplicate<float>(resultUb_[lane * resultStride_].ReinterpretCast<float>()[120U],
+            Duplicate<float>(resultUb_[lane * resultStride_].template ReinterpretCast<float>()[120U],
                              1.0f, mask, uint8_t(blocks_), 1U, 16U);
         Sync<HardEvent::V_MTE2>();
         Sync<HardEvent::V_MTE3>();
@@ -315,7 +322,7 @@ private:
             const uint32_t owner = uint32_t(tableUb_.GetValue(index + 1U));
             const uint32_t slot = uint32_t(tableUb_.GetValue(index + 2U));
             if (owner >= uint32_t(args_->rankSize) || owner / Group != uint32_t(args_->rank) / Group ||
-                slot >= uint64_t(args_->rankSize) * bs_ * topK_ || slot % topK_ == 0U ||
+                slot >= uint64_t(args_->rankSize) * wireBs_ * topK_ || slot % topK_ == 0U ||
                 !UbxTransport::SameHost(args_, owner) || !args_->peerMems[owner]) {
                 Trap();
                 return;
@@ -325,7 +332,7 @@ private:
             const uint32_t lane = task % lanes_;
             WaitFlag<HardEvent::MTE3_MTE2>(lane);
             auto packet = resultUb_[lane * resultStride_];
-            LoadDirectWire(packet.ReinterpretCast<uint16_t>(), expert_[uint64_t(row) * h_], h_ * 2U);
+            LoadDirectWire(packet.template ReinterpretCast<uint16_t>(), expert_[uint64_t(row) * h_], h_ * 2U);
             prof_->First(UbxCombineProfile::expert_first_read);
             prof_->Last(UbxCombineProfile::expert_last_read);
             prof_->Add(UbxCombineProfile::expert_read_bytes, h_ * 2U);
@@ -388,7 +395,7 @@ private:
             Compares(maskUb_, typeUb_, int32_t(deep_ep::EpServerDedupTokenType::Direct), CMPMODE::EQ, EpCombineAlign(tokens_, 64U));
             CreateVecIndex(indexUb_, int32_t(0), tokens_);
             PipeBarrier<PIPE_V>();
-            GatherMask(packedUb_, indexUb_, maskUb_.ReinterpretCast<uint32_t>(), true, tokens_, {1U, 1U, 0U, 0U},
+            GatherMask(packedUb_, indexUb_, maskUb_.template ReinterpretCast<uint32_t>(), true, tokens_, {1U, 1U, 0U, 0U},
                        selected_);
             Sync<HardEvent::V_S>();
 
@@ -413,7 +420,7 @@ private:
             PipeBarrier<PIPE_V>();
             WaitDirectRoutePreload();
 
-            Gather(typeUb_, tableUb_, indexUb_.ReinterpretCast<uint32_t>(), 0U, uint32_t(selected_));
+            Gather(typeUb_, tableUb_, indexUb_.template ReinterpretCast<uint32_t>(), 0U, uint32_t(selected_));
 
             Sync<HardEvent::V_S>();
         } else {
@@ -428,14 +435,14 @@ private:
                 DataCopyPad(tableUb_, table_[uint64_t(begin) * 3U], {1U, span * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
                 Sync<HardEvent::MTE2_V>();
 
-                Gather(indexUb_[begin], tableUb_, typeUb_.ReinterpretCast<uint32_t>(), 0U, span);
+                Gather(indexUb_[begin], tableUb_, typeUb_.template ReinterpretCast<uint32_t>(), 0U, span);
             }
 
             PipeBarrier<PIPE_V>();
             // Keep two persistent compact arrays: ranks in typeUb_, original rows
             // in packedUb_. indexUb_ becomes the per-server compact output list.
             if (enableDedup_) {
-                GatherMask(typeUb_, indexUb_, maskUb_.ReinterpretCast<uint32_t>(), true, tokens_, {1U, 1U, 0U, 0U},
+                GatherMask(typeUb_, indexUb_, maskUb_.template ReinterpretCast<uint32_t>(), true, tokens_, {1U, 1U, 0U, 0U},
                            selected_);
             } else {
                 Muls(typeUb_, indexUb_, int32_t(1), tokens_);
@@ -444,23 +451,23 @@ private:
         }
         // Preserve the single-tile route table by placing its comparison mask in separate UB.
         directRoutesCached_ = tokens_ <= kEpServerDedupCombineTableRows;
-        auto upper = tableUb_.ReinterpretCast<uint8_t>();
+        auto upper = tableUb_.template ReinterpretCast<uint8_t>();
         if (directRoutesCached_) upper = directUpperMask_;
         ServerDedupRankMask(maskUb_, upper, typeUb_, 0, int32_t(args_->rankSize), uint32_t(selected_));
         uint64_t valid = 0U;
-        GatherMask(indexUb_, packedUb_, maskUb_.ReinterpretCast<uint32_t>(), true, uint32_t(selected_),
+        GatherMask(indexUb_, packedUb_, maskUb_.template ReinterpretCast<uint32_t>(), true, uint32_t(selected_),
                    {1U, 1U, 0U, 0U}, valid);
         Sync<HardEvent::V_S>();
         if (valid != selected_) Trap();
     }
     __aicore__ inline uint32_t SelectDirectServer(uint32_t server)
     {
-        auto upper = tableUb_.ReinterpretCast<uint8_t>();
+        auto upper = tableUb_.template ReinterpretCast<uint8_t>();
         if (directRoutesCached_) upper = directUpperMask_;
         ServerDedupRankMask(maskUb_, upper, typeUb_, int32_t(server * Group), int32_t((server + 1U) * Group),
                             uint32_t(selected_));
         uint64_t count = 0U;
-        GatherMask(indexUb_, packedUb_, maskUb_.ReinterpretCast<uint32_t>(), true, uint32_t(selected_),
+        GatherMask(indexUb_, packedUb_, maskUb_.template ReinterpretCast<uint32_t>(), true, uint32_t(selected_),
                    {1U, 1U, 0U, 0U}, count);
         Sync<HardEvent::V_S>();
         return uint32_t(count);
@@ -470,7 +477,7 @@ private:
         uint64_t flagMask[2] = {0xffU, 0U};
         for (uint32_t lane = 0; lane < activeLanes; ++lane) {
             // The entire 32B Flag is initialized once and is not touched by Copy.
-            Duplicate<float>(resultUb_[lane * resultStride_].ReinterpretCast<float>()[120U], 1.0f, flagMask,
+            Duplicate<float>(resultUb_[lane * resultStride_].template ReinterpretCast<float>()[120U], 1.0f, flagMask,
                              uint8_t(blocks_), 1U, 16U);
             SetFlag<HardEvent::V_MTE2>(lane);
             SetFlag<HardEvent::MTE3_V>(lane);
@@ -506,7 +513,7 @@ private:
             const uint32_t source = uint32_t(route.GetValue(0U));
             const uint32_t token = uint32_t(route.GetValue(1U));
             const uint32_t topk = uint32_t(route.GetValue(2U));
-            if (token >= bs_ || topk >= topK_) { Trap(); return; }
+            if (source >= uint32_t(args_->rankSize) || token >= wireBs_ || topk >= topK_) { Trap(); return; }
             const uint32_t lane = sendSequence++ % activeLanes;
 
             // Input lifetime ends after Vector has consumed its last block.
@@ -528,8 +535,8 @@ private:
             WaitFlag<HardEvent::MTE3_V>(lane);
 
             auto output = resultUb_[lane * resultStride_];
-            auto dstWords = output.ReinterpretCast<int32_t>();
-            auto srcWords = input.ReinterpretCast<int32_t>();
+            auto dstWords = output.template ReinterpretCast<int32_t>();
+            auto srcWords = input.template ReinterpretCast<int32_t>();
             // Same nonquantized vector packing as Dispatch, without its tail.
             // Input UB covers blocks_*480B even though GM reads exactly 2H.
             Copy(dstWords, srcWords, uint64_t(64U), uint8_t(blocks_), {1U, 1U, 16U, 15U});
@@ -615,6 +622,7 @@ private:
         GlobalTensor<uint32_t> dst;
         dst.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(args_->peerMems[pair] + relayMarkerBase_ +
                                                               uint64_t(slot) * CombineSameCardSlotBytes()));
+        dst.SetL2CacheHint(CacheMode::CACHE_MODE_DISABLE);
         DataCopy(dst, markerUb_, CombineSameCardSlotBytes() / 4U);
     }
     __aicore__ inline void MarkRelayProducerDone(uint32_t producer)
@@ -622,7 +630,7 @@ private:
         Sync<HardEvent::MTE3_S>();
         // Partial aggregation aliases this UB slot through its float scratch,
         // so refresh the marker words before publishing completion tags.
-        for (uint32_t i = 0U; i < 8U; ++i) markerUb_.SetValue(i, i == 0U ? relayTag_ : 0U);
+        for (uint32_t i = 0U; i < 8U; ++i) markerUb_.SetValue(i, i == 0U ? relayTag_ : (i == 1U ? ~relayTag_ : 0U));
         Sync<HardEvent::S_MTE3>();
         const uint32_t hostGroup = relayPeerStride_;
         const uint32_t hostFirst = (uint32_t(args_->rank) / hostGroup) * hostGroup;
@@ -633,64 +641,57 @@ private:
             dst.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(args_->peerMems[peer] + relayDoneBase_ +
                                                                       (uint64_t(localRank) * relayProducerCount_ + producer) *
                                                                       CombineSameCardSlotBytes()));
+            dst.SetL2CacheHint(CacheMode::CACHE_MODE_DISABLE);
             DataCopy(dst, markerUb_, CombineSameCardSlotBytes() / 4U);
         }
         Sync<HardEvent::MTE3_S>();
     }
     __aicore__ inline void RelaySameCardReturns(uint32_t relayWorkers = 0U)
     {
-        if (!sameCard_) return;
-        // Receivers go straight to source aggregation so M5 can poll while
-        // sender cores drain the relay queue.
-        if (core_ >= sendCores_) return;
+        if (!sameCard_ || core_ >= sendCores_) return;
         const uint32_t workers = relayWorkers != 0U ? relayWorkers : sendCores_;
         if (core_ >= workers) return;
-        const uint32_t doneCount = relayPeerStride_ * relayProducerCount_;
         constexpr uint32_t kSlotWords = CombineSameCardSlotBytes() / 4U;
-        auto scanUb = payloadUb_.ReinterpretCast<uint32_t>();
-        GlobalTensor<uint32_t> doneGm;
-        doneGm.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(args_->peerMems[args_->rank] + relayDoneBase_));
-        uint32_t spins = 0U;
-        while (true) {
-            DataCopy(scanUb, doneGm, doneCount * kSlotWords);
-            Sync<HardEvent::MTE2_S>();
-            bool allDone = true;
-            for (uint32_t i = 0U; i < doneCount; ++i)
-                if (scanUb.GetValue(i * kSlotWords) != relayTag_) {
-                    allDone = false;
-                    break;
-                }
-            if (allDone) break;
-            if (++spins > 10000000U) {
-                Trap();
-                return;
+        const uint32_t chunkSlots = workspace_.scratchBytes < 4096U ?
+            workspace_.scratchBytes / CombineSameCardSlotBytes() : 128U;
+        // Independent, bounded scan scratch, even when BS/H admit one lane.
+        auto scratch = arena_.Get<uint8_t>()[workspace_.residentBytes];
+        auto scanUb = scratch.template ReinterpretCast<uint32_t>();
+        auto doneGm = UbxTransport::Tensor(args_->peerMems[args_->rank] + relayDoneBase_, true)
+                          .template ReinterpretCast<uint32_t>();
+        const uint32_t doneCount = relayPeerStride_ * relayProducerCount_;
+        for (uint32_t chunk = 0U; chunk < doneCount; chunk += chunkSlots) {
+            const uint32_t count = doneCount - chunk < chunkSlots ? doneCount - chunk : chunkSlots;
+            uint32_t spins = 0U;
+            for (;;) {
+                DataCopy(scanUb, doneGm[uint64_t(chunk) * kSlotWords], count * kSlotWords);
+                Sync<HardEvent::MTE2_S>();
+                bool ready = true;
+                for (uint32_t i = 0; i < count; ++i)
+                    if (scanUb.GetValue(i * kSlotWords) != relayTag_ ||
+                        scanUb.GetValue(i * kSlotWords + 1U) != ~relayTag_) { ready = false; break; }
+                if (ready) break;
+                if (++spins == 10000000U) { Trap(); return; }
             }
         }
-
-        const uint32_t slots = bs_ * topK_;
+        const uint32_t slots = wireBs_ * topK_;
         const uint32_t slotBegin = uint32_t(uint64_t(slots) * core_ / workers);
         const uint32_t slotEnd = uint32_t(uint64_t(slots) * (core_ + 1U) / workers);
-        if (slotBegin == slotEnd) return;
         const uint32_t source = uint32_t(args_->rank) ^ relayPeerStride_;
-        const uint32_t chunkSlots = uint32_t(lanes_ * laneBytes_ / CombineSameCardSlotBytes());
+        const uint64_t resultBase = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET;
+        const auto local = args_->peerMems[args_->rank];
         returnBatch_.EnablePrepare();
         for (uint32_t chunk = slotBegin; chunk < slotEnd; chunk += chunkSlots) {
             const uint32_t count = slotEnd - chunk < chunkSlots ? slotEnd - chunk : chunkSlots;
-            GlobalTensor<uint32_t> markerGm;
-            markerGm.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(
-                args_->peerMems[args_->rank] + relayMarkerBase_ + uint64_t(chunk) * CombineSameCardSlotBytes()));
-            DataCopy(scanUb, markerGm, count * kSlotWords);
+            auto flags = UbxTransport::Tensor(local + relayMarkerBase_ + uint64_t(chunk) * CombineSameCardSlotBytes(),
+                                              true).template ReinterpretCast<uint32_t>();
+            DataCopy(scanUb, flags, count * kSlotWords);
             Sync<HardEvent::MTE2_S>();
             for (uint32_t i = 0U; i < count; ++i) {
-                if (scanUb.GetValue(i * kSlotWords) != relayTag_) continue;
-                const uint32_t slot = chunk + i;
-                const uint64_t relayOffset = relayPayloadBase_ + uint64_t(slot) * resultStride_;
-                UbxTransport::Check(args_, args_->rank, relayOffset, resultStride_);
-                const uint64_t offset = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET +
-                                        uint64_t(slot) * resultStride_;
-                returnBatch_.EnqueueGm(
-                    source, offset,
-                    reinterpret_cast<GM_ADDR>(args_->peerMems[args_->rank] + relayOffset));
+                if (scanUb.GetValue(i * kSlotWords) != relayTag_ ||
+                    scanUb.GetValue(i * kSlotWords + 1U) != ~relayTag_) continue;
+                const uint64_t off = uint64_t(chunk + i) * resultStride_;
+                returnBatch_.EnqueueGm(source, resultBase + off, local + relayPayloadBase_ + off);
                 prof_->Add(UbxCombineProfile::cross_host_rdma_bytes, resultStride_);
                 prof_->Add(UbxCombineProfile::rdma_packets);
             }
@@ -712,7 +713,7 @@ private:
         partial.Init(args_, &pipe_, arena_.Get<uint8_t>()[workspace_.residentBytes],
                      expertAddr_ + uint64_t(first) * h_ * 2U,
                      tableAddr_ + uint64_t(first) * 12U, relayAddr_ + uint64_t(first) * topK_ * 8U,
-                     typesAddr_ + uint64_t(first) * 4U, tokens_, bs_, h_, topK_, dtype_, window_, workspace_,
+                     typesAddr_ + uint64_t(first) * 4U, tokens_, wireBs_, h_, topK_, dtype_, window_, workspace_,
                      &returnBatch_, prof_, sameCard_, relayPayloadBase_, relayMarkerBase_, relayTag_, localCore,
                      activeRecvCores);
 
@@ -741,7 +742,7 @@ private:
     GM_ADDR outputAddr_ = nullptr;
     bool enableDedup_ = false;
     bool sameCard_ = false;
-    uint32_t bs_ = 0, totalRows_ = 0;
+    uint32_t bs_ = 0, wireBs_ = 0, totalRows_ = 0;
     uint8_t dtype_ = 0;
     bool directRoutesCached_ = false;
     uint32_t core_ = 0, h_ = 0, topK_ = 0, blocks_ = 0, resultStride_ = 0, tokens_ = 0, lanes_ = 0, laneBytes_ = 0,

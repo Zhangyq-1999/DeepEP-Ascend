@@ -86,6 +86,11 @@ def capture(buffer, operation='dispatch', mode='reference', frequency_hz=DEFAULT
 
 def attach(buffer, tensors, operation):
     """Private LL hook; the caller retains and records the tensor on its stream."""
+    # The EP32 benchmark inserts cache preparation and the device clock wait
+    # after the route index cast, directly before the captured native launch.
+    step = getattr(buffer, '_ep32_graph_step', None)
+    if step is not None:
+        step(tensors)
     trace = getattr(_state, 'active', {}).get(id(buffer))
     if trace is None:
         return

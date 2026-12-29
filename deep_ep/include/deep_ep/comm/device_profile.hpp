@@ -11,7 +11,7 @@ class DeviceProfile {
 public:
     __aicore__ static inline uint64_t EntryClock(__gm__ uint8_t* address)
     {
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         return address ? AscendC::GetSystemCycle() : 0U;
 #else
         return 0U;
@@ -19,7 +19,7 @@ public:
     }
     __aicore__ inline void Init(__gm__ uint8_t* address)
     {
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         record_ = address ? reinterpret_cast<__gm__ uint64_t*>(address) +
                             AscendC::GetBlockIdx() * kWordsPerCore : nullptr;
         valid_ = 0U;
@@ -29,7 +29,7 @@ public:
     }
     __aicore__ inline bool Enabled() const
     {
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         return record_ != nullptr;
 #else
         return false;
@@ -37,7 +37,7 @@ public:
     }
     __aicore__ inline uint64_t Clock() const
     {
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         return record_ ? AscendC::GetSystemCycle() : 0U;
 #else
         return 0U;
@@ -47,7 +47,7 @@ public:
     {
         static_assert(Word <= 21U || (Word >= 24U && Word <= 49U) || Word == 57U || Word == 62U,
                       "reference point/counter index");
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         if (!record_) return;
         record_[Word] = value;
         valid_ |= uint64_t(1) << Word;
@@ -55,7 +55,7 @@ public:
     }
     template <uint32_t Word> __aicore__ inline void Mark()
     {
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         if (record_) Value<Word>(AscendC::GetSystemCycle());
 #endif
     }
@@ -78,7 +78,7 @@ public:
     __aicore__ inline void CountPublish(bool, uint64_t) {}
     __aicore__ inline void CountPostSV(uint64_t) {}
     __aicore__ inline void CountRoute(uint64_t) {}
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
     __aicore__ inline void SendBegin(bool remote, bool group, uint32_t token, uint32_t k,
                                     uint32_t expert, uint32_t peer) {
         if (!record_) return;
@@ -135,7 +135,7 @@ public:
 #endif
     __aicore__ inline void Finish(uint32_t rank, uint32_t world, uint32_t bs)
     {
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         if (!record_) return;
         Mark<57>();  // w57: before_finalize; includes post-business packet-log export
         send_[0] = 1U;
@@ -161,7 +161,7 @@ public:
 #endif
     }
 private:
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
+#if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
     __gm__ uint64_t* record_ = nullptr;
     uint64_t valid_ = 0U;
     uint64_t send_[32]{};

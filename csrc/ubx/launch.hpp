@@ -11,7 +11,8 @@ namespace deep_ep {
 inline void launch_combine_put(void* stream, uint32_t cores, uint32_t world, uint32_t bs, uint32_t ub_bytes,
                                int h, int k, int e, bool bf16, const deepep::ubx::PutLaunchPlan& plan, void* comm, void* expert,
                                void* destination, void* counts, void* weights, void* types, void* relay, void* mask,
-                               void* output, void* tiling, uint32_t pitch, void* deviceLengths, void* profile = nullptr)
+                               void* output, void* tiling, uint32_t pitch, void* deviceLengths, void* profile = nullptr, void* sourceIds = nullptr,
+                               bool ep32Udma = false)
 {
     std::string source;
     const bool pair8 = world == 16U;
@@ -46,16 +47,17 @@ static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void combine_put_jit(
     GM_ADDR comm, GM_ADDR expert, GM_ADDR destination, GM_ADDR counts, GM_ADDR weights,
     GM_ADDR types, GM_ADDR relay, GM_ADDR mask, GM_ADDR output, GM_ADDR tiling, uint32_t rowLimit,
-    GM_ADDR profile)
+    GM_ADDR profile, GM_ADDR sourceIds)
 {{
     CombinePut<{}, {}, {}, {}, {}, {}, {}, {}>(comm, expert, destination, counts, weights, types, relay, mask,
-                                                output, tiling, rowLimit, profile);
+                                                output, tiling, rowLimit, profile, sourceIds);
 }}
 static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
 )",
                                     group, h, k, e, ub_bytes, plan.wholeTable, plan.remoteFirst,
                                     profile != nullptr ? "true" : "false");
     }
+    if (world == 32U && ep32Udma) source.insert(0, "#define DEEPEP_EP32_UDMA 1\n");
     deep_jit::ascend::CompilerOptions options;
     options.extra_bisheng_flags = dispatch_flags();
     options.extra_bisheng_flags.emplace_back("-ffp-contract=off");
@@ -70,6 +72,6 @@ static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
         return;
     }
     jit->launch(kernel, launch, comm, expert, destination, counts, weights, types, relay, mask, output, tiling,
-                plan.capacityRows, profile);
+                plan.capacityRows, profile, sourceIds);
 }
 }  // namespace deep_ep

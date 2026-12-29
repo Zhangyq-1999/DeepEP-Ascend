@@ -178,6 +178,10 @@ Session::Session(int rank, int size, uint64_t bytes, const std::string& endpoint
         low_latency_cores_ = query_ll_core_config().active;
     }
     if (cross_host_roce) {
+        // The EP32 experiment uses separate SHMEM engines. RoCE carries only
+        // cross-host traffic. No dispatch/combine sharing of concurrent SQ writers.
+        const char* local_udma = std::getenv("DEEPEP_EP32_UDMA");
+        ep32_udma_ = size == 32 && low_latency_cores_ > 32U && local_udma && std::string(local_udma) == "1";
         ll_rdma_qps_ = low_latency_cores_;
         validate_ll_rdma_qps(ll_rdma_qps_, true);
         const uint64_t used_staging = uint64_t(ll_rdma_qps_) * deep_ep::rdma::kCoreBytes;
@@ -197,8 +201,10 @@ Session::Session(int rank, int size, uint64_t bytes, const std::string& endpoint
         (udma || ep16_pair8_urma) ? static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_UDMA)
                                   : ACLSHMEM_DATA_OP_MTE;
 #ifdef DEEPEP_LL_RDMA
-    if (cross_host_roce)
-        attr.option_attr.data_op_engine_type = static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_ROCE);
+    if (cross_host_roce) {
+        attr.option_attr.data_op_engine_type = static_cast<data_op_engine_type_t>(
+            ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_ROCE | (ep32_udma_ ? uint32_t(ACLSHMEM_DATA_OP_UDMA) : 0U));
+    }
 #endif
     if (megamoe_roce_) attr.option_attr.data_op_engine_type =
         static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_ROCE);
@@ -211,7 +217,7 @@ Session::Session(int rank, int size, uint64_t bytes, const std::string& endpoint
                          : nullptr;
     // Preserve option_attr.version from attr{}: the SDK uses it to recognize
     // the appended runtime_config layout.
-    if (udma || ep16_pair8_urma) attr.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_ENABLED;
+    if (udma || ep16_pair8_urma || ep32_udma_) attr.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_ENABLED;
     // A failed initialization can leave SDK state behind. Keep the process
     // reserved until a new process is launched; do not finalize foreign state.
     occupied = true;
@@ -219,6 +225,8 @@ Session::Session(int rank, int size, uint64_t bytes, const std::string& endpoint
     bool runtime_started = false;
     try {
 #ifdef DEEPEP_LL_RDMA
+        if (ep32_udma_)
+            check(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, low_latency_cores_ - 32U), "EP32 local UDMA QPs");
         if (cross_host_roce) check(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_ROCE, ll_rdma_qps_), "ROCE QP configuration");
 #endif
         if (ep16_pair8_urma) {
