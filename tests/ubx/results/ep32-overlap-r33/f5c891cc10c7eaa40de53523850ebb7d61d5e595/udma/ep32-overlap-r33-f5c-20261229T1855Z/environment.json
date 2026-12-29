@@ -1,0 +1,100 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_OVERLAP_R33.md",
+  "source": {
+    "repo": "Zhangyq-1999/DeepEP-Ascend",
+    "branch": "agent1/ep32-overlap-r33",
+    "commit": "f5c891cc10c7eaa40de53523850ebb7d61d5e595"
+  },
+  "run_id": "ep32-overlap-r33-f5c-20261229T1855Z",
+  "status": "completed",
+  "world_size": 32,
+  "nodes": 2,
+  "ranks_per_node": 16,
+  "topology": {
+    "H": 4096,
+    "E": 640,
+    "topk": 8,
+    "dtype": "bf16",
+    "smooth": "shared",
+    "route": "normal",
+    "seed": 0,
+    "capacity": 512,
+    "bs_order": [
+      1,
+      32,
+      512
+    ],
+    "backend": "rdma",
+    "ep32_cache_lib": "libspot_cache_flush.so (activated refill)"
+  },
+  "shmem": {
+    "submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "release": "release/v1.8.0",
+    "patch": "third-party/patches/shmem-ep16-udma.patch",
+    "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+    "libshmem_sha256": {
+      "node0": "4ff340566cd4da074c5f59cad896a135bd627e1265ec7f63b2efefec9907cca4",
+      "node1": "4ff340566cd4da074c5f59cad896a135bd627e1265ec7f63b2efefec9907cca4"
+    },
+    "rdma_backend": "HNS_1825"
+  },
+  "wheel": {
+    "package": "ascend-deepep",
+    "version": "0.1.0.dev5",
+    "sha256": {
+      "node0": "8a87395c574a15bd4bf1de0001ee609afbb7f481973824d56ffbcf9b53b8ca13",
+      "node1": "3085a9c8b091ad26d7b59b05b56e2031e5f7202acfd9a8bb9d8200b9a30c4f5b"
+    }
+  },
+  "runtime": {
+    "python": "3.11.18",
+    "torch": "2.7.1+cpu",
+    "torch_npu": "2.7.1.post11.dev20261111",
+    "cann": "/usr/local/Ascend/cann-9.2.T101",
+    "venv": "/data00/zyq/ep32-round5-venv",
+    "ascend_deepep": "0.1.0.dev5"
+  },
+  "jit_cache": "fresh empty EP_JIT_CACHE_DIR / DJ_JIT_CACHE_DIR per node for this run id",
+  "launch": {
+    "node_start_gap": "<=10s (node0 then node1)",
+    "args": "--backend rdma --group-backend tcpstore --num-nodes 2 --num-processes 16 --num-tokens 1 32 512 --num-max-tokens-per-rank 512 --num-bytes 8589934592 --hidden 4096 --num-experts 640 --num-topk 8 --dtype bf16 --smooth shared --route normal --seed 0 --do-cpu-sync 0 --do-handle-copy 0 --warmup 5 --num-iters 10 --perf-tail 5 --clock-align --clock-align-mode graph --clock-align-lead-us 2000000 --clock-align-interval-us 50000 --clock-align-replays 1 --ep32-cache-lib <libspot_cache_flush.so> --ep32-stages --output-dir /data00/zyq/ep32-r33-f5c-results --run-name ep32-overlap-r33-f5c-20261229T1855Z"
+  },
+  "runner_exit_codes": {
+    "node0": 0,
+    "node1": 0
+  },
+  "clock_alignment": {
+    "protocol": "tilexr-graph-wait-table-v1 / deepep_clock_alignment.graph.v2",
+    "acceptance": "all BS (1/32/512) and both modes (clean/stages) for dispatch and combine: records_complete=true, all_cores_waited=true, no_early_release=true, replays_verified=1, count_outputs_checked=10; replay reanchor residual_cycles=0 vs limit_cycles=1"
+  },
+  "results": [
+    {
+      "bs": 1,
+      "correctness": "passed",
+      "dispatch_clean_us": 40.45561875,
+      "combine_clean_us": 53.383225,
+      "dc_us": 93.83884375,
+      "dispatch_stages_us": 42.538875,
+      "combine_stages_us": 61.0492
+    },
+    {
+      "bs": 32,
+      "correctness": "passed",
+      "dispatch_clean_us": 48.39849375,
+      "combine_clean_us": 59.82649375,
+      "dc_us": 108.2249875,
+      "dispatch_stages_us": 49.65155625,
+      "combine_stages_us": 67.0302875
+    },
+    {
+      "bs": 512,
+      "correctness": "passed",
+      "dispatch_clean_us": 172.43660625,
+      "combine_clean_us": 316.30165625,
+      "dc_us": 488.7382625,
+      "dispatch_stages_us": 182.05829375,
+      "combine_stages_us": 332.2934375
+    }
+  ],
+  "notes": "Second fresh run of the same commit/build after the earlier ep32-overlap-r33-f5c-20261229T1848Z run failed dispatch fold probes; this run passed all correctness checks and completed clean+stages for all three BS."
+}
