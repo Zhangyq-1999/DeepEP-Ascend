@@ -20,6 +20,28 @@ st = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(st)
 
 
+def test_ep32_single_token_folds():
+    # One token, one slot in each source group and one masked slot. The
+    # fixture deliberately leaves unused lanes poisoned between launches.
+    import struct
+
+    words = [-1] * (32 + 4 * 8 * 640)
+    ids = [0, 20, 160, 320, 480, 500, 520, -1]
+    routes = [[ids] for _ in range(32)]
+    for role in range(4):
+        words[8 * role] = 2
+        start = 32 + role * 8 * 640
+        words[start:start+8] = struct.unpack("<8I", struct.pack("<8f", 1/32, 2/32, 3/32, 4/32, 5/32, 6/32, 7/32, 0))
+        words[start+8] = sum(mask << (8 * (group ^ role)) for group, mask in enumerate([3, 4, 8, 112]))
+        words[start+9] = 8 + (1 << 15) + (2 << 18)
+    st.verify_ep32_folds(words, 512, 0, routes, 640)
+    for offset in (0, 8, 16, 24, 32, 40, 41, 32 + 3 * 8 * 640 + 8):
+        bad = words.copy()
+        bad[offset] = 0
+        with pytest.raises(AssertionError, match="EP32 fold"):
+            st.verify_ep32_folds(bad, 512, 0, routes, 640)
+
+
 def test_launch_identities():
     args = st.make_parser().parse_args(["--num-nodes", "2", "--node-rank", "1"])
     assert st.launch_config(args, {}) == (16, 8, None)

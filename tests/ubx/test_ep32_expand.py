@@ -60,7 +60,9 @@ void asc_vf_call(unsigned workers, Args... args) {
 #define asc_copy_gm2ub_align(d,s,n,len,a,b,c,mode,src,dst) do { \
     for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
 } while(0)
-#define asc_copy_ub2gm_align(d,s,n,len,...) std::memcpy((d),(s),(len))
+#define asc_copy_ub2gm_align(d,s,n,len,mode,dst,src) do { \
+    for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
+} while(0)
 namespace math {using std::min;}
 namespace PacketReceiveLayout {constexpr unsigned kMarkerOffset=480; constexpr float kCompact=1;}
 constexpr auto compactData() {
@@ -74,7 +76,7 @@ struct Sim {
     static constexpr bool kPairCount=true;
     static constexpr unsigned kNumTopk=8;
     static constexpr bool DirectStripe(unsigned n) {return n<=128;}
-    struct {uint32_t routes[512*8];} workspace;
+    struct {uint32_t routes[512*8]; alignas(32) uint8_t phases[16384];} workspace;
     static constexpr unsigned kPairCountBytes=1280;
     struct CountLayout {unsigned cntOffset;};
     static constexpr CountLayout kCountLayout{0};
@@ -125,7 +127,7 @@ unsigned seen[4][512][8], posted[2][512], actual[4], packets[2][512];
 unsigned expertOf(unsigned source, unsigned token, unsigned slot) {
     return (source*47+token*13+(slot/2)*71+slot%2)%640;
 }
-bool enabled(unsigned token, unsigned k){return token%11!=0 && (token+k)%3!=0;}
+bool enabled(unsigned token, unsigned k){return token==0 || (token%11!=0 && (token+k)%3!=0);}
 namespace comm {
 void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsigned,bool){
     if(off>=plan.mirror && off<plan.end) {
@@ -169,7 +171,44 @@ int main() {
     // of allocating an entire per-rank device window.
     static Sim sim{};
     Profile profile;
-    const unsigned batches[][4]={{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    // Actual long stripes are packed by phase, not by token. Assign a
+    // distinct weight bit-pattern to every slot to catch any permutation.
+    local=arena.data();
+    for(unsigned count: {129U, 257U, 511U, 512U}) {
+        std::vector<unsigned> folds(ep32_roce::FoldLane(512,4,0)/4,0xccccccccU);
+        DispatchContext ctx{{16},{0},&profile,2,count};
+        ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
+        for(unsigned qp=0;qp<8;++qp) {
+            using namespace ep32_roce;
+            auto stripe=Partition(count,qp);
+            auto span=stripe.end-stripe.begin;
+            for(unsigned w=0;w<packLanes;++w) {
+                auto range=Quantizer(count,qp*packLanes+w);
+                for(unsigned phase=0;phase<phases;++phase) {
+                    unsigned pos=stripe.begin+WireStart(span,w,phase);
+                    for(unsigned t=range.begin+PhaseLimit(span,phase);
+                        t<std::min(range.end,range.begin+PhaseLimit(span,phase+1));++t) {
+                        auto row=local+plan.rx+(pos++)*pitch;
+                        auto header=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
+                        auto index=reinterpret_cast<unsigned*>(row+d.relayReadIndexWireOffset);
+                        header[1]=t;header[6]=0xffff;
+                        for(unsigned k=0;k<8;++k) {
+                            index[2*k]=RouteEntry(20*(16+k),t);
+                            index[2*k+1]=0x3f000000+8*t+k;
+                        }
+                    }
+                }
+            }
+            save_ep32_folds<Sim>(ctx,&sim,plan.rx,2U,qp,count,stripe,~0ULL);
+        }
+        assert(folds[16]==count+1);
+        for(unsigned t=0;t<count;++t) {
+            auto* row=folds.data()+ep32_roce::FoldRow(512,2,count,t)/4;
+            for(unsigned k=0;k<8;++k) assert(row[k]==0x3f000000+8*t+k);
+            assert(row[8]==0x00ff0000);
+        }
+    }
+    const unsigned batches[][4]={{1,1,1,1},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -233,7 +272,7 @@ int main() {
         for(unsigned role=0;role<4;++role) {
             unsigned src=rank^(role*8);
             unsigned n=actual[src>>3];
-            assert(folds[role]==n+1);
+            assert(folds[role*8]==n+1);
             bool direct=Sim::DirectStripe(n);
             for(unsigned t=0;t<n;++t) {
                 auto* f=folds.data()+ep32_roce::FoldRow(512,role,n,t)/4;

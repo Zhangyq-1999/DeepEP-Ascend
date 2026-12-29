@@ -1123,10 +1123,10 @@ class PairedReduce {
     __aicore__ inline void LoadLengths()
     {
         const uint64_t start = p_->Clock();
-        DataCopy(status_.template ReinterpretCast<uint8_t>(), UbxTransport::Tensor(folds_), 32U);
+        DataCopy(status_.template ReinterpretCast<uint8_t>(), UbxTransport::Tensor(folds_), wire::foldHeaderBytes);
         Fence<HardEvent::MTE2_S>();
         planned_ = status_.GetValue(0) != 0U;
-        for (uint32_t role = 0; role < 4U; ++role) lengths_[role] = status_.GetValue(role) - 1U;
+        for (uint32_t role = 0; role < 4U; ++role) lengths_[role] = status_.GetValue(role * 8U) - 1U;
         p_->Elapsed(prof::route_wait_ticks, start);
     }
     __aicore__ inline uint32_t ReadRoutes(uint32_t role)

@@ -21,6 +21,7 @@ from pathlib import Path
 import random
 import runpy
 import statistics
+import struct
 import sys
 import time
 from datetime import datetime, timedelta
@@ -1124,6 +1125,40 @@ def ep32_first_hop_k(selected, valid, experts_per_rank, indices):
     return best_k if best_count else indices[0]
 
 
+def ep32_fold_pitch(capacity):
+    rows = (capacity + 7) // 8 if capacity <= 32 else 8 * ((capacity + 63) // 64)
+    return (rows * 10 + 7) // 8 * 8
+
+
+def verify_ep32_folds(words, capacity, rank, routes, experts):
+    """Independently decode the four FoldLane regions in the correctness pass."""
+    pitch = ep32_fold_pitch(capacity)
+    gates = struct.unpack("<8I", struct.pack("<8f", *((k + 1) / 32 for k in range(8))))
+    for role in range(4):
+        source = rank ^ (role * 8)
+        n = len(routes[source])
+        if words[role * 8] != n + 1:
+            raise AssertionError(f"EP32 fold length rank={rank} source={source} role={role} "
+                                 f"actual={words[role * 8] - 1} expected={n}")
+        for t, ids in enumerate(routes[source]):
+            lane, row = (t % 8, t // 8) if n <= 32 else (t // 8 % 8, t // 64 * 8 + t % 8)
+            start = 32 + (role * min(capacity, 8) + lane) * pitch + row * 10
+            actual = [v & 0xffffffff for v in words[start:start + 10]]
+            expected = [0] * 10
+            for k, expert in enumerate(ids):
+                if 0 <= expert < experts:
+                    peer = expert // (experts // 32)
+                    expected[k] = gates[k]
+                    expected[8] |= 1 << (((peer ^ source) // 8) * 8 + k)
+                    expected[9] |= (peer % 8) << (3 * k)
+            # Sparse mirror transport need not carry a row with no contribution here.
+            if role & 1 and not ((expected[8] >> (role * 8)) & 255) and actual == [0] * 10:
+                continue
+            if actual != expected:
+                raise AssertionError(f"EP32 fold rank={rank} source={source} role={role} token={t} "
+                                     f"lane={lane} row={row} words={actual} expected={expected}")
+
+
 def verify_group4_source_metadata(handle, args, world, rank, routes):
     import torch
 
@@ -1162,6 +1197,12 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
         actual = handle.source_weights[: args.num_tokens].cpu().contiguous()
         if not torch.equal(actual.view(torch.int32), expected.view(torch.int32)):
             raise AssertionError("EP32 2x8 source_weights differs from direct route weights")
+        if (getattr(args, "ep32_stages", False) and args.hidden == 4096 and args.num_topk == 8
+                and args.smooth == "shared" and handle.num_max_tokens_per_rank <= 512):
+            cap = handle.num_max_tokens_per_rank
+            size = 32 + 4 * min(cap, 8) * ep32_fold_pitch(cap)
+            words = handle.relay_read_index.reshape(-1)[:size].cpu().tolist()
+            verify_ep32_folds(words, cap, rank, routes, args.num_experts)
         return
     # EP16's legacy PUT1 layout reduces within four-card groups. EP32's older
     # server-deduplicated layout uses one physical 16-rank host as a group.
@@ -2678,6 +2719,32 @@ def sample_operation(buffer, invoke, check, args, operation, rank, m, mode, prog
     )
 
 
+def diagnose_ep32_combine(buffer, handle, expert, args, mode, rank):
+    """One untimed replay after all ranks have agreed that the clean check failed."""
+    import torch
+
+    native = clock_alignment_state(buffer)["native"]
+    cores = int(native.low_latency_core_config()["active_aiv"])
+    layout = ep32_combine_stage_layout(native.ubx_combine_profile_layout())
+    count = cores * layout["words"]
+    storage = torch.zeros(count + 63, dtype=torch.int64, device=expert.device)
+    stages = storage.narrow(0, (-storage.data_ptr()) % 512 // 8, count).view(cores, -1)
+    handle._ubx_profile = stages
+    try:
+        out, _, done = buffer.combine(expert, handle, topk_weights=None)
+        if done.event is not None:
+            done.current_stream_wait()
+        torch.npu.synchronize()
+    finally:
+        del handle._ubx_profile
+    rows = stages.cpu().tolist()
+    writes = [row[layout["fields"].index("final_tokens")] for row in rows]
+    evidence = dict(rank=rank, final_tokens=sum(writes), writes=writes,
+                    nonzero=out.cpu().count_nonzero().item(), layout=layout, rows=rows)
+    directory = Path(args.run_directory) / f"case_{args.case_id:05d}" / mode
+    (directory / f"combine_failure_rank_{rank:03d}.json").write_text(json.dumps(evidence))
+
+
 def run_case(buffer, args, rank, world, m, mode):
     import torch
 
@@ -2884,14 +2951,24 @@ def run_case(buffer, args, rank, world, m, mode):
             if returned_weights is not None or tuple(out.shape) != (args.num_tokens, args.hidden):
                 raise AssertionError("LL combine public outputs differ from the contract")
             if expected is not None:
-                torch.testing.assert_close(
-                    out.cpu(),
-                    expected,
-                    rtol=0.01,
-                    atol=0.03125,
-                )
+                actual = out.cpu()
+                try:
+                    torch.testing.assert_close(actual, expected, rtol=0.01, atol=0.03125)
+                except AssertionError as exc:
+                    if world != 32 or not args.ep32_stages:
+                        raise
+                    raise AssertionError(f"rank={rank} nonzero={actual.count_nonzero().item()}/{actual.numel()} "
+                                         f"first={actual[0, :4].tolist()} expected={expected[0, :4].tolist()}\n{exc}") from exc
 
-        agree_check(check_combine, args, rank)
+        try:
+            agree_check(check_combine, args, rank)
+        except AssertionError:
+            if world == 32 and args.ep32_stages and args.group_backend == "tcpstore":
+                try:
+                    diagnose_ep32_combine(buffer, handle, expert_output, args, mode, rank)
+                except Exception as exc:
+                    print(f"[rank {rank}] failed to capture Combine diagnostics: {exc}", flush=True)
+            raise
 
     def check_timed_combine(output):
         if output[1] is not None or tuple(output[0].shape) != (args.num_tokens, args.hidden):

@@ -2503,17 +2503,15 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
 #endif
 }
 
-// The dispatch stripe already carries each gate and its expert. Read only
-// these header words after the receiver has observed the packet. A warp
-// handles four tokens, preserving the original K order through masked holes.
-// Each destination is keyed by the logical token, not its phased wire index.
-template <uint32_t Local, uint32_t Capacity, uint32_t Step, uint32_t Entries>
-__simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__gm__ const uint32_t* headers,
-        __gm__ uint32_t* folds, uint32_t role, uint32_t source, uint32_t count,
-        uint32_t first, uint32_t rows, uint64_t valid, uint32_t qp)
+// Read the same frame headers as fanout through MTE2. Within one stripe
+// quantizers can change the wire order, so restore logical order in UB first.
+template <uint32_t Local, uint32_t Step, uint32_t Entries>
+__simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__ubuf__ const uint32_t* headers,
+        __ubuf__ uint32_t* folds, uint32_t source, uint32_t count,
+        uint32_t first, uint32_t rows, uint64_t valid)
 {
     const uint32_t i = threadIdx.x, k = i & 7U, shift = i & 24U;
-    if (!i && !qp) folds[role] = count + 1U;
+    if (i < 8U) folds[i] = i ? 0U : count + 1U;
     for (uint32_t base = 0; base < rows; base += 32U) {
         const uint32_t j = base + (i >> 3U);
         const bool present = j < rows && ((valid >> j) & 1U);
@@ -2530,7 +2528,7 @@ __simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__gm__ const uint32
         for (uint32_t hop = 1U; hop < 8U; hop <<= 1U)
             producers |= asc_shfl(producers, int32_t((i & 31U) ^ hop), 32);
         if (j < rows) {
-            auto* out = folds + ep32_roce::FoldRow(Capacity, role, count, t) / 4U;
+            auto* out = folds + 8U + (t - first) * 16U;
             out[k] = live ? in[pos + 1U] : 0U;
             if (k == 0U) out[8] = slots;
             if (k == 1U) out[9] = producers;
@@ -2539,25 +2537,53 @@ __simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__gm__ const uint32
 }
 
 template <class Layout>
-__aicore__ inline void save_ep32_folds(DispatchContext& ctx, uint64_t input, uint32_t role,
-        uint32_t qp, uint32_t count, ep32_roce::Stripe stripe, uint64_t valid)
+__aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub, uint64_t input,
+        uint32_t role, uint32_t qp, uint32_t count, ep32_roce::Stripe stripe, uint64_t valid)
 {
-    using L = typename Layout::layout_t;
-    constexpr auto data = L::kData;
     if constexpr (Layout::kNumTopk == 8U) {
+        using L = typename Layout::layout_t;
+        constexpr auto data = L::kData;
+        constexpr uint32_t cap = Layout::kNumMaxTokensPerRank;
+        constexpr uint32_t index = data.relayReadIndexWireOffset - data.headerWireOffset;
+        constexpr uint32_t meta = index + 64U;
         const uint32_t n = stripe.end - stripe.begin;
         if (!n && qp) return;
-        auto* src = ctx.view.local_ptr() + ctx.window_offset + input +
-                    uint64_t(stripe.begin) * data.tokenStride + data.headerWireOffset;
-        const uint32_t threads = n > 28U ? 256U : n ? ((n + 3U) >> 2U) * 32U : 32U;
 #ifdef DEEPEP_EP32_STAGES
         const auto planBegin = ctx.profile->Clock();
 #endif
-        asc_vf_call<StoreFoldRows<L::kNumLocalExperts, Layout::kNumMaxTokensPerRank,
-            data.tokenStride / 4U, (data.relayReadIndexWireOffset - data.headerWireOffset) / 4U>>(
-            dim3(threads), reinterpret_cast<__gm__ const uint32_t*>(src),
-            reinterpret_cast<__gm__ uint32_t*>(ctx.relay_read_index), role, uint32_t(ctx.view.rank) ^ (role << 3U),
-            count, stripe.begin, n, valid, qp);
+        // Count and prepack have retired their scratch. Leave the fanout
+        // packets and QP workspace untouched until their transfers retire.
+        auto* headers = reinterpret_cast<__ubuf__ uint8_t*>(&ub->workspace.phases);
+        auto* rows = headers + n * meta;
+        if (n) {
+            auto* src = ctx.view.local_ptr() + ctx.window_offset + input +
+                        uint64_t(stripe.begin) * data.tokenStride + data.headerWireOffset;
+            asc_copy_gm2ub_align(headers, src, n, meta, 0U, 0U, false,
+                                 asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, data.tokenStride, meta);
+        }
+        // Also orders reuse after the previous stripe when QP0 has only a length.
+        Sync<PIPE_MTE2, PIPE_V>();
+        const uint32_t threads = n > 28U ? 256U : n ? ((n + 3U) >> 2U) * 32U : 32U;
+        asc_vf_call<StoreFoldRows<L::kNumLocalExperts, meta / 4U, index / 4U>>(
+            dim3(threads), reinterpret_cast<__ubuf__ const uint32_t*>(headers),
+            reinterpret_cast<__ubuf__ uint32_t*>(rows), uint32_t(ctx.view.rank) ^ (role << 3U),
+            count, stripe.begin, n, valid);
+        Sync<PIPE_V, PIPE_MTE3>();
+        auto* dst = ctx.relay_read_index;
+        if (!qp)
+            asc_copy_ub2gm_align(dst + role * 32U, rows, 1U, 32U,
+                                 asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
+        // A group of eight consecutive tokens is either striped across eight
+        // short lanes or contiguous in one long lane. Strip the UB padding.
+        const uint32_t pitch = count <= 32U ? ep32_roce::FoldPitch(cap) : 40U;
+        for (uint32_t t = stripe.begin; t < stripe.end;) {
+            const uint32_t run = math::min<uint32_t>(8U - (t & 7U), stripe.end - t);
+            asc_copy_ub2gm_align(dst + ep32_roce::FoldRow(cap, role, count, t),
+                rows + 32U + (t - stripe.begin) * 64U, run, 40U,
+                asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, pitch, 64U);
+            t += run;
+        }
+        Sync<PIPE_MTE3, PIPE_MTE2>();
 #ifdef DEEPEP_EP32_STAGES
         ctx.profile->Detail(89U + role, ctx.profile->Clock() - planBegin);
 #endif
@@ -2710,7 +2736,7 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
         if (direct) {
-            save_ep32_folds<Layout>(ctx, input, role, qp, count, stripe, ~0ULL);
+            save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
             if (!mirror) {
                 short_fanout<Layout>(ctx, wire, source, count, stripe, input, image, done, fm, clos, self);
 #ifdef DEEPEP_EP32_STAGES
@@ -2727,19 +2753,19 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
             if constexpr (Layout::kStreamPaired) {
                 if (host && count >= 128U) {
                     fanout.Stream(role, source, qp, stripe, input, image, done);
-                    save_ep32_folds<Layout>(ctx, input, role, qp, count, stripe, ~0ULL);
+                    save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
                     continue;
                 }
             }
             if (count >= 32U) {
                 fanout.Expand(role, source, qp, stripe, input, image, done);
-                save_ep32_folds<Layout>(ctx, input, role, qp, count, stripe, ~0ULL);
+                save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
                 continue;
             }
         }
 #endif
         if (mirror) valid = uint64_t(words[3]) | (uint64_t(words[4]) << 32U);
-        save_ep32_folds<Layout>(ctx, input, role, qp, count, stripe, mirror ? valid : ~0ULL);
+        save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, mirror ? valid : ~0ULL);
         for (uint32_t start = stripe.begin; start < stripe.end; start += Layout::kSenderLanes) {
             const uint32_t batch = math::min<uint32_t>(Layout::kSenderLanes, stripe.end - start);
             if (mirror && !(valid & (((1ULL << batch) - 1ULL) << (start - stripe.begin)))) continue;

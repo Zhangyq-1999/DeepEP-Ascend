@@ -263,6 +263,8 @@ constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
 // EP32 direct rows never need the legacy FIRST_HOP index. Keep the four
 // source lengths and their immutable, lane-major folds in that handle tensor.
 // Capacity sets the pitch even when a different source supplies every role.
+// Each source has its own writer and a full DMA block, including empty sources.
+constexpr uint32_t foldHeaderBytes = 4U * 32U;
 constexpr __aicore__ __forceinline__ uint32_t FoldPitch(uint32_t capacity)
 {
     const uint32_t rows = capacity <= 32U ? (capacity + 7U) / 8U : ((capacity + 63U) / 64U) * 8U;
@@ -270,7 +272,7 @@ constexpr __aicore__ __forceinline__ uint32_t FoldPitch(uint32_t capacity)
 }
 constexpr __aicore__ __forceinline__ uint32_t FoldLane(uint32_t capacity, uint32_t role, uint32_t q)
 {
-    return 32U + (role * (capacity < qps ? capacity : qps) + q) * FoldPitch(capacity);
+    return foldHeaderBytes + (role * (capacity < qps ? capacity : qps) + q) * FoldPitch(capacity);
 }
 constexpr __aicore__ __forceinline__ uint32_t FoldRow(uint32_t capacity, uint32_t role, uint32_t n, uint32_t t)
 {

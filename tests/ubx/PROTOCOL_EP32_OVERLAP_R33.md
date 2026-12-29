@@ -3,7 +3,15 @@
 本轮只测 [公开仓的 agent1/ep32-overlap-r33](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-overlap-r33)。两机同时拉起，一次初始化，顺序跑 BS **1、32、512**，各测 Dispatch 和 Combine 的 clean、stages。只跑冷缓存加激活回填，不加热测、单刷或其他 BS。完成后直接回传，无需等待。
 
 - 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。
-- 从实测完整 SHA 建公开仓结果分支 `agent1/ep32-overlap-r33-results`。报告放在 `tests/ubx/RESULT_EP32_OVERLAP_R33.md`，归档放在 `tests/ubx/results/ep32-overlap-r33/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
+- 在已有的公开仓结果分支 `agent1/ep32-overlap-r33-results` 追加本轮报告，保留首次失败记录和归档，不要强推。报告放在 `tests/ubx/RESULT_EP32_OVERLAP_R33.md`，归档放在 `tests/ubx/results/ep32-overlap-r33/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
+
+## BS1 精度修复复测
+
+首轮 `1e9b16b` 的 `combine.check.0` 在 32 卡全部失败。两端都使用本分支新版本并重建 wheel，清空旧 JIT 的影响。Dispatch 和 Combine 的规约计划头现在按来源各占 32 B，两端必须配套。仍按下面的原命令一次初始化跑 BS1、32、512，禁止跳过精度或改容差。
+
+1. BS1 先核验四个来源的长度、每个 token 的 K 槽、专家卡和 FP32 权重，再做原有两次干净 Combine 检查。计划核验只读真实 handle，不参与计时，不向设备回填数据。若出现 `EP32 fold` 错误，保留首个差异及所有 rank 的进度日志。
+2. 若干净 Combine 精度仍失败，所有 rank 确认失败后脚本会额外执行一次不计时的打点复现，随后仍以原错误退出。回传 `case_*/normal/progress_rank_*.jsonl` 和 `case_*/normal/combine_failure_rank_*.json`。比较干净输出非零数、打点复现的非零数及各核 `final_tokens`，不可将复现作为通过或性能样本。
+3. BS1 通过后直接继续 BS32 和 BS512。除原有性能指标外，单列计划生成耗时和 D+C 变化，检查独立发布对 Dispatch 的影响。新的结果归档使用本轮实测 SHA。
 
 ## 判断标准
 
