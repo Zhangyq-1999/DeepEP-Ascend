@@ -2505,35 +2505,47 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
 
 // Read the same frame headers as fanout through MTE2. Within one stripe
 // quantizers can change the wire order, so restore logical order in UB first.
-template <uint32_t Local, uint32_t Step, uint32_t Entries>
-__simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__ubuf__ const uint32_t* headers,
+// Each SIMT lane owns one complete logical row. No warp reduction, and
+// the dense path does not depend on a runtime 64-bit validity argument.
+template <uint32_t Local, uint32_t Step, uint32_t Entries, bool Sparse>
+__simt_vf__ __launch_bounds__(64) inline void StoreFoldRows(__ubuf__ const uint32_t* headers,
         __ubuf__ uint32_t* folds, uint32_t source, uint32_t count,
-        uint32_t first, uint32_t rows, uint64_t valid)
+        uint32_t first, uint32_t rows, uint32_t lo, uint32_t hi)
 {
-    const uint32_t i = threadIdx.x, k = i & 7U, shift = i & 24U;
-    if (i < 8U) folds[i] = i ? 0U : count + 1U;
-    for (uint32_t base = 0; base < rows; base += 32U) {
-        const uint32_t j = base + (i >> 3U);
-        const bool present = j < rows && ((valid >> j) & 1U);
-        const auto* in = headers + j * Step;
-        const uint32_t mask = present ? (in[6] & 255U) : 0U;
-        const uint32_t t = present ? in[1] : first + j;
-        const bool live = mask & (1U << k);
-        const uint32_t pos = Entries + 2U * __popc(mask & ((1U << k) - 1U));
-        const uint32_t peer = live ? (in[pos] & 65535U) / Local : 0U;
-        const uint32_t group = (peer ^ source) >> 3U;
-        uint32_t slots = 0U, producers = live ? (peer & 7U) << (3U * k) : 0U;
-        for (uint32_t g = 0; g < 4U; ++g)
-            slots |= ((asc_ballot(live && group == g) >> shift) & 255U) << (8U * g);
-        for (uint32_t hop = 1U; hop < 8U; hop <<= 1U)
-            producers |= asc_shfl(producers, int32_t((i & 31U) ^ hop), 32);
-        if (j < rows) {
-            auto* out = folds + 8U + (t - first) * 16U;
-            out[k] = live ? in[pos + 1U] : 0U;
-            if (k == 0U) out[8] = slots;
-            if (k == 1U) out[9] = producers;
-        }
+    const uint32_t j = threadIdx.x;
+    if (!j) {
+        // The seven padding words of the length block are diagnostic only.
+        // Sample the wire input of the first stripe without another DMA.
+        folds[0] = count + 1U;
+        folds[1] = rows;
+        folds[2] = first;
+        folds[3] = rows ? headers[1] : 0U;
+        folds[4] = rows ? headers[6] : 0U;
+        folds[5] = rows ? headers[Entries + 1U] : 0U;
+        folds[6] = source;
+        folds[7] = Sparse ? lo : UINT32_MAX;
     }
+    if (j >= rows) return;
+    const bool present = !Sparse || (((j < 32U ? lo : hi) >> (j & 31U)) & 1U);
+    const auto* in = headers + j * Step;
+    const uint32_t mask = present ? (in[6] & 255U) : 0U;
+    const uint32_t t = present ? in[1] : first + j;
+    if (t < first || t - first >= rows) return;
+    auto* out = folds + 8U + (t - first) * 16U;
+    uint32_t groups = 0U, members = 0U;
+#pragma unroll
+    for (uint32_t k = 0U; k < 8U; ++k) {
+        const uint32_t bit = 1U << k;
+        if (mask & bit) {
+            const uint32_t entry = Entries + 2U * __popc(mask & (bit - 1U));
+            const uint32_t peer = (in[entry] & 65535U) / Local;
+            groups |= bit << ((peer ^ source) & 24U);
+            members |= (peer & 7U) << (3U * k);
+            out[k] = in[entry + 1U];
+        } else out[k] = 0U;
+    }
+    out[8] = groups;
+    out[9] = members;
 }
 
 template <class Layout>
@@ -2580,11 +2592,16 @@ __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub
             }
             // Also orders reuse after the previous stripe when QP0 has only a length.
             Sync<PIPE_MTE2, PIPE_V>();
-            const uint32_t threads = n > 28U ? 256U : n ? ((n + 3U) >> 2U) * 32U : 32U;
-            asc_vf_call<StoreFoldRows<L::kNumLocalExperts, meta / 4U, index / 4U>>(
-                dim3(threads), reinterpret_cast<__ubuf__ const uint32_t*>(headers),
-                reinterpret_cast<__ubuf__ uint32_t*>(rows), uint32_t(ctx.view.rank) ^ (role << 3U),
-                count, stripe.begin, n, valid);
+            const uint32_t threads = n > 32U ? 64U : 32U;
+            auto* in = reinterpret_cast<__ubuf__ const uint32_t*>(headers);
+            auto* out = reinterpret_cast<__ubuf__ uint32_t*>(rows);
+            const uint32_t source = uint32_t(ctx.view.rank) ^ (role << 3U);
+            if (valid == ~0ULL)
+                asc_vf_call<StoreFoldRows<L::kNumLocalExperts, meta / 4U, index / 4U, false>>(
+                    dim3(threads), in, out, source, count, stripe.begin, n, 0U, 0U);
+            else
+                asc_vf_call<StoreFoldRows<L::kNumLocalExperts, meta / 4U, index / 4U, true>>(
+                    dim3(threads), in, out, source, count, stripe.begin, n, uint32_t(valid), uint32_t(valid >> 32U));
             Sync<PIPE_V, PIPE_MTE3>();
             if (mirrorImage && n) {
                 auto* peer = ctx.view.peer_ptr(uint32_t(ctx.view.rank) ^ 8U) + ctx.window_offset;

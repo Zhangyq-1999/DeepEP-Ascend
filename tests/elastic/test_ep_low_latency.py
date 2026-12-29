@@ -1160,7 +1160,7 @@ def verify_ep32_folds(words, capacity, rank, routes, experts):
                               (32 + r * min(capacity, 8) * pitch for r in range(4))]
                 raise AssertionError(f"EP32 fold rank={rank} source={source} role={role} token={t} "
                                      f"lane={lane} row={row} byte={4 * start} headers={headers} "
-                                     f"words={actual} expected={expected} first_rows={first_rows}")
+                                     f"words={actual} expected={expected} first_rows={first_rows} blocks={words[:32]}")
 
 
 def verify_group4_source_metadata(handle, args, world, rank, routes):

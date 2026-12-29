@@ -31,29 +31,10 @@ using namespace deep_ep;
 #define __launch_bounds__(n)
 #define __popc __builtin_popcount
 #define dim3 unsigned
-// Replay the actual fold encoder until the four warp collectives
-// (ballot, then three xor shuffles) have propagated across all lanes.
 struct {unsigned x;} threadIdx;
-uint32_t votes[8][8], laneValue[6][256];
-unsigned vote, shuffle;
-unsigned asc_ballot(bool b) {
-    auto& bits = votes[vote++][threadIdx.x / 32];
-    if(b) bits |= 1U << (threadIdx.x & 31);
-    return bits;
-}
-unsigned asc_shfl(unsigned value, unsigned lane, unsigned) {
-    auto* warp=laneValue[shuffle++]+(threadIdx.x & ~31U);
-    warp[threadIdx.x & 31U]=value;
-    return warp[lane];
-}
 template<auto Kernel, class... Args>
 void asc_vf_call(unsigned workers, Args... args) {
-    std::memset(votes,0,sizeof(votes));
-    std::memset(laneValue,0,sizeof(laneValue));
-    for(unsigned pass=0;pass<4;++pass) for(threadIdx.x=0;threadIdx.x<workers;++threadIdx.x) {
-        vote=shuffle=0;
-        Kernel(args...);
-    }
+    for(threadIdx.x=0;threadIdx.x<workers;++threadIdx.x) Kernel(args...);
 }
 #define asc_sync_notify(...) ((void)0)
 #define asc_sync_wait(...) ((void)0)
