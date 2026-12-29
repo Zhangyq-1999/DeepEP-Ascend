@@ -2088,9 +2088,32 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
     }
 }
 
-// A stripe has four consumers. The two primary consumers (local TX and paired
-// RX) mirror a token at most once to the other eight-rank group on this host.
-// A bitmap per stripe also covers holes and an entirely empty remote half.
+__aicore__ inline void ep32_wait_stripe(DispatchContext& ctx, __ubuf__ uint8_t* status,
+                                         __gm__ uint8_t* local, uint64_t off) {
+    auto* words = reinterpret_cast<__ubuf__ uint32_t*>(status);
+    do {
+        asc_sync_notify(PIPE_S, PIPE_MTE2, EVENT_ID2);
+        asc_sync_wait(PIPE_S, PIPE_MTE2, EVENT_ID2);
+        asc_copy_gm2ub_align(status, local + off, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID2);
+        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID2);
+    } while (words[0] != ctx.magic || words[2] != ~ctx.magic);
+}
+
+template <uint32_t Depth, uint32_t Stride, bool DoubleBuffer>
+__aicore__ inline void ep32_prefetch_tile(__ubuf__ uint8_t* wire, __gm__ uint8_t* input,
+                                          ep32_roce::Stripe stripe, uint32_t tile) {
+    const uint32_t first = stripe.begin + tile * Depth;
+    const uint32_t bytes = math::min<uint32_t>(Depth, stripe.end - first) * Stride;
+    const uint32_t slot = DoubleBuffer ? tile & 1U : 0U;
+    asc_copy_gm2ub_align(wire + slot * Depth * Stride, input + uint64_t(first) * Stride,
+                         1U, bytes, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, bytes, bytes);
+    asc_sync_notify(PIPE_MTE2, PIPE_S, event_t(slot));
+}
+
+// Keep each quantized row immutable. The paired half receives a bitmap per
+// small tile and can expand it before the remainder of the stripe is sent.
 template <class Layout>
 __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout* ub) {
     using L = typename Layout::layout_t;
@@ -2098,10 +2121,13 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
     constexpr auto plan = Layout::kPrepack;
     constexpr uint32_t qps = Layout::kEp32Qps, capacity = Layout::kNumMaxTokensPerRank;
     constexpr uint32_t stride = uint32_t(data.tokenStride), localExperts = uint32_t(L::kNumLocalExperts);
+    constexpr bool doubleBuffer = Layout::kSenderLanes > 1;
+    constexpr uint32_t depth = doubleBuffer ? Layout::kSenderLanes / 2U : 1U;
     const uint32_t rank = uint32_t(ctx.view.rank);
     auto* local = ctx.view.local_ptr() + ctx.window_offset;
     auto* wire = ub->buffers.sender.wire;
-    auto* words = reinterpret_cast<__ubuf__ uint32_t*>(wire);
+    auto* status = ub->buffers.sender.hidden[0];
+    auto* words = reinterpret_cast<__ubuf__ uint32_t*>(status);
 #ifdef DEEPEP_EP32_STAGES
     uint32_t fm = 0, clos = 0, mirrors = 0, self = 0;
 #endif
@@ -2109,104 +2135,105 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         const uint32_t qp = task % qps, role = ep32_roce::ExpandRole(task);
         const bool mirror = (role & 1U) != 0U;
         const uint32_t host = role >> 1U, source = rank ^ (role << 3U);
-        const uint64_t done = plan.mirrorDone + uint64_t(host * qps + qp) * 512U;
+        const uint64_t done = plan.mirrorDone + uint64_t(host * qps + qp) * ep32_roce::mirrorReadyStride;
         const uint64_t image = plan.mirror + uint64_t(host) * capacity * stride;
         const uint64_t input = mirror ? image : (host ? plan.rx : plan.tx);
-        uint32_t count = ctx.num_tokens;
-        uint64_t valid = 0U;
+        uint32_t count = ctx.num_tokens, valid = 0;
         if (role) {
-            const uint64_t at = mirror ? done : plan.done + uint64_t(qp) * 512U;
-            do {
-                asc_copy_gm2ub_align(wire, local + at, 1U, 32U, 0U, 0U, false,
-                                     asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-                asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-                asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-            } while (words[0] != ctx.magic || words[2] != ~ctx.magic);
+            ep32_wait_stripe(ctx, status, local, mirror ? done : plan.done + uint64_t(qp) * 512U);
             count = words[1];
-            if (mirror) valid = uint64_t(words[3]) | (uint64_t(words[4]) << 32U);
+            if (mirror) valid = words[3];
         }
 #ifdef DEEPEP_EP32_STAGES
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
         const auto stripe = ep32_roce::Partition(count, qp);
-        for (uint32_t start = stripe.begin; start < stripe.end; start += Layout::kSenderLanes) {
-            const uint32_t batch = math::min<uint32_t>(Layout::kSenderLanes, stripe.end - start);
-            if (mirror && !(valid & (((1ULL << batch) - 1ULL) << (start - stripe.begin)))) continue;
-            asc_copy_gm2ub_align(wire, local + input + uint64_t(start) * stride, 1U, batch * stride,
-                                 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM,
-                                 batch * stride, batch * stride);
-            asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
-            for (uint32_t i = 0; i < batch; ++i) {
-                const uint32_t token = start + i;
-                const uint64_t bit = 1ULL << (token - stripe.begin);
-                if (mirror && !(valid & bit)) continue;
-                auto* row = wire + i * stride;
-                auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(row + data.headerWireOffset);
-                auto* index = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
-                const uint32_t groups = hdr[4], entries = hdr[5];
-                uint32_t mask = hdr[6];
-                if (!mirror && (groups & (1U << ((rank >> 3U) ^ 1U)))) {
-                    const uint64_t dst = ctx.window_offset + image + uint64_t(token) * stride;
-                    asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
-                    asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-                    comm::Packet(ctx.view, rank ^ 8U, dst, row, stride, 7U, false);
-                    valid |= bit;
-#ifdef DEEPEP_EP32_STAGES
-                    ++mirrors;
-#endif
-                    // The next operation rewrites the original multi-expert header.
-                    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
-                    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
+        const uint32_t rows = stripe.end - stripe.begin;
+        const uint32_t tiles = rows ? (rows + depth - 1U) / depth : 1U;
+        if (!mirror && rows) ep32_prefetch_tile<depth, stride, doubleBuffer>(wire, local + input, stripe, 0U);
+        uint32_t busy = 0U;
+        for (uint32_t tile = 0; tile < tiles; ++tile) {
+            const uint32_t slot = doubleBuffer ? tile & 1U : 0U;
+            const uint32_t batch = math::min<uint32_t>(depth, rows - tile * depth);
+            const uint64_t notify = done + tile * 32U;
+            if (mirror) {
+                if (tile) { ep32_wait_stripe(ctx, status, local, notify); valid = words[3]; }
+                if (!valid) continue;
+                if (busy & (1U << slot)) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(slot));
+                ep32_prefetch_tile<depth, stride, doubleBuffer>(wire, local + input, stripe, tile);
+            } else {
+                valid = 0U;
+                if (doubleBuffer && tile + 1U < tiles) {
+                    const uint32_t next = slot ^ 1U;
+                    if (busy & (1U << next)) {
+                        asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(next));
+                        busy &= ~(1U << next);
+                    }
+                    ep32_prefetch_tile<depth, stride, doubleBuffer>(wire, local + input, stripe, tile + 1U);
                 }
-                if (!(groups & (1U << (rank >> 3U)))) continue;
-                reinterpret_cast<__ubuf__ float*>(row)[PacketReceiveLayout::kMarkerOffset / 4U] =
-                    PacketReceiveLayout::kCompact;
-                bool issued = false;
-                for (uint32_t e = 0; e < entries; ++e) {
-                    const uint32_t slot = uint32_t(__builtin_ctz(mask));
-                    mask &= mask - 1U;
+            }
+            if (batch) asc_sync_wait(PIPE_MTE2, PIPE_S, event_t(slot));
+            auto* block = wire + slot * depth * stride;
+            if (!mirror) {
+                for (uint32_t i = 0; i < batch; ++i) {
+                    auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(block + i * stride + data.headerWireOffset);
+                    valid |= ((hdr[4] >> ((rank >> 3U) ^ 1U)) & 1U) << i;
+                }
+                uint32_t todo = valid;
+                while (todo) {
+                    const uint32_t first = __builtin_ctz(todo);
+                    const uint32_t span = __builtin_ctz(~(todo >> first));
+                    todo &= ~(((1U << span) - 1U) << first);
+                    const uint64_t dst = image + uint64_t(stripe.begin + tile * depth + first) * stride;
+                    comm::Packet(ctx.view, rank ^ 8U, ctx.window_offset + dst, block + first * stride,
+                                 span * stride, 7U, false);
+#ifdef DEEPEP_EP32_STAGES
+                    mirrors += span;
+#endif
+                }
+                // Never hold a mirror behind this tile's local expert fanout.
+                asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID2);
+                asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID2);
+                words[0] = ctx.magic;
+                words[1] = count;
+                words[2] = ~ctx.magic;
+                words[3] = valid;
+                asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID2);
+                asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID2);
+                comm::Packet(ctx.view, rank ^ 8U, ctx.window_offset + notify, status, 32U, 7U, false);
+            }
+            for (uint32_t i = 0; i < batch; ++i) {
+                if (mirror && !(valid & (1U << i))) continue;
+                auto* row = block + i * stride;
+                auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(row + data.headerWireOffset);
+                if (!(hdr[4] & (1U << (rank >> 3U)))) continue;
+                auto* index = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
+                for (uint32_t e = 0; e < hdr[5]; ++e) {
                     const uint32_t entry = index[2U * e], expert = ep32_roce::RouteExpert(entry);
                     const uint32_t peer = expert / localExperts;
                     if ((peer >> 3U) != (rank >> 3U)) continue;
                     const uint64_t dst = ctx.window_offset + DispatchServerDedupDispatchOffset(
                         data, source, peer, expert % localExperts, ep32_roce::RouteOrdinal(entry),
                         ctx.view.num_ranks, localExperts, capacity);
-                    if (issued) {
-                        asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
-                        asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
-                    }
-                    hdr[2] = slot;
-                    hdr[4] = peer;
-                    index[1] = index[2U * e + 1U];
-                    index[0] = 0U;
-                    asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
-                    asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
                     comm::Packet(ctx.view, peer, dst, row, stride, 7U, false);
 #ifdef DEEPEP_EP32_STAGES
                     if (peer == rank) ++self;
                     else if ((peer ^ rank) < 4U) ++fm;
                     else ++clos;
 #endif
-                    issued = true;
                 }
             }
-            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
+            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, event_t(slot));
+            if (mirror || doubleBuffer || tile + 1U == tiles) {
+                busy |= 1U << slot;
+            } else {
+                asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(slot));
+                ep32_prefetch_tile<depth, stride, doubleBuffer>(wire, local + input, stripe, tile + 1U);
+            }
         }
-        if (!mirror) {
-            asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
-            words[0] = ctx.magic;
-            words[1] = count;
-            words[2] = ~ctx.magic;
-            words[3] = uint32_t(valid);
-            words[4] = uint32_t(valid >> 32U);
-            asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
-            asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-            comm::Packet(ctx.view, rank ^ 8U, ctx.window_offset + done, wire, 32U, 7U, false);
-            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
-            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
+        while (busy) {
+            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(__builtin_ctz(busy)));
+            busy &= busy - 1U;
         }
     }
 #ifdef DEEPEP_EP32_STAGES
@@ -2510,7 +2537,7 @@ __aicore__ inline void receiver_issue_load(DispatchContext& ctx, __ubuf__ Layout
 
     asc_sync_wait(PIPE_MTE3, PIPE_MTE2, event_t(lane));
     auto* wire = laneBytes_ + lane * laneStride_;
-    if (keepFlags)
+    if (keepFlags && !Layout::kEp32RankPrepack)
         asc_copy_gm2ub_align(
             reinterpret_cast<__ubuf__ uint8_t*>(wire), reinterpret_cast<__gm__ uint8_t*>(receiver_slot(ctx, ub, st, j)),
             1U, uint32_t(data_.tokenStride), 0U, 0U, false,
@@ -2588,6 +2615,8 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     asc_sync_wait(PIPE_MTE2, PIPE_S, event_t(lane));
     auto* wire = laneBytes_ + lane * laneStride_;
     const uint32_t row = st.tasks.get_begin() + j * st.tasks.get_stride();
+    const bool sharedRow = Layout::kEp32RankPrepack && keepFlags;
+    if constexpr (Layout::kEp32RankPrepack) keepFlags = false;  // MTE2 already stripped the flags.
     const uint32_t headerOffset = uint32_t(keepFlags ? data_.headerWireOffset : data_.headerPayloadOffset);
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     receiver_record_processed(ctx, ub, st, j, wire, headerOffset, keepFlags);
@@ -2615,7 +2644,16 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     ServerDedupPacketTail tail(wire, headerOffset,
                                uint32_t(keepFlags ? data_.relayReadIndexWireOffset : data_.readIndexPayloadOffset));
     bool firstHop = false;
-    if (dedupMode_)
+    if (sharedRow) {
+        auto* header = tail.get_header_ptr();
+        const uint32_t position = st.tasks.get_position(j);
+        type[0] = uint32_t(EpServerDedupTokenType::Direct);
+        destination[0] = header[0];
+        destination[1] = header[1];
+        destination[2] = ep32_roce::SharedSlot(tail.get_read_index_ptr(), header[6], position,
+                                                Layout::kNumMaxTokensPerRank, layout_t::kNumLocalExperts,
+                                                uint32_t(ctx.view.rank));
+    } else if (dedupMode_)
         firstHop = BuildServerDedupMetadata(type, destination, tail, st.tasks.get_position(j),
                                             Layout::kNumMaxTokensPerRank, uint32_t(layout_t::kNumLocalExperts),
                                             uint32_t(ctx.view.rank)) == uint32_t(EpServerDedupTokenType::FirstHop);

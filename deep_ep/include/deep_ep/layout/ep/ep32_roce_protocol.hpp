@@ -5,7 +5,6 @@
 namespace deep_ep::ep32_roce {
 constexpr uint32_t qps = 8U;
 constexpr uint32_t bf16Hidden = 4096U;
-constexpr uint32_t shortBytes = 6144U;
 // Start primary stripes before mirror consumers even when AIVs are shared.
 constexpr __aicore__ __forceinline__ uint32_t ExpandRole(uint32_t task)
 {
@@ -36,6 +35,7 @@ constexpr __aicore__ __forceinline__ Stripe Producers(Stripe s, uint32_t b, uint
     const uint32_t base = b / n, extra = b % n;
     return {ProducerId(s.begin, base, extra), ProducerId(s.end - 1U, base, extra) + 1U};
 }
+constexpr uint32_t mirrorReadyStride = 64U * 32U;
 struct PrepackLayout {
     uint64_t rx, done, tx, ready, mirror, mirrorDone, end;
 };
@@ -48,7 +48,7 @@ constexpr __aicore__ __forceinline__ PrepackLayout PlanPrepack(EpServerDedupData
     const uint64_t ready = tx + uint64_t(capacity) * data.tokenStride;
     const uint64_t mirror = DispatchDedupAlign(ready + uint64_t(senders) * 32U, 512U) + qps * 512U;
     const uint64_t mirrorDone = mirror + 2ULL * capacity * data.tokenStride;
-    return {rx, done, tx, ready, mirror, mirrorDone, mirrorDone + 2U * qps * 512U};
+    return {rx, done, tx, ready, mirror, mirrorDone, mirrorDone + 2U * qps * mirrorReadyStride};
 }
 constexpr __aicore__ __forceinline__ uint32_t RouteEntry(uint32_t expert, uint32_t ordinal)
 {
@@ -56,6 +56,17 @@ constexpr __aicore__ __forceinline__ uint32_t RouteEntry(uint32_t expert, uint32
 }
 constexpr __aicore__ __forceinline__ uint32_t RouteExpert(uint32_t word) { return word & 0xffffU; }
 constexpr __aicore__ __forceinline__ uint32_t RouteOrdinal(uint32_t word) { return word >> 16U; }
+// Match both expert and source-local ordinal. Distinct slots can target
+// the same rank and a repeated expert can have multiple physical rows.
+template <class Index>
+__aicore__ __forceinline__ uint32_t SharedSlot(Index index, uint32_t mask, uint32_t position,
+                                              uint32_t capacity, uint32_t localExperts, uint32_t rank)
+{
+    const uint32_t key = RouteEntry(rank * localExperts + (position / capacity) % localExperts, position % capacity);
+    for (uint32_t i = 0U; mask; ++i, mask &= mask - 1U)
+        if (index[2U * i] == key) return uint32_t(__builtin_ctz(mask));
+    return UINT32_MAX;
+}
 constexpr __aicore__ __forceinline__ uint32_t WireCapacity(uint32_t world, uint32_t group, uint32_t bs, uint32_t capacity)
 {
     return world == 32U && group == 8U ? capacity : bs;
@@ -79,10 +90,6 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
-constexpr __aicore__ __forceinline__ uint32_t RowBytes(bool packed)
-{
-    return packed ? shortBytes : bf16Hidden * 2U;
-}
 // All offsets are relative to the selected symmetric window. Never use a
 // rank's actual BS as a pitch. Keep immutable TX records until the SQ drains.
 struct ReduceLayout {
@@ -90,19 +97,18 @@ struct ReduceLayout {
     static constexpr uint32_t planStride = 64U * 64U;
     static constexpr uint64_t base = 3ULL << 30U;
     static constexpr uint64_t member = base;
-    static constexpr uint64_t memberFlag = member + 4ULL * rows * slots * raw;
-    static constexpr uint64_t halfData = memberFlag + 4ULL * rows * slots * 32U;
+    static constexpr uint32_t memberStride = ((raw + 32U + 503U) / 504U) * 512U;
+    static constexpr uint64_t halfData = member + 4ULL * rows * slots * memberStride;
     static constexpr uint64_t halfFlag = halfData + 2ULL * rows * raw * 2U;
     static constexpr uint64_t routes = halfFlag + 2ULL * rows * 32U;
     static constexpr uint64_t routeFlag = routes + 4ULL * qps * planStride;
     static constexpr uint64_t tx = routeFlag + 4ULL * qps * 32U;
     static constexpr uint64_t rx = tx + rows * raw;
     static constexpr uint64_t txFlag = rx + rows * raw;
-    static constexpr uint64_t rxFlag = txFlag + rows / 2U * 32U;
+    static constexpr uint32_t group = 8U;
+    static constexpr uint64_t rxFlag = txFlag + rows / group * 32U;
     static constexpr uint32_t tile = 1024U;
-    static constexpr uint64_t stageStride = uint64_t(tile) * shortBytes + 512U;
-    static constexpr uint64_t stage = rxFlag + rows / 2U * 32U;
-    static constexpr uint64_t end = stage + 32U * stageStride;
+    static constexpr uint64_t end = rxFlag + rows / group * 32U;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;

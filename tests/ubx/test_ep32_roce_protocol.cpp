@@ -15,30 +15,60 @@
 using namespace deep_ep;
 using namespace deep_ep::ep32_roce;
 
-// Scalar model of the EP16 palette + low-byte + three bitplanes + literal
-// residual contract; not a substitute for testing the device codec.
+// Model three non-adjacent magnitude bins, the sign plane and literal stream.
 static void codecModel(const std::vector<uint16_t>& raw, unsigned base, bool expectPacked) {
     constexpr unsigned n=bf16Hidden, groups=n/256, plane=groups*32, palette=n+plane*3, body=palette+8+groups*4;
     std::vector<uint8_t> packed(body+n+256, 0), decoded;
     auto setbit = [&](unsigned p,unsigned i,bool v) { if(v) packed[n+p*plane+i/8]|=uint8_t(1u<<(i%8)); };
     unsigned literals=0;
     for(unsigned i=0;i<n;++i) {
-        auto high=unsigned(raw[i]>>8), sign=high>>7, mag=high&127, delta=(mag+128-base)&127;
-        bool miss=delta>=3 && high!=((base+127)&127);
-        unsigned lo=(delta==1 || delta>=3), hi=delta>=2;
-        if(!miss && delta>=3) {lo=1;hi=1;}
+        const unsigned high=raw[i]>>8, mag=high&127;
+        const unsigned code=mag==base?0:mag==((base+13)&127)?1:mag==((base+55)&127)?2:3;
         packed[i]=uint8_t(raw[i]);
-        setbit(0,i,sign||miss);setbit(1,i,lo);setbit(2,i,hi);
-        if(miss) packed[body+literals++]=uint8_t(high);
+        setbit(0,i,high>>7); setbit(1,i,code&1); setbit(2,i,code&2);
+        if(code==3) packed[body+literals++]=uint8_t(mag);
     }
-    bool fits=literals<=shortBytes-body;
+    const unsigned candidate=(body+32+literals+503)/504;
+    const bool fits=candidate<ReduceLayout::memberStride/512;
     assert(fits==expectPacked);
-    if(!fits) return; // raw fallback must preserve all bits
+    unsigned frames=fits ? candidate : ReduceLayout::memberStride/512;
+    std::vector<uint32_t> wire(128*frames);
+    auto* bytes=reinterpret_cast<uint8_t*>(wire.data())+32;
+    if (fits) std::memcpy(bytes,packed.data(),body+literals);
+    else std::memcpy(bytes,raw.data(),raw.size()*2);
+    auto saved=wire;
+    constexpr unsigned epoch=0x8000103U;
+    for(unsigned f=0;f<frames;++f) {
+        if(f+1<frames) {
+            wire[frames*126+f*2]=wire[f*128+126];
+            wire[frames*126+f*2+1]=wire[f*128+127];
+        }
+        wire[f*128+126]=epoch;
+        wire[f*128+127]=~epoch^(f==0?frames:0U);
+    }
+    auto ready=[&](){
+        for(unsigned f=0;f<frames;++f)
+            if(wire[f*128+126]!=epoch || wire[f*128+127]!=(~epoch^(f==0?frames:0U))) return false;
+        return true;
+    };
+    assert(ready());
+    for(unsigned f=0;f<frames;++f) {
+        --wire[f*128+126];
+        assert(!ready());
+        ++wire[f*128+126];
+    }
+    for(unsigned f=0;f+1<frames;++f) {
+        wire[f*128+126]=wire[frames*126+f*2];
+        wire[f*128+127]=wire[frames*126+f*2+1];
+    }
+    assert(!std::memcmp(saved.data(),wire.data(),fits ? 32+body+literals : 32+raw.size()*2));
+    if (!fits) return;
+    std::memcpy(packed.data(),bytes,body+literals);
     auto bit=[&](unsigned p,unsigned i){return (packed[n+p*plane+i/8]>>(i%8))&1U;};
     unsigned r=0;
     for(unsigned i=0;i<n;++i) {
         unsigned neg=bit(0,i), l=bit(1,i), h=bit(2,i);
-        unsigned high=(neg&&l&&h)?packed[body+r++]:(((l&&h)?((base+127)&127):(base+(h?2:l))&127)|(neg<<7));
+        unsigned high=((l&&h)?packed[body+r++]:((base+(h?55:l?13:0))&127))|(neg<<7);
         assert(uint16_t(packed[i] | high<<8)==raw[i]);
     }
     assert(r==literals);
@@ -97,26 +127,16 @@ static void scheduling() {
             assert((owner ^ (8 * (role & 1))) == (src ^ (role >= 2 ? 16 : 0)));
         }
     }
-    // Source and destination each derive the cursor independently. The
-    // second token must start at offset zero if the first has no remote hit.
-    for (unsigned first = 0; first < 3; ++first) {
-        for (unsigned second = 0; second < 3; ++second) {
-            unsigned actual[2] = {first, second};
-            unsigned bytes = 0, formats = 0, cursor = 0;
-            unsigned offsets[2]{};
-            for (unsigned i = 0; i < 2; ++i) {
-                if (!actual[i]) continue;
-                offsets[i] = bytes;
-                formats |= (actual[i] == 2) << i;
-                bytes += RowBytes(actual[i] == 2);
-            }
-            for (unsigned i = 0; i < 2; ++i) {
-                if (!actual[i]) continue;
-                assert(cursor == offsets[i]);
-                cursor += RowBytes((formats >> i) & 1);
-            }
-            assert(cursor == bytes && bytes <= 2 * ReduceLayout::raw);
+    // Each contiguous run is covered exactly once; empty slots are never written.
+    for (unsigned mask=0;mask<256;++mask) {
+        unsigned sent=0, active=mask;
+        while(active) {
+            const unsigned start=__builtin_ctz(active), length=__builtin_ctz(~(active>>start));
+            unsigned bits=((1U<<length)-1U)<<start;
+            assert(!(sent&bits) && !(bits&~mask));
+            sent|=bits;active&=~bits;
         }
+        assert(sent==mask);
     }
     // Every K slot contributes exactly once. Exercise all assignments of eight
     // slots to four halves or a masked slot, including an entirely empty row.
@@ -161,7 +181,7 @@ int main() {
     for(unsigned m:{32U,128U,256U,512U,1024U}) {
         auto data=DispatchServerDedupDataLayout(m,4096,8,640,EpServerDedupInputMode::SmoothInt8);
         auto p=PlanPrepack(data,m,28);
-        assert(p.rx<p.done && p.done<p.tx && p.tx<p.ready && p.ready+28*32+8*512<=p.mirror && p.mirror+2*m*data.tokenStride<=p.mirrorDone && p.mirrorDone+16*512<=p.end);
+        assert(p.rx<p.done && p.done<p.tx && p.tx<p.ready && p.ready+28*32+8*512<=p.mirror && p.mirror+2*m*data.tokenStride<=p.mirrorDone && p.mirrorDone+16*mirrorReadyStride<=p.end);
         assert(p.end<=data.relayOffset+data.relayBytes);
         assert(p.rx%512==0 && p.tx%512==0 && p.ready%32==0);
         assert(data.relayReadIndexWireOffset != data.readIndexPayloadOffset);
@@ -186,12 +206,16 @@ int main() {
     std::mt19937 rng(12345);
     std::vector<uint16_t> raw(bf16Hidden);
     for(unsigned base: {0U,1U,63U,126U,127U}) {
-        for(auto& x:raw) {unsigned hi=((base+rng()%3)&127)|(rng()%2*128);x=uint16_t(hi*256+(rng()%256));}
-        // 440 exceptions is exactly the 6144-byte capacity boundary.
-        for(unsigned i=0;i<440;++i) raw[i]=uint16_t((((base+17)&127)|128)*256+i%256);
-        codecModel(raw,base,true);
-        raw[440]=uint16_t((((base+17)&127)|128)*256);
-        codecModel(raw,base,false);
+        const unsigned keys[3]={0,13,55};
+        for(auto& x:raw) {
+            unsigned hi=((base+keys[rng()%3])&127)|(rng()%2*128);
+            x=uint16_t(hi*256+(rng()%256));
+        }
+        unsigned last=0;
+        for(unsigned n: {0U,312U,313U,816U,817U,1320U,1321U,1824U,1825U,2328U,2329U}) {
+            for(;last<n;++last) raw[last]=uint16_t((((base+17)&127)|(last%2*128))*256+last%256);
+            codecModel(raw,base,n<=2328);
+        }
     }
     for(auto& x:raw) x=uint16_t(rng());
     codecModel(raw,63,false);

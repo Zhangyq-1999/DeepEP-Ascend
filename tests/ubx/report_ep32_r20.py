@@ -1,4 +1,4 @@
-"""Summarize R20 cold graph timings and core timelines from both hosts."""
+"""Summarize EP32 cold graph timings and core timelines from both hosts."""
 
 import argparse
 import csv
@@ -76,11 +76,11 @@ def write_rows(path, rows):
             raise ValueError(f"No rows for {path}")
 
 
-def report(root):
+def report(root, summary_csv="r20_summary.csv"):
     data = json.loads((root / "summary.json").read_text())
     if data["world_size"] != 32 or data["status"] != "completed":
         raise ValueError("Expected a complete EP32 run")
-    summary = []
+    summary, iterations = [], []
     for op in ("dispatch", "combine"):
         def rows():
             for result in data["results"]:
@@ -92,7 +92,11 @@ def report(root):
                 for kind, perf in (("clean", clean), ("stages", staged)):
                     if len(perf["ranks"]) != 32 or any(len(r["kernel_us"]) != 10 for r in perf["ranks"]):
                         raise ValueError("Expected ten samples on each of 32 ranks")
-                    means = [mean(r["kernel_us"][-5:]) for r in perf["ranks"]]
+                    samples = [r["kernel_us"] for r in perf["ranks"]]
+                    for i, values in enumerate(zip(*samples)):
+                        iterations.append(dict(bs=bs, operation=op, mode=kind, iteration=i, selected=int(i >= 5),
+                                               mean_us=mean(values), fastest_us=min(values), slowest_us=max(values)))
+                    means = [mean(times[-5:]) for times in samples]
                     summary.append(dict(bs=bs, operation=op, mode=kind, mean_us=mean(means),
                                         fastest_us=min(means), slowest_us=max(means),
                                         spread_us=max(means)-min(means)))
@@ -102,10 +106,13 @@ def report(root):
                         raise ValueError(f"Missing cache evidence in {path}")
                     yield from core_rows(path / "stages/stages_00.json", op, bs, 5)
         write_rows(root / f"{op}_cores.csv", rows())
-    write_rows(root / "r20_summary.csv", summary)
+    write_rows(root / summary_csv, summary)
+    write_rows(root / "iterations.csv", iterations)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Merged run directory holding rank 0 through 31")
-    report(parser.parse_args().root)
+    parser.add_argument("--summary-csv", default="r20_summary.csv")
+    args = parser.parse_args()
+    report(args.root, args.summary_csv)
