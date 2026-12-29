@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import math
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -53,11 +54,46 @@ def check_cores(path):
                 raise ValueError(f"Incomplete core traces in {path}: BS{b} rank {r}")
 
 
+def check_run(data):
+    """Reject isolated diagnostics, mixed builds, and incompatible sampling."""
+    if data["status"] != "completed" or data["world_size"] != 32:
+        raise ValueError("A complete two-host EP32 run is required")
+    if [r["config"]["B"] for r in data["results"]] != [1, 32, 512]:
+        raise ValueError("Unexpected case order")
+    revision = data["results"][0]["comparison"]["source_revision"]
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("Missing full source revision")
+    required = dict(active_aiv=56, cold_cache=True, ep32_udma=True, local_world_size=16,
+                    route="normal", seed=0, warmup=5, num_iters=10, perf_tail=5, skip_check=False,
+                    source_revision=revision, source_dirty="0", do_handle_copy=0,
+                    sampling_protocol="tilexr-graph-wait-table-v1")
+    shape = dict(H=4096, M=512, num_experts=640, num_topk=8, smooth="shared", dtype="bf16", do_cpu_sync=False)
+    for result in data["results"]:
+        if result["correctness"] != "passed" or result.get("combine_input") == "isolated":
+            raise ValueError("Requires successful connected Dispatch and Combine")
+        for record, expected in ((result["config"], shape), (result["comparison"], required)):
+            for key, value in expected.items():
+                if record.get(key) != value:
+                    raise ValueError(f"Unexpected {key}: {record.get(key)!r}")
+        for op in ("dispatch", "combine", "dispatch_stages", "combine_stages"):
+            sample = result[op]
+            # Combine pools five per-iteration rank means, Dispatch pools
+            # 160 rank samples. Audit the 32 x 10 raw records in both cases.
+            raw = [r["kernel_us"] for r in sample["ranks"]]
+            if (sample["waits_verified"] != 10 or len(raw) != 32
+                    or any(len(x) != 10 or any(not math.isfinite(v) or v <= 0 for v in x) for x in raw)):
+                raise ValueError(f"Incomplete aligned samples for {op}")
+            if {r["rank"] for r in sample["ranks"]} != set(range(32)):
+                raise ValueError(f"Rank coverage mismatch in {op}")
+    return revision
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     root = args.root
+    print("Revision", check_run(json.loads((root / "summary.json").read_text())))
     report(root, "clean.csv")
     for op in ("dispatch", "combine"):
         check_cores(root / f"{op}_cores.csv")
