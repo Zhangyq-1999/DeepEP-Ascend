@@ -1,0 +1,61 @@
+{
+  "code_branch": "agent1/ep32-urma-prefetch-r21",
+  "code_commit": "7b016b0cd84897e987d0b4cab26ce4c6fe60a4e2",
+  "protocol": "tests/ubx/PROTOCOL_EP32_URMA_PREFETCH_R21.md",
+  "attempt": 1,
+  "attempt_timestamp_utc": "2026-12-29T04:46:32Z",
+  "nodes": {
+    "<NODE0>": {
+      "git_clean_tracked_dirty": 0,
+      "clean_build_rc": 0,
+      "wheel_sha256": "64e45bf77cea1b8925593bf8eb1e6365eec79b3a72e781909c71ee1046bb01a1",
+      "plan_rc": 0,
+      "log_file": "startup_sigkill_node0.log",
+      "log_bytes": 144,
+      "observed_exit": "SIGKILL (exit_code=9) before benchmark-runs directory"
+    },
+    "<NODE1>": {
+      "git_clean_tracked_dirty": 0,
+      "clean_build_rc": 0,
+      "wheel_sha256": "b0a1a50bc5582fc8ae89c8a681aec8ff177c376cb76fa6e2a110f29bf844acbe",
+      "plan_rc": 0,
+      "log_file": "startup_sigkill_node1.log",
+      "log_bytes": 0,
+      "observed_exit": "SIGKILL (exit_code=9) before benchmark-runs directory"
+    }
+  },
+  "environment": {
+    "work_root": "<WORK>/ep32-r21-src",
+    "python": "<WORK>/ep32-round5-venv/bin/python (Python 3.11)",
+    "cann": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "arch": "Ascend950",
+    "build_env": {
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "DEEPEP_NATIVE_ROCE": "1"
+    },
+    "run_env": {
+      "DEEPEP_EP32_UDMA": "1",
+      "DEEPEP_LL_BACKEND": "rdma",
+      "HCCL_SOCKET_IFNAME": "eth1",
+      "GLOO_SOCKET_IFNAME": "eth1",
+      "MASTER_PORT": "32572",
+      "DEEPEP_SHMEM_ENDPOINT": "tcp://<IP>:32573",
+      "EP_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229c",
+      "DJ_JIT_CACHE_DIR": "<WORK>/r21-jit-cache-20261229c",
+      "TMPDIR": "<WORK>/r21-tmp-20261229c",
+      "SPOT_CACHE_LIB": "<WORK>/ep32-l2-libs/libspot_cache_flush.so"
+    },
+    "wheel_build_command": "python -m pip wheel . --no-deps --no-build-isolation -w <WORK>/r21-wheels && python -m pip install --no-deps --force-reinstall <WORK>/r21-wheels/*.whl",
+    "run_command": "bash <WORK>/run_r21_node.sh <0|1>"
+  },
+  "failure": {
+    "stage": "process startup before first BS / before benchmark-runs directory creation",
+    "observed": "ubx1 log one line then all timeout/python rank workers became defunct; ubx2 log 0 bytes; container /proc/<pid>/stat exit_code=9 (SIGKILL); no Python traceback; no benchmark-runs output",
+    "context": "launched during a brief 16/16 NPU-free window as another task released; afterward host npu-smi showed all 16 NPUs occupied again by other task 16 python3 processes (~27 GB HBM/card); no other processes were killed by this agent",
+    "status": "retry_pending_after_npu_becomes_idle"
+  },
+  "limitations": [
+    "No R21 performance/precision data produced by this attempt; failure logs are real evidence of environment startup interruption, not protocol completion."
+  ]
+}
