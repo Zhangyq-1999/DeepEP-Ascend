@@ -1,0 +1,187 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_PREFIX_PIPELINE_R38.md",
+  "source": {
+    "repo": "Zhangyq-1999/DeepEP-Ascend",
+    "branch": "agent1/ep32-prefix-pipeline-r38",
+    "commit": "9c71ca8cddedb7a656edc9bf30c50699c78d50d0"
+  },
+  "run_id": "ep32-prefix-pipeline-r38-20261230T0736Z",
+  "benchmark_run_dir": "/data00/zyq/ep32-r38-src/benchmark-runs/12292331_63xsuccd",
+  "world_size": 32,
+  "nodes": 2,
+  "ranks_per_node": 16,
+  "topology": {
+    "H": 4096,
+    "E": 640,
+    "topk": 8,
+    "dtype": "bf16",
+    "smooth": "shared",
+    "route": "normal",
+    "seed": 0,
+    "capacity": 512,
+    "bs_order": [
+      1,
+      32,
+      512
+    ],
+    "backend": "rdma",
+    "ep32_cache_lib": "libspot_cache_flush.so (cold cache + activated refill)"
+  },
+  "build": {
+    "worktree_each_node": "/data00/zyq/ep32-r38-src (clean, DIRTY=0)",
+    "shmem_submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_release": "release/v1.8.0",
+    "patch": "third-party/patches/shmem-ep16-udma.patch",
+    "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+    "shmem_build_rc": {
+      "node0": 0,
+      "node1": 0
+    },
+    "wheel_build_rc": {
+      "node0": 0,
+      "node1": 0
+    },
+    "libshmem_sha256_build_both_nodes": "f321c198bd2edb213f1f31db5a216dfb73d8575b2cfd63f29f62a6057e7d26c6",
+    "wheel_sha256": {
+      "node0": "54e688f2db42ec14a2962e14b0eb40d849c5c2f12dba340855e9223891dc06af",
+      "node1": "037f0174ccd80c9130bf96bacaf764aaf735417d143db5c7e64ab16f5b712f96"
+    }
+  },
+  "shmem": {
+    "install_root": "/data00/zyq/ep32-r38-src/third-party/shmem/install/shmem",
+    "libshmem_sha256_from_loaded_rank": {
+      "f321c198bd2edb213f1f31db5a216dfb73d8575b2cfd63f29f62a6057e7d26c6": 32
+    },
+    "libshmem_loaded_paths_sample": [
+      "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node0/ep32-dc.p1wR9hRG/pkg/deep_ep/.libs/libshmem.so",
+      "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node1/ep32-dc.12vSW7B0/pkg/deep_ep/.libs/libshmem.so"
+    ],
+    "rdma_backend": "HNS_1825"
+  },
+  "wheel": {
+    "package": "ascend-deepep",
+    "version": "0.1.0.dev5",
+    "sha256_from_loaded_rank_per_node": {
+      "node0": [
+        "54e688f2db42ec14a2962e14b0eb40d849c5c2f12dba340855e9223891dc06af"
+      ],
+      "node1": [
+        "037f0174ccd80c9130bf96bacaf764aaf735417d143db5c7e64ab16f5b712f96"
+      ]
+    },
+    "isolated_install_roots": {
+      "node0": "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node0/ep32-dc.p1wR9hRG/pkg",
+      "node1": "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node1/ep32-dc.12vSW7B0/pkg"
+    },
+    "loaded_rank_verified": "32/32 loaded_rank_*.json point into run-isolated pkg dirs (per-node tmp root /data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node{0,1}/ep32-dc.*/pkg), carry each node's built wheel sha256, and map libshmem.so sha256 f321c198..."
+  },
+  "jit_headers_sha256_all_32_ranks_identical": {
+    "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+    "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+    "csrc/ubx/kernels/combine_ep32.h": "32660008cc1014728a7b5aafdc5d85885183b2e338987434db9d55e1f8e84a07",
+    "csrc/ubx/kernels/combine_ep32_codec.h": "ed22e2d0ceea595f39d6e4c898f3bf620cf48346fc2cedc66bae1a3b023aba12",
+    "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+    "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+    "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "63f2dcd244259816cb5e9399cfc47c4fe5356260643cbd520b002ce01e686314",
+    "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "b1415ca277bba4891b98da74eafb839f298a0858d2a2aab199e2eea96da36852",
+    "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "d13989d4e9b1bc4d5cd56511f0d43495f0ac8bb062643725c180977c8db7de1f"
+  },
+  "clock_alignment": {
+    "primary": {
+      "files": 192,
+      "accepted": 192
+    },
+    "stages": {
+      "files": 192,
+      "accepted": 192
+    },
+    "total": {
+      "files": 384,
+      "accepted": 384
+    }
+  },
+  "runner": {
+    "node0_exit": 0,
+    "node1_exit": 0,
+    "started": "2026-12-30T07:31:11+08:00",
+    "ended": "2026-12-30T07:41:35+08:00",
+    "log_bytes": {
+      "node0": 10606079,
+      "node1": 10473826
+    },
+    "shared_venv_untouched": true,
+    "attempt_notes": "first attempt run-id 12292325_qpic7vx1 (port 33821, tag ...T0725Z) was terminated by an external SIGINT during dispatch.graph.clean of case_00000 after dispatch precision check passed; rerun used fresh tag/port/JIT tmp and produced all results.",
+    "duration_sec": 624
+  },
+  "correctness": {
+    "case_00000_bs1": {
+      "dispatch": "passed",
+      "combine": "passed",
+      "combine_input": "dispatch",
+      "correctness": "passed"
+    },
+    "case_00001_bs32": {
+      "dispatch": "passed",
+      "combine": "passed",
+      "combine_input": "dispatch",
+      "correctness": "passed"
+    },
+    "case_00002_bs512": {
+      "dispatch": "passed",
+      "combine": "passed",
+      "combine_input": "dispatch",
+      "correctness": "passed"
+    },
+    "waits_verified": {
+      "dispatch": [
+        10,
+        10,
+        10
+      ],
+      "combine": [
+        10,
+        10,
+        10
+      ]
+    }
+  },
+  "ports": {
+    "master_port": 33831,
+    "shmem_endpoint_port": 33832
+  },
+  "isolation": "fresh worktree /data00/zyq/ep32-r38-src (DIRTY=0), fresh JIT env unset, per-node run-isolated tmp root /data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node{0,1}",
+  "activation_bytes": {
+    "bs1": {
+      "dispatch_per_rank": 8192,
+      "dispatch_total": 262144,
+      "combine_per_rank": 65536,
+      "combine_total": 2097152
+    },
+    "bs32": {
+      "dispatch_per_rank": 262144,
+      "dispatch_total": 8388608,
+      "combine_per_rank": 2097152,
+      "combine_total": 67108864
+    },
+    "bs512": {
+      "dispatch_per_rank": 4194304,
+      "dispatch_total": 134217728,
+      "combine_per_rank": 33554432,
+      "combine_total": 1073741824
+    }
+  },
+  "tables": {
+    "dispatch_tail_rows": 480,
+    "combine_tail_rows": 480,
+    "dispatch_cores_rows": 26880,
+    "combine_cores_rows": 26880,
+    "roce_posts_rows": 61481,
+    "roce_supply_rows": 480,
+    "iterations_rows": 120,
+    "summary_rows": 12,
+    "dc_total_rows": 3,
+    "progress_file_count": 96,
+    "loaded_rank_count": 32,
+    "report_summary_rows": 6
+  }
+}

@@ -1,0 +1,742 @@
+ranks loaded: 32
+wheel node0: ['54e688f2db42ec14a2962e14b0eb40d849c5c2f12dba340855e9223891dc06af']
+wheel node1: ['037f0174ccd80c9130bf96bacaf764aaf735417d143db5c7e64ab16f5b712f96']
+libshmem mapped sha: ['f321c198bd2edb213f1f31db5a216dfb73d8575b2cfd63f29f62a6057e7d26c6'] count 32
+shmem mapped all under run-isolated tmp: True
+jit headers count: 9
+  HEADER csrc/kernels/ep/dispatch.hpp ['098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b']
+  HEADER csrc/ubx/kernels/combine_entry.h ['9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964']
+  HEADER csrc/ubx/kernels/combine_ep32.h ['32660008cc1014728a7b5aafdc5d85885183b2e338987434db9d55e1f8e84a07']
+  HEADER csrc/ubx/kernels/combine_ep32_codec.h ['ed22e2d0ceea595f39d6e4c898f3bf620cf48346fc2cedc66bae1a3b023aba12']
+  HEADER csrc/ubx/launch.hpp ['9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815']
+  HEADER deep_ep/include/deep_ep/comm/device_profile.hpp ['7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169']
+  HEADER deep_ep/include/deep_ep/impls/ep/dispatch.hpp ['63f2dcd244259816cb5e9399cfc47c4fe5356260643cbd520b002ce01e686314']
+  HEADER deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp ['b1415ca277bba4891b98da74eafb839f298a0858d2a2aab199e2eea96da36852']
+  HEADER deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp ['d13989d4e9b1bc4d5cd56511f0d43495f0ac8bb062643725c180977c8db7de1f']
+
+=== correctness ===
+case_00000 bs= 1 correctness= passed combine_input= dispatch operator_status= {'dispatch': 'passed', 'combine': 'passed'}
+case_00001 bs= 32 correctness= passed combine_input= dispatch operator_status= {'dispatch': 'passed', 'combine': 'passed'}
+case_00002 bs= 512 correctness= passed combine_input= dispatch operator_status= {'dispatch': 'passed', 'combine': 'passed'}
+
+=== clock_alignment ===
+clock files: 384 accepted: 0
+  acceptance 384 {"all_cores_waited": true, "count_outputs_checked": 10, "no_early_release": true, "records_complete": true, "replays_verified": 1}
+reanchor sample: [{"residual_cycles": 104, "limit_cycles": 1507, "accepted": true}, {"residual_cycles": 5, "limit_cycles": 1525, "accepted": true}]
+
+iterations.csv cols: ['bs', 'operation', 'input_source', 'mode', 'iteration', 'selected', 'mean_us', 'fastest_us', 'slowest_us']
+
+===== BS 1 =====  rank-iters=160
+dispatch tail fields (mean over rank-iter, tail5):
+{
+ "end_us": 36.1233,
+ "route_first_post_us": 4.5548,
+ "paired_seen_us": 25.5224,
+ "paired_route_seen_us": 20.0582,
+ "pair_count_forward_us": 24.6991,
+ "receive_count_end_us": 27.7019,
+ "receive_buffers_ready_us": 31.822,
+ "prefix_join_end_us": 28.1733,
+ "prefix_ready_us": 29.0168,
+ "prefix_loaded_us": 31.216,
+ "tasks_built_us": 31.6973,
+ "max_task_build_us": 0.7119,
+ "count_to_tasks_max_us": 6.4116,
+ "ready_to_scan_max_us": 2.4753,
+ "prepack_end_us": 7.2912,
+ "stripe_ready_us": 7.9963,
+ "quantized_rows": 1.0,
+ "active_qps": 1.0,
+ "local_route_bytes": 704.0,
+ "fold_issue_max_us": 0.943,
+ "pair_count_post_us": null,
+ "pair_count_bytes": 0.0,
+ "rdma_phase0_post_us": null,
+ "first_rdma_phase0_post_us": null,
+ "rdma_phase1_post_us": null,
+ "first_rdma_phase1_post_us": null,
+ "rdma_phase2_post_us": null,
+ "first_rdma_phase2_post_us": null,
+ "rx_last_output_us": 35.3576,
+ "paired_first_arrive_us": null,
+ "paired_last_arrive_us": null,
+ "mirror_first_arrive_us": null,
+ "mirror_last_arrive_us": null,
+ "paired_mirror_post_us": null,
+ "mirror_submit_us": null,
+ "mirror_quiet_us": null,
+ "mirror_end_us": 31.0147,
+ "direct_fanout_end_us": 28.627,
+ "mirror_directory_wait_ticks_us": 0.0,
+ "mirror_udma_issue_ticks_us": 0.0,
+ "paired_udma_requests": 0.0,
+ "paired_udma_batches": 0.0,
+ "mirror_udma_requests": 0.0,
+ "mirror_udma_batches": 0.0,
+ "last_rdma_post_us": 10.7635,
+ "mirror_seen_us": 29.5409
+}
+combine tail fields (mean over rank-iter, tail5):
+{
+ "end_us": 48.2211,
+ "active_qps": 1.0,
+ "return_qps": 1.0,
+ "route_exchanges": 0.0,
+ "remote_last_submit_us": null,
+ "local_first_submit_us": null,
+ "first_return_us": 25.8743,
+ "last_return_us": 25.8911,
+ "last_quiet_us": 47.9161,
+ "return_bytes": 6144.0,
+ "owner_rows": 1.0,
+ "member_helper_packed_rows": 0.0,
+ "member_helper_late_rows": 0.0,
+ "remote_helper_candidates": 0.0,
+ "remote_helper_packed": 0.0,
+ "remote_helper_late": 0.0,
+ "ordered_dense_reads": 0.0,
+ "framed_reads": 0.0,
+ "prefix_reads": 0.0,
+ "owner_prefetches": 0.0,
+ "relay_prefetches": 0.0,
+ "prefetch_ready": 0.0,
+ "gather_member_poll_max_us": 1.1684,
+ "gather_half_tail_us": null,
+ "last_member_helper_us": null,
+ "first_final_worker_us": 3.8188,
+ "helper_rows": 0.0,
+ "posted_helper_rows": 0.0,
+ "early_rows": 0.0,
+ "last_observed_us": 38.9206,
+ "final_first_us": 39.9651,
+ "final_last_us": 40.2276,
+ "output_done_us": 40.3561,
+ "last_core_quiet_us": 47.9161,
+ "scatter_active_sqs": 0.0,
+ "scatter_drains": 0.0,
+ "scatter_last_so_us": null,
+ "scatter_first_final_us": null,
+ "scatter_tokens_before_quiet": 0.0,
+ "scatter_quiet_max_us": null,
+ "scatter_last_quiet_us": null,
+ "half_active_sqs": 0.0,
+ "half_drains": 0.0,
+ "half_last_so_us": null,
+ "half_first_final_us": null,
+ "half_tokens_before_quiet": 0.0,
+ "half_quiet_max_us": null,
+ "half_last_quiet_us": null,
+ "subtotal_post0_us": 25.8995,
+ "subtotal_post7_us": null,
+ "max_post_gap_us": null
+}
+distinct last_core: ['0'] n= 1
+last_role counts: {'remote_reduce': 160}
+max route_exchanges: 0.0
+route_exchanges nonzero rows: 0
+helper_rows/posted/early max: 0.0 0.0 0.0
+last_observed max: 43.163 output_done max: 44.74
+combine last_core_quiet_us mean: 47.9161
+prefetch totals per card (mean over rank-iter): owner= 0.0 sum_owner= 0.0 relay= 0.0 sum_relay= 0.0 ready= 0.0 sum_ready= 0.0
+D tail5 worst end_us: bs=1 rank=26 iter=9 end=38.851
+D tail5 end_us rank mean min(rank 14)=35.179 max(rank 26)=37.310 p25=35.380 median=36.134 p75=36.841 max=38.851
+C tail5 worst end_us: bs=1 rank=2 iter=6 end=53.256
+C tail5 end_us rank mean min(rank 6)=44.349 max(rank 2)=52.419 p25=46.661 median=47.804 p75=50.070 max=53.256
+roce_posts rows: 160 clipped: 0
+{
+ "payload_bytes": 6144.0,
+ "post_us": 25.0618,
+ "prepare_begin_us": 16.4896,
+ "issue_begin_us": 20.2293,
+ "prepare_us": 3.7397,
+ "codec_stall_us": 0.0,
+ "issue_us": 4.8325
+}
+roce_supply rows: 160
+{
+ "active_qps": 1.0,
+ "all_active_started_us": 25.0618,
+ "first_qp_span_us": 0.0,
+ "last_qp_span_us": 0.0,
+ "payload25_post_us": 25.0618,
+ "payload50_post_us": 25.0618,
+ "payload75_post_us": 25.0618,
+ "runs": 1.0,
+ "rows": 1.0,
+ "payload_bytes": 6144.0,
+ "first_post_us": 25.0618,
+ "last_post_us": 25.0618,
+ "max_card_post_gap_us": 0.0,
+ "prep_core_us": 3.7397,
+ "codec_stall_core_us": 0.0,
+ "issue_core_us": 4.8325,
+ "model_service_us": 0.2458,
+ "model_idle_us": 0.0,
+ "model_max_idle_us": 0.0,
+ "idle_overlap_next_prep_us": 0.0,
+ "idle_overlap_next_issue_us": 0.0
+}
+
+===== BS 32 =====  rank-iters=160
+dispatch tail fields (mean over rank-iter, tail5):
+{
+ "end_us": 44.5729,
+ "route_first_post_us": 4.6913,
+ "paired_seen_us": 31.0689,
+ "paired_route_seen_us": 20.4828,
+ "pair_count_forward_us": 25.4867,
+ "receive_count_end_us": 28.6958,
+ "receive_buffers_ready_us": 33.3604,
+ "prefix_join_end_us": 29.1547,
+ "prefix_ready_us": 30.0727,
+ "prefix_loaded_us": 32.5476,
+ "tasks_built_us": 33.2503,
+ "max_task_build_us": 0.9176,
+ "count_to_tasks_max_us": 6.6502,
+ "ready_to_scan_max_us": 2.8255,
+ "prepack_end_us": 7.7534,
+ "stripe_ready_us": 8.4867,
+ "quantized_rows": 32.0,
+ "active_qps": 8.0,
+ "local_route_bytes": 6656.0,
+ "fold_issue_max_us": 1.1215,
+ "pair_count_post_us": null,
+ "pair_count_bytes": 0.0,
+ "rdma_phase0_post_us": null,
+ "first_rdma_phase0_post_us": null,
+ "rdma_phase1_post_us": null,
+ "first_rdma_phase1_post_us": null,
+ "rdma_phase2_post_us": null,
+ "first_rdma_phase2_post_us": null,
+ "rx_last_output_us": 43.77,
+ "paired_first_arrive_us": null,
+ "paired_last_arrive_us": null,
+ "mirror_first_arrive_us": null,
+ "mirror_last_arrive_us": null,
+ "paired_mirror_post_us": null,
+ "mirror_submit_us": null,
+ "mirror_quiet_us": null,
+ "mirror_end_us": 37.7379,
+ "direct_fanout_end_us": 36.2759,
+ "mirror_directory_wait_ticks_us": 0.0,
+ "mirror_udma_issue_ticks_us": 0.0,
+ "paired_udma_requests": 0.0,
+ "paired_udma_batches": 0.0,
+ "mirror_udma_requests": 0.0,
+ "mirror_udma_batches": 0.0,
+ "last_rdma_post_us": 11.5804,
+ "mirror_seen_us": 36.2077
+}
+combine tail fields (mean over rank-iter, tail5):
+{
+ "end_us": 59.9831,
+ "active_qps": 31.9688,
+ "return_qps": 31.9688,
+ "route_exchanges": 0.0,
+ "remote_last_submit_us": null,
+ "local_first_submit_us": null,
+ "first_return_us": 24.1206,
+ "last_return_us": 35.0001,
+ "last_quiet_us": 59.658,
+ "return_bytes": 196480.0,
+ "owner_rows": 31.9688,
+ "member_helper_packed_rows": 0.0,
+ "member_helper_late_rows": 0.0,
+ "remote_helper_candidates": 0.0,
+ "remote_helper_packed": 0.0,
+ "remote_helper_late": 0.0,
+ "ordered_dense_reads": 0.0,
+ "framed_reads": 0.0,
+ "prefix_reads": 0.0,
+ "owner_prefetches": 0.0,
+ "relay_prefetches": 0.0,
+ "prefetch_ready": 0.0,
+ "gather_member_poll_max_us": 4.9474,
+ "gather_half_tail_us": null,
+ "last_member_helper_us": null,
+ "first_final_worker_us": 27.5898,
+ "helper_rows": 0.0,
+ "posted_helper_rows": 0.0,
+ "early_rows": 0.0,
+ "last_observed_us": 52.6832,
+ "final_first_us": 43.5696,
+ "final_last_us": 53.3912,
+ "output_done_us": 53.4778,
+ "last_core_quiet_us": 59.6568,
+ "scatter_active_sqs": 0.0,
+ "scatter_drains": 0.0,
+ "scatter_last_so_us": null,
+ "scatter_first_final_us": null,
+ "scatter_tokens_before_quiet": 0.0,
+ "scatter_quiet_max_us": null,
+ "scatter_last_quiet_us": null,
+ "half_active_sqs": 0.0,
+ "half_drains": 0.0,
+ "half_last_so_us": null,
+ "half_first_final_us": null,
+ "half_tokens_before_quiet": 0.0,
+ "half_quiet_max_us": null,
+ "half_last_quiet_us": null,
+ "subtotal_post0_us": 35.0087,
+ "subtotal_post7_us": null,
+ "max_post_gap_us": null
+}
+distinct last_core: ['0', '1', '10', '11', '12', '13', '14', '15', '16', '17', '18', '2', '20', '21', '23', '24', '25', '26', '27', '28', '29', '3', '30', '31', '4', '5', '6', '8', '9'] n= 29
+last_role counts: {'remote_reduce': 160}
+max route_exchanges: 0.0
+route_exchanges nonzero rows: 0
+helper_rows/posted/early max: 0.0 0.0 0.0
+last_observed max: 58.123 output_done max: 58.469
+combine last_core_quiet_us mean: 59.6568
+prefetch totals per card (mean over rank-iter): owner= 0.0 sum_owner= 0.0 relay= 0.0 sum_relay= 0.0 ready= 0.0 sum_ready= 0.0
+D tail5 worst end_us: bs=32 rank=16 iter=9 end=47.471
+D tail5 end_us rank mean min(rank 8)=43.333 max(rank 16)=46.227 p25=43.867 median=44.642 p75=45.216 max=47.471
+C tail5 worst end_us: bs=32 rank=30 iter=9 end=65.349
+C tail5 end_us rank mean min(rank 5)=56.629 max(rank 29)=63.688 p25=58.240 median=59.597 p75=61.782 max=65.349
+roce_posts rows: 5115 clipped: 0
+{
+ "payload_bytes": 6146.002,
+ "post_us": 28.2156,
+ "prepare_begin_us": 22.7847,
+ "issue_begin_us": 25.1091,
+ "prepare_us": 2.3244,
+ "codec_stall_us": 0.2862,
+ "issue_us": 3.1065
+}
+roce_supply rows: 160
+{
+ "active_qps": 31.9688,
+ "all_active_started_us": 34.6533,
+ "first_qp_span_us": 11.2205,
+ "last_qp_span_us": 11.2205,
+ "payload25_post_us": 26.4316,
+ "payload50_post_us": 27.8779,
+ "payload75_post_us": 29.5762,
+ "runs": 31.9688,
+ "rows": 31.9688,
+ "payload_bytes": 196480.0,
+ "first_post_us": 23.4328,
+ "last_post_us": 34.6533,
+ "max_card_post_gap_us": 3.541,
+ "prep_core_us": 74.307,
+ "codec_stall_core_us": 9.151,
+ "issue_core_us": 99.3116,
+ "model_service_us": 7.8592,
+ "model_idle_us": 4.0617,
+ "model_max_idle_us": 2.5238,
+ "idle_overlap_next_prep_us": 0.475,
+ "idle_overlap_next_issue_us": 3.5056
+}
+
+===== BS 512 =====  rank-iters=160
+dispatch tail fields (mean over rank-iter, tail5):
+{
+ "end_us": 182.8305,
+ "route_first_post_us": 10.6258,
+ "paired_seen_us": 37.8946,
+ "paired_route_seen_us": 32.0983,
+ "pair_count_forward_us": 37.882,
+ "receive_count_end_us": 41.247,
+ "receive_buffers_ready_us": 46.4777,
+ "prefix_join_end_us": 41.7349,
+ "prefix_ready_us": 42.694,
+ "prefix_loaded_us": 45.4656,
+ "tasks_built_us": 46.3941,
+ "max_task_build_us": 1.3318,
+ "count_to_tasks_max_us": 8.8934,
+ "ready_to_scan_max_us": 3.0308,
+ "prepack_end_us": 17.5164,
+ "stripe_ready_us": 13.4054,
+ "quantized_rows": 512.0,
+ "active_qps": 8.0,
+ "local_route_bytes": 0.0,
+ "fold_issue_max_us": 1.0172,
+ "pair_count_post_us": 5.9376,
+ "pair_count_bytes": 10240.0,
+ "rdma_phase0_post_us": 15.0799,
+ "first_rdma_phase0_post_us": 13.8533,
+ "rdma_phase1_post_us": 17.8162,
+ "first_rdma_phase1_post_us": 17.2385,
+ "rdma_phase2_post_us": 19.7493,
+ "first_rdma_phase2_post_us": 18.9545,
+ "rx_last_output_us": 164.5454,
+ "paired_first_arrive_us": 33.9855,
+ "paired_last_arrive_us": 138.4485,
+ "mirror_first_arrive_us": 48.7815,
+ "mirror_last_arrive_us": 150.7828,
+ "paired_mirror_post_us": 138.9743,
+ "mirror_submit_us": 155.1682,
+ "mirror_quiet_us": 176.4044,
+ "mirror_end_us": 177.1509,
+ "direct_fanout_end_us": null,
+ "mirror_directory_wait_ticks_us": 41.6597,
+ "mirror_udma_issue_ticks_us": 33.4382,
+ "paired_udma_requests": 1020.9062,
+ "paired_udma_batches": 618.9062,
+ "mirror_udma_requests": 903.5312,
+ "mirror_udma_batches": 496.2563,
+ "last_rdma_post_us": 19.7678,
+ "mirror_seen_us": 53.2828
+}
+combine tail fields (mean over rank-iter, tail5):
+{
+ "end_us": 280.7757,
+ "active_qps": 32.0,
+ "return_qps": 32.0,
+ "route_exchanges": 0.0,
+ "remote_last_submit_us": 156.5752,
+ "local_first_submit_us": 54.3922,
+ "first_return_us": 46.6213,
+ "last_return_us": 245.7031,
+ "last_quiet_us": 276.3284,
+ "return_bytes": 3144320.0,
+ "owner_rows": 511.1875,
+ "member_helper_packed_rows": 2747.4688,
+ "member_helper_late_rows": 0.0,
+ "remote_helper_candidates": 1570.5938,
+ "remote_helper_packed": 1570.5938,
+ "remote_helper_late": 0.0,
+ "ordered_dense_reads": 2747.4688,
+ "framed_reads": 446.4375,
+ "prefix_reads": 45.65,
+ "owner_prefetches": 360.2812,
+ "relay_prefetches": 289.175,
+ "prefetch_ready": 382.6,
+ "gather_member_poll_max_us": 63.7661,
+ "gather_half_tail_us": 231.8178,
+ "last_member_helper_us": 110.1269,
+ "first_final_worker_us": 90.2742,
+ "helper_rows": 0.0,
+ "posted_helper_rows": 0.0,
+ "early_rows": 0.0,
+ "last_observed_us": 266.4716,
+ "final_first_us": 104.0289,
+ "final_last_us": 271.7799,
+ "output_done_us": 272.0861,
+ "last_core_quiet_us": 279.9438,
+ "scatter_active_sqs": 7.0,
+ "scatter_drains": 7.0,
+ "scatter_last_so_us": 171.3245,
+ "scatter_first_final_us": 141.4655,
+ "scatter_tokens_before_quiet": 212.475,
+ "scatter_quiet_max_us": 12.6186,
+ "scatter_last_quiet_us": 279.8325,
+ "half_active_sqs": 16.0,
+ "half_drains": 16.0,
+ "half_last_so_us": 245.2425,
+ "half_first_final_us": 221.6335,
+ "half_tokens_before_quiet": 94.875,
+ "half_quiet_max_us": 7.2192,
+ "half_last_quiet_us": 276.5308,
+ "subtotal_post0_us": 88.7367,
+ "subtotal_post7_us": 245.7046,
+ "max_post_gap_us": 59.8666
+}
+distinct last_core: ['0', '1', '11', '15', '17', '20', '21', '22', '27', '3', '33', '34', '35', '36', '37', '38', '39', '42', '44', '45', '46', '48', '49', '51', '52', '53', '54', '55', '8', '9'] n= 30
+last_role counts: {'scatter': 117, 'remote_reduce': 20, 'compressor': 21, 'index': 2}
+max route_exchanges: 0.0
+route_exchanges nonzero rows: 0
+helper_rows/posted/early max: 0.0 0.0 0.0
+last_observed max: 282.326 output_done max: 282.716
+combine last_core_quiet_us mean: 279.9438
+prefetch totals per card (mean over rank-iter): owner= 360.2812 sum_owner= 57645.0 relay= 289.175 sum_relay= 46268.0 ready= 382.6 sum_ready= 61216.0
+D tail5 worst end_us: bs=512 rank=17 iter=8 end=191.723
+D tail5 end_us rank mean min(rank 8)=177.976 max(rank 17)=187.070 p25=181.205 median=182.682 p75=184.854 max=191.723
+C tail5 worst end_us: bs=512 rank=1 iter=5 end=291.35
+C tail5 end_us rank mean min(rank 26)=274.364 max(rank 9)=287.777 p25=277.769 median=280.689 p75=283.901 max=291.350
+roce_posts rows: 56206 clipped: 0
+{
+ "payload_bytes": 8950.8451,
+ "post_us": 151.0239,
+ "prepare_begin_us": 145.1356,
+ "issue_begin_us": 149.2481,
+ "prepare_us": 4.1125,
+ "codec_stall_us": 0.6907,
+ "issue_us": 1.7758
+}
+roce_supply rows: 160
+{
+ "active_qps": 32.0,
+ "all_active_started_us": 78.6566,
+ "first_qp_span_us": 32.503,
+ "last_qp_span_us": 20.0773,
+ "payload25_post_us": 102.6568,
+ "payload50_post_us": 165.5851,
+ "payload75_post_us": 212.0863,
+ "runs": 351.2875,
+ "rows": 511.1875,
+ "payload_bytes": 3144320.0,
+ "first_post_us": 46.1536,
+ "last_post_us": 245.4029,
+ "max_card_post_gap_us": 5.6248,
+ "prep_core_us": 1444.6638,
+ "codec_stall_core_us": 242.6286,
+ "issue_core_us": 623.8119,
+ "model_service_us": 125.7728,
+ "model_idle_us": 75.8694,
+ "model_max_idle_us": 5.1255,
+ "idle_overlap_next_prep_us": 7.5965,
+ "idle_overlap_next_issue_us": 67.2746
+}
+
+===== combine cores compression/prefetch (sum per rank-iteration, mean over 160) =====
+BS1: {
+ "packed_members": 6.7812,
+ "raw_members": 0.0,
+ "packed_returns": 1.0,
+ "raw_returns": 0.0,
+ "merged_returns": 0.0,
+ "half_packed": 1.0312,
+ "half_raw": 0.0,
+ "half_single": 0.9375,
+ "half_payload_bytes": 12288.0,
+ "half_multimember_bytes": 6336.0,
+ "remote_helper_candidates": 0.0,
+ "remote_helper_packed": 0.0,
+ "remote_helper_late": 0.0,
+ "helper_rows": 0.0,
+ "late_helper_rows": 0.0,
+ "return_runs_1": 1.0,
+ "return_runs_2": 0.0,
+ "return_runs_3": 0.0,
+ "return_payload_bytes": 6144.0,
+ "cross_host_rdma_bytes": 6176.0,
+ "udma_bytes": 0.0,
+ "udma_batches": 0.0,
+ "partial_tokens": 1.9688,
+ "final_tokens": 1.0,
+ "local_rows": 1.2188,
+ "encoder_rows": 6.7812,
+ "ordered_dense_reads": 0.0,
+ "framed_reads": 0.0,
+ "prefix_reads": 0.0,
+ "prefix_consumed": 0.0,
+ "dense_payload_bytes": 0.0,
+ "dense_map_bytes": 0.0,
+ "udma_quiets": 0.0,
+ "member_poll_ticks_us": 3.5528,
+ "stage_fence_ticks_us": 2.2916,
+ "half_wait_ticks_us": 2.868,
+ "final_poll_ticks_us": 14.7576,
+ "route_wait_ticks_us": 12.6409,
+ "encode_ticks_us": 2.2148,
+ "reuse_ticks_us": 0.0
+}
+BS32: {
+ "packed_members": 222.5625,
+ "raw_members": 0.0,
+ "packed_returns": 31.9375,
+ "raw_returns": 0.0312,
+ "merged_returns": 0.0,
+ "half_packed": 42.9688,
+ "half_raw": 0.0,
+ "half_single": 16.75,
+ "half_payload_bytes": 371520.0,
+ "half_multimember_bytes": 264000.0,
+ "remote_helper_candidates": 0.0,
+ "remote_helper_packed": 0.0,
+ "remote_helper_late": 0.0,
+ "helper_rows": 0.0,
+ "late_helper_rows": 0.0,
+ "return_runs_1": 31.9688,
+ "return_runs_2": 0.0,
+ "return_runs_3": 0.0,
+ "return_payload_bytes": 196480.0,
+ "cross_host_rdma_bytes": 197503.0,
+ "udma_bytes": 0.0,
+ "udma_batches": 0.0,
+ "partial_tokens": 59.7188,
+ "final_tokens": 32.0,
+ "local_rows": 33.4375,
+ "encoder_rows": 222.5625,
+ "ordered_dense_reads": 0.0,
+ "framed_reads": 0.0,
+ "prefix_reads": 0.0,
+ "prefix_consumed": 0.0,
+ "dense_payload_bytes": 0.0,
+ "dense_map_bytes": 0.0,
+ "udma_quiets": 0.0,
+ "member_poll_ticks_us": 84.5906,
+ "stage_fence_ticks_us": 88.967,
+ "half_wait_ticks_us": 68.0992,
+ "final_poll_ticks_us": 39.5867,
+ "route_wait_ticks_us": 13.4948,
+ "encode_ticks_us": 36.3397,
+ "reuse_ticks_us": 0.0914
+}
+BS512: {
+ "packed_members": 3193.9062,
+ "raw_members": 393.6562,
+ "packed_returns": 509.4375,
+ "raw_returns": 1.75,
+ "merged_returns": 159.9,
+ "half_packed": 684.0625,
+ "half_raw": 0.0,
+ "half_single": 268.5312,
+ "half_payload_bytes": 5979200.0,
+ "half_multimember_bytes": 4202880.0,
+ "remote_helper_candidates": 1570.5938,
+ "remote_helper_packed": 1570.5938,
+ "remote_helper_late": 0.0,
+ "helper_rows": 2747.4688,
+ "late_helper_rows": 0.0,
+ "return_runs_1": 191.3875,
+ "return_runs_2": 159.9,
+ "return_runs_3": 0.0,
+ "return_payload_bytes": 3144320.0,
+ "cross_host_rdma_bytes": 3155561.2,
+ "udma_bytes": 24071979.0,
+ "udma_batches": 588.1375,
+ "partial_tokens": 952.5938,
+ "final_tokens": 512.0,
+ "local_rows": 508.4375,
+ "encoder_rows": 3193.9062,
+ "ordered_dense_reads": 2747.4688,
+ "framed_reads": 0.0,
+ "prefix_reads": 0.0,
+ "prefix_consumed": 45.65,
+ "dense_payload_bytes": 19623360.0,
+ "dense_map_bytes": 59120.0,
+ "udma_quiets": 23.0,
+ "member_poll_ticks_us": 2226.9947,
+ "stage_fence_ticks_us": 737.5099,
+ "half_wait_ticks_us": 67.8834,
+ "final_poll_ticks_us": 275.2776,
+ "route_wait_ticks_us": 13.1602,
+ "encode_ticks_us": 1080.5871,
+ "reuse_ticks_us": 2.1139
+}
+
+===== combine cores by role (tail5 mean over core-rows) =====
+BS1 role=remote_reduce rows=5120 cores_per_rank_iter=32.00 {"member_poll_ticks_us": 0.0757, "stage_fence_ticks_us": 0.0312, "half_wait_ticks_us": 0.0896, "final_poll_ticks_us": 0.4612, "route_wait_ticks_us": 0.2935, "encode_ticks_us": 0.0001, "reuse_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "helper_wait_ticks_us": 0.0, "udma_batches": 0.0, "udma_rows": 0.0, "udma_bytes": 0.0}
+BS1 role=scatter rows=3840 cores_per_rank_iter=24.00 {"member_poll_ticks_us": 0.0471, "stage_fence_ticks_us": 0.0538, "half_wait_ticks_us": 0.0, "final_poll_ticks_us": 0.0, "route_wait_ticks_us": 0.1353, "encode_ticks_us": 0.0922, "reuse_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "helper_wait_ticks_us": 0.0, "udma_batches": 0.0, "udma_rows": 0.0, "udma_bytes": 0.0}
+BS32 role=remote_reduce rows=5120 cores_per_rank_iter=32.00 {"member_poll_ticks_us": 2.4522, "stage_fence_ticks_us": 1.5272, "half_wait_ticks_us": 2.1281, "final_poll_ticks_us": 1.2371, "route_wait_ticks_us": 0.2961, "encode_ticks_us": 0.4328, "reuse_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "helper_wait_ticks_us": 0.0, "udma_batches": 0.0, "udma_rows": 0.0, "udma_bytes": 0.0}
+BS32 role=scatter rows=3840 cores_per_rank_iter=24.00 {"member_poll_ticks_us": 0.255, "stage_fence_ticks_us": 1.6707, "half_wait_ticks_us": 0.0, "final_poll_ticks_us": 0.0, "route_wait_ticks_us": 0.1675, "encode_ticks_us": 0.9371, "reuse_ticks_us": 0.0038, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "helper_wait_ticks_us": 0.0, "udma_batches": 0.0, "udma_rows": 0.0, "udma_bytes": 0.0}
+BS512 role=compressor rows=2240 cores_per_rank_iter=14.00 {"member_poll_ticks_us": 26.516, "stage_fence_ticks_us": 1.1536, "half_wait_ticks_us": 0.0715, "final_poll_ticks_us": 3.5585, "route_wait_ticks_us": 0.1629, "encode_ticks_us": 45.881, "reuse_ticks_us": 0.1166, "udma_quiet_ticks_us": 5.8247, "udma_issue_ticks_us": 10.5805, "helper_wait_ticks_us": 9.3983, "udma_batches": 19.3049, "udma_rows": 29.7746, "udma_bytes": 187974.5}
+BS512 role=index rows=320 cores_per_rank_iter=2.00 {"member_poll_ticks_us": 88.3055, "stage_fence_ticks_us": 0.9716, "half_wait_ticks_us": 0.3796, "final_poll_ticks_us": 3.9593, "route_wait_ticks_us": 0.1563, "encode_ticks_us": 5.3184, "reuse_ticks_us": 0.0, "udma_quiet_ticks_us": 6.5159, "udma_issue_ticks_us": 12.3966, "helper_wait_ticks_us": 0.0, "udma_batches": 20.95, "udma_rows": 29.5312, "udma_bytes": 186513.0}
+BS512 role=remote_reduce rows=5120 cores_per_rank_iter=32.00 {"member_poll_ticks_us": 49.9769, "stage_fence_ticks_us": 22.0984, "half_wait_ticks_us": 1.2735, "final_poll_ticks_us": 3.2137, "route_wait_ticks_us": 0.292, "encode_ticks_us": 10.397, "reuse_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "helper_wait_ticks_us": 0.0, "udma_batches": 0.0, "udma_rows": 0.0, "udma_bytes": 0.0}
+BS512 role=scatter rows=1280 cores_per_rank_iter=8.00 {"member_poll_ticks_us": 9.9874, "stage_fence_ticks_us": 1.5336, "half_wait_ticks_us": 3.1716, "final_poll_ticks_us": 14.3376, "route_wait_ticks_us": 0.1529, "encode_ticks_us": 11.8642, "reuse_ticks_us": 0.0603, "udma_quiet_ticks_us": 10.327, "udma_issue_ticks_us": 22.8234, "helper_wait_ticks_us": 16.8042, "udma_batches": 34.4961, "udma_rows": 420.2461, "udma_bytes": 2633413.75}
+
+===== dispatch cores key fields (tail5 mean over core-rows) =====
+BS1: {
+ "send_count_begin_us": 2.5578,
+ "send_count_issue_end_us": 3.2773,
+ "recv_count_end_us": 26.9877,
+ "route_first_post_us": 4.5548,
+ "rdma_phase0_post_us": null,
+ "quant_phase0_ready_us": null,
+ "rdma_phase1_post_us": null,
+ "quant_phase1_ready_us": null,
+ "rdma_phase2_post_us": null,
+ "quant_phase2_ready_us": null,
+ "pair_count_post_us": null,
+ "pair_count_forward_us": 22.2193,
+ "paired_route_seen_us": 19.5569,
+ "prefix_join_end_us": 27.2754,
+ "prefix_ready_us": 28.7666,
+ "prefix_loaded_us": 30.8272,
+ "tasks_built_us": 30.999,
+ "task_build_us": 0.1718,
+ "fold_issue0_ticks_us": 0.0035,
+ "fold_issue1_ticks_us": 0.0133,
+ "fold_issue2_ticks_us": 0.0025,
+ "fold_issue3_ticks_us": 0.0046,
+ "local_route_bytes": 12.5714,
+ "route_directory_bytes": 0.5714,
+ "pair_count_bytes": 0.0,
+ "receive_packet_poll_accum_cycles_us": 0.1185,
+ "receive_load_consume_submit_accum_cycles_us": 0.3291,
+ "directory_wait_ticks_us": 0.0,
+ "udma_issue_ticks_us": 0.0
+}
+BS32: {
+ "send_count_begin_us": 6.1233,
+ "send_count_issue_end_us": 6.714,
+ "recv_count_end_us": 28.0888,
+ "route_first_post_us": 4.6913,
+ "rdma_phase0_post_us": null,
+ "quant_phase0_ready_us": null,
+ "rdma_phase1_post_us": null,
+ "quant_phase1_ready_us": null,
+ "rdma_phase2_post_us": null,
+ "quant_phase2_ready_us": null,
+ "pair_count_post_us": null,
+ "pair_count_forward_us": 23.5532,
+ "paired_route_seen_us": 19.946,
+ "prefix_join_end_us": 28.3744,
+ "prefix_ready_us": 29.7764,
+ "prefix_loaded_us": 32.2051,
+ "tasks_built_us": 32.8804,
+ "task_build_us": 0.6753,
+ "fold_issue0_ticks_us": 0.0409,
+ "fold_issue1_ticks_us": 0.0526,
+ "fold_issue2_ticks_us": 0.0206,
+ "fold_issue3_ticks_us": 0.0371,
+ "local_route_bytes": 118.8571,
+ "route_directory_bytes": 18.2857,
+ "pair_count_bytes": 0.0,
+ "receive_packet_poll_accum_cycles_us": 1.5209,
+ "receive_load_consume_submit_accum_cycles_us": 2.4086,
+ "directory_wait_ticks_us": 0.0,
+ "udma_issue_ticks_us": 0.0
+}
+BS512: {
+ "send_count_begin_us": 13.2802,
+ "send_count_issue_end_us": 14.527,
+ "recv_count_end_us": 40.3425,
+ "route_first_post_us": 11.4858,
+ "rdma_phase0_post_us": 14.2102,
+ "quant_phase0_ready_us": 12.0977,
+ "rdma_phase1_post_us": 17.45,
+ "quant_phase1_ready_us": 16.6563,
+ "rdma_phase2_post_us": 19.3148,
+ "quant_phase2_ready_us": 18.2892,
+ "pair_count_post_us": 5.5952,
+ "pair_count_forward_us": 32.6195,
+ "paired_route_seen_us": 28.0226,
+ "prefix_join_end_us": 40.6447,
+ "prefix_ready_us": 42.4742,
+ "prefix_loaded_us": 45.1343,
+ "tasks_built_us": 46.0337,
+ "task_build_us": 0.8994,
+ "fold_issue0_ticks_us": 0.0517,
+ "fold_issue1_ticks_us": 0.0297,
+ "fold_issue2_ticks_us": 0.0557,
+ "fold_issue3_ticks_us": 0.0458,
+ "local_route_bytes": 0.0,
+ "route_directory_bytes": 292.5714,
+ "pair_count_bytes": 182.8571,
+ "receive_packet_poll_accum_cycles_us": 30.7345,
+ "receive_load_consume_submit_accum_cycles_us": 24.7515,
+ "directory_wait_ticks_us": 9.4004,
+ "udma_issue_ticks_us": 17.3462
+}
+
+===== cache / environment =====
+BS1 dispatch activation_bytes: {8192: 64}
+BS1 combine activation_bytes: {65536: 64}
+BS32 dispatch activation_bytes: {262144: 64}
+BS32 combine activation_bytes: {2097152: 64}
+BS512 dispatch activation_bytes: {4194304: 64}
+BS512 combine activation_bytes: {33554432: 64}
+
+===== stages json =====
+BS1 dispatch stages files: 32
+  keys: ['layout', 'rank', 'samples'] samples: 10
+BS1 combine stages files: 32
+  keys: ['layout', 'rank', 'samples'] samples: 10
+BS32 dispatch stages files: 32
+  keys: ['layout', 'rank', 'samples'] samples: 10
+BS32 combine stages files: 32
+  keys: ['layout', 'rank', 'samples'] samples: 10
+BS512 dispatch stages files: 32
+  keys: ['layout', 'rank', 'samples'] samples: 10
+BS512 combine stages files: 32
+  keys: ['layout', 'rank', 'samples'] samples: 10
+
+===== loaded libs example =====
+{
+ "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node0/ep32-dc.p1wR9hRG/pkg/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "79809f44313671cb426ca97e000870be6bd32833e966fa9c76ce7e4f67c4bc25",
+ "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node0/ep32-dc.p1wR9hRG/pkg/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+ "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node0/ep32-dc.p1wR9hRG/pkg/deep_ep/.libs/libshmem.so": "f321c198bd2edb213f1f31db5a216dfb73d8575b2cfd63f29f62a6057e7d26c6",
+ "/data00/zyq/ep32-r38-tmp/ep32-prefix-pipeline-r38-20261230T0736Z/node0/ep32-dc.p1wR9hRG/pkg/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "98f58d22e31d8dfe03d7db15438ea47ddb2d69f28328c1baf2dfdf476c6133
