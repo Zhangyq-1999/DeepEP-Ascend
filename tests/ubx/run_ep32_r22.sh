@@ -12,8 +12,10 @@ trap 'rm -rf "$tmp"' EXIT
 asc="$ASCEND_HOME_PATH/asc"
 platform="$ASCEND_HOME_PATH/$(uname -m)-linux"
 if [[ ! -d "$asc/include" ]]; then asc="$platform/asc"; fi
-shmem=third-party/shmem
-pi="$("${PYTHON:-python3}" -c 'import json;print(json.load(open("third-party/shmem/install/shmem/deepep-sdk.json"))["build"]["hns_1825_pi_on_chip"])')"
+# The wheel and probe must use the headers and doorbell mode from the same
+# installed SDK. A prebuilt install can exist without the source checkout.
+shmem="${SHMEM_ROOT:-third-party/shmem/install/shmem}"
+pi="$("${PYTHON:-python3}" -c 'import json, sys; print(json.load(open(sys.argv[1]))["build"]["hns_1825_pi_on_chip"])' "$shmem/deepep-sdk.json")"
 export EP32_LINK_PROBE_LIB="$tmp/libep32_link_probe.so"
 bisheng -xasc -O2 --npu-arch=dav-3510 -std=c++17 --cce-auto-infer-kernel-type=false \
     -mllvm -enable-hiipu-vf-loop-unroll -mllvm -cce-aicore-dcpreload-args=false \
@@ -25,4 +27,8 @@ bisheng -xasc -O2 --npu-arch=dav-3510 -std=c++17 --cce-auto-infer-kernel-type=fa
     -fPIC -c tests/ubx/ep32_link_probe.asc -o "$tmp/probe.o"
 bisheng --cce-fatobj-link -shared -Wl,--no-undefined -L"$ASCEND_HOME_PATH/lib64" -L"$platform/lib64" "$tmp/probe.o" \
     -lascendcl -lruntime -o "$EP32_LINK_PROBE_LIB"
+if [[ "${1:-}" == --build-probe ]]; then
+    echo "EP32 link probe compiled and linked"
+    exit 0
+fi
 bash tests/ubx/run_ep32_r20.sh "$@"

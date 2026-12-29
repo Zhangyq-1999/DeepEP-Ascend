@@ -10,6 +10,10 @@ R22 在同一个进程里先测 FM、Clos 和跨机短消息，再测 D/C。Comb
 
 ## 双机运行
 
+本轮修复了 `f9e8249` 探针误用源码头文件目录的问题，仅更新测试脚本与交接说明。已在两机用相同版本构建好 wheel 和 SHMEM SDK 时，直接更新脚本，设置好下方环境后从 `export PYTHON` 继续。仅有预构建 SDK 的工作区不要重新初始化子模块或运行 `build_shmem.py`。探针和 wheel 应使用同一份 SDK，默认取 `third-party/shmem/install/shmem`，如构建时使用自定义目录请设置一致的 `SHMEM_ROOT`。支持 `install` 为符号链接。单独执行 `bash tests/ubx/run_ep32_r22.sh --build-probe` 可在不初始化通信和占卡的情况下先检验编译、链接。`--plan` 只列测试计划。已用原提交补齐头文件并开始运行时无需中断，回传时注明实际提交和采用的头文件路径。
+
+以下命令适用于从源码完整新建环境。
+
 两机各 16 张 UBX 950，按 R20 成功环境加载 CANN、Python 3.11、网卡，分别设置 `NODE_RANK=0`、`NODE_RANK=1`。设置相同的 `MASTER_ADDR`、`MASTER_PORT` 和 `DEEPEP_SHMEM_ENDPOINT`。两机分别将 `SPOT_CACHE_LIB` 指向 moe-comm-bench 编译的 `libspot_cache_flush.so`。在两机相同提交的仓库根目录执行，外层不再套 torchrun。
 
 ```bash
