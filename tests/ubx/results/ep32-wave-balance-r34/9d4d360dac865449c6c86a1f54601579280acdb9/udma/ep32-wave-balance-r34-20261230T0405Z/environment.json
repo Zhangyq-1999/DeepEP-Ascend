@@ -1,0 +1,122 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_WAVE_BALANCE_R34.md",
+  "source": {
+    "repo": "Zhangyq-1999/DeepEP-Ascend",
+    "branch": "agent1/ep32-wave-balance-r34",
+    "commit": "9d4d360dac865449c6c86a1f54601579280acdb9"
+  },
+  "run_id": "ep32-wave-balance-r34-20261230T0405Z",
+  "benchmark_run_dir": "/data00/zyq/ep32-r34-src/benchmark-runs/12292024_iuedmdpc",
+  "world_size": 32,
+  "nodes": 2,
+  "ranks_per_node": 16,
+  "topology": {
+    "H": 4096,
+    "E": 640,
+    "topk": 8,
+    "dtype": "bf16",
+    "smooth": "shared",
+    "route": "normal",
+    "seed": 0,
+    "capacity": 512,
+    "bs_order": [
+      1,
+      32,
+      512
+    ],
+    "backend": "rdma",
+    "ep32_cache_lib": "libspot_cache_flush.so (cold cache + activated refill)"
+  },
+  "shmem": {
+    "submodule_revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "release": "release/v1.8.0",
+    "patch": "third-party/patches/shmem-ep16-udma.patch",
+    "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+    "install_root": "/data00/zyq/ep32-r34-src/third-party/shmem/install/shmem",
+    "libshmem_sha256_both_nodes": "ad3a94918cd04000b7a5d14a662712fff1148d45c215be38a7761a6a14a78d3a",
+    "libshmem_sha256_from_loaded_rank": "ad3a94918cd04000b7a5d14a662712fff1148d45c215be38a7761a6a14a78d3a",
+    "rdma_backend": "HNS_1825"
+  },
+  "wheel": {
+    "package": "ascend-deepep",
+    "version": "0.1.0.dev5",
+    "sha256": {
+      "node0": "a8881d2305defdd31fa00c9d4f03868e1e6d9da251abd23d2b2a81e1a97fdd28",
+      "node1": "3ec008f518cf1e7253a273df211f79e4d536848a57dbdb5264cea67951b714f3"
+    },
+    "isolated_install_roots": {
+      "node0": "/data00/zyq/ep32-r34-tmp/ep32-wave-balance-r34-20261230T0405Z/node0/ep32-dc.m5NWRzbD/pkg",
+      "node1": "/data00/zyq/ep32-r34-tmp/ep32-wave-balance-r34-20261230T0405Z/node1/ep32-dc.4IaWA4Y5/pkg"
+    },
+    "loaded_rank_verified": "32/32 loaded_rank_*.json point into the run-isolated pkg dirs and carry each node's built wheel sha256; libshmem mapped == ad3a9491..."
+  },
+  "jit_headers_sha256_all_32_ranks_identical": {
+    "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "fa2eb7fbe2a415dbe390dbc7973297fdfe543e201ad5dc8e62bceee1e6266205",
+    "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "b1415ca277bba4891b98da74eafb839f298a0858d2a2aab199e2eea96da36852",
+    "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+    "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "0f3fd7cf3fa6dc531ee45588451253a0f24c4cf0ee1e340678d268868f5cb411",
+    "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+    "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+    "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+    "csrc/ubx/kernels/combine_ep32.h": "1775b47584e4f7fd2fcc2a211d55de738de863722f85c5e13f2bdb9f2d0c252b",
+    "csrc/ubx/kernels/combine_ep32_codec.h": "ed22e2d0ceea595f39d6e4c898f3bf620cf48346fc2cedc66bae1a3b023aba12"
+  },
+  "runtime": {
+    "python": "3.11.18",
+    "torch": "2.7.1+cpu",
+    "torch_npu": "2.7.1.post11.dev20261111",
+    "cann": "/usr/local/Ascend/cann-9.2.T101",
+    "venv": "/data00/zyq/ep32-round5-venv"
+  },
+  "launch": {
+    "master_port": 34171,
+    "shmem_endpoint": "tcp://<node0_host>:34172",
+    "node_start_gap_s": 1,
+    "scripts": {
+      "ubx1": "/data00/zyq/r34_run_node.sh",
+      "ubx2": "/data00/zyq/r34_run_node.sh",
+      "script_sha256": "472c788e013fd8b6397428a57ac1da9b8f9a2ced7d447131aead1e8da91d6ddc"
+    },
+    "args": "tests/ubx/run_ep32_r20.sh --plan 1 32 512 ; tests/ubx/run_ep32_r20.sh 1 32 512"
+  },
+  "runner_exit_codes": {
+    "node0": 0,
+    "node1": 0
+  },
+  "correctness": {
+    "BS1": {
+      "dispatch": "passed",
+      "combine": "passed",
+      "combine_input": "dispatch",
+      "errors": {}
+    },
+    "BS32": {
+      "dispatch": "passed",
+      "combine": "passed",
+      "combine_input": "dispatch",
+      "errors": {}
+    },
+    "BS512": {
+      "dispatch": "passed",
+      "combine": "passed",
+      "combine_input": "dispatch",
+      "errors": {}
+    }
+  },
+  "clock_alignment": {
+    "files": 192,
+    "accepted": 192,
+    "acceptance": "records_complete=true, all_cores_waited=true, no_early_release=true, replays_verified=1, count_outputs_checked=10, accepted=true"
+  },
+  "reports": {
+    "script_exit": 0,
+    "command": "python tests/ubx/report_ep32_r20.py <merged> --summary-csv r34_summary.csv",
+    "admission_csv": "not produced (all six operator/BS points passed correctness; no partial admission)"
+  },
+  "r33_baseline": {
+    "commit": "461c909798bf8bd7c4ad331ef2b656b95847e0f9",
+    "run": "ep32-overlap-r33-461c-20261230T0316Z",
+    "mode": "isolated wheel, dispatch+combine passed",
+    "recompute": "R34 tests/ubx/report_ep32_r20.py run on a copy /data00/zyq/r34-recompute-r33/12291917_eo_kq6mg; original archive untouched"
+  }
+}

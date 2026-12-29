@@ -1,0 +1,183 @@
+=== 1. R34 SUMMARY (all clean/stages) ===
+(1, 'combine', 'dispatch', 'clean') mean=52.2411 fast=49.3302 slow=55.8706 spread=6.5404
+(1, 'combine', 'dispatch', 'stages') mean=60.6537 fast=55.3656 slow=65.5858 spread=10.2202
+(1, 'dispatch', 'activation', 'clean') mean=39.9801 fast=38.9174 slow=41.1826 spread=2.2652
+(1, 'dispatch', 'activation', 'stages') mean=42.0513 fast=40.1082 slow=43.5538 spread=3.4456
+(32, 'combine', 'dispatch', 'clean') mean=59.4797 fast=56.1716 slow=64.1478 spread=7.9762
+(32, 'combine', 'dispatch', 'stages') mean=66.9927 fast=64.2882 slow=69.9226 spread=5.6344
+(32, 'dispatch', 'activation', 'clean') mean=48.1217 fast=46.1820 slow=50.9348 spread=4.7528
+(32, 'dispatch', 'activation', 'stages') mean=49.1775 fast=48.3524 slow=50.0856 spread=1.7332
+(512, 'combine', 'dispatch', 'clean') mean=296.3785 fast=287.0154 slow=307.6340 spread=20.6186
+(512, 'combine', 'dispatch', 'stages') mean=309.9184 fast=300.6436 slow=319.1912 spread=18.5476
+(512, 'dispatch', 'activation', 'clean') mean=173.1773 fast=169.3312 slow=176.7694 spread=7.4382
+(512, 'dispatch', 'activation', 'stages') mean=182.4274 fast=178.1682 slow=185.4772 spread=7.3090
+=== 2. R33 ISOLATED RECOMPUTE SUMMARY ===
+(1, 'combine', 'dispatch', 'clean') mean=53.4819 fast=46.1074 slow=60.1592 spread=14.0518
+(1, 'combine', 'dispatch', 'stages') mean=61.1619 fast=56.0512 slow=64.6624 spread=8.6112
+(1, 'dispatch', 'activation', 'clean') mean=40.0969 fast=39.2708 slow=41.4284 spread=2.1576
+(1, 'dispatch', 'activation', 'stages') mean=42.1010 fast=40.6924 slow=44.2784 spread=3.5860
+(32, 'combine', 'dispatch', 'clean') mean=60.0218 fast=56.9202 slow=64.9590 spread=8.0388
+(32, 'combine', 'dispatch', 'stages') mean=67.0455 fast=64.0396 slow=70.5306 spread=6.4910
+(32, 'dispatch', 'activation', 'clean') mean=47.4730 fast=46.2082 slow=51.2844 spread=5.0762
+(32, 'dispatch', 'activation', 'stages') mean=49.5326 fast=48.4422 slow=55.3410 spread=6.8988
+(512, 'combine', 'dispatch', 'clean') mean=316.6916 fast=308.7864 slow=326.9824 spread=18.1960
+(512, 'combine', 'dispatch', 'stages') mean=332.7600 fast=325.3440 slow=338.9062 spread=13.5622
+(512, 'dispatch', 'activation', 'clean') mean=173.0264 fast=169.3372 slow=178.4026 spread=9.0654
+(512, 'dispatch', 'activation', 'stages') mean=182.2241 fast=179.7014 slow=185.3516 spread=5.6502
+=== 3. TARGET TABLE ===
+BS1 dispatch clean mean=39.9801 target=31.4620 delta=+8.5181 FAIL spread=2.2652 fast=38.9174 slow=41.1826
+BS1 combine  clean mean=52.2411 target=30.3240 delta=+21.9171 FAIL spread=6.5404 fast=49.3302 slow=55.8706
+BS32 dispatch clean mean=48.1217 target=36.4170 delta=+11.7047 FAIL spread=4.7528 fast=46.1820 slow=50.9348
+BS32 combine  clean mean=59.4797 target=39.3410 delta=+20.1387 FAIL spread=7.9762 fast=56.1716 slow=64.1478
+BS512 dispatch clean mean=173.1773 target=203.7130 delta=-30.5357 PASS spread=7.4382 fast=169.3312 slow=176.7694
+BS512 combine  clean mean=296.3785 target=224.8990 delta=+71.4795 FAIL spread=20.6186 fast=287.0154 slow=307.6340
+=== 4. LOADED RANK + CLOCK ALIGNMENT ===
+loaded_rank files: 32
+wheel by node: {'node0': ['a8881d2305defdd31fa00c9d4f03868e1e6d9da251abd23d2b2a81e1a97fdd28'], 'node1': ['3ec008f518cf1e7253a273df211f79e4d536848a57dbdb5264cea67951b714f3']}
+libshmem by node: {'node0': ['ad3a94918cd04000b7a5d14a662712fff1148d45c215be38a7761a6a14a78d3a'], 'node1': ['ad3a94918cd04000b7a5d14a662712fff1148d45c215be38a7761a6a14a78d3a']}
+all import paths under run isolated tmp: True
+jit_headers identical across ranks: True count: 32
+clock_alignment files: 192
+clock acceptance ok: 192 / 192
+accepted field value sets: {'records_complete': ['True'], 'residual_cycles': ['-100', '-1007', '-103', '-1050', '-107', '-108'], 'limit_cycles': ['1', '1185', '1204', '1209', '1215', '1220'], 'accepted': ['True'], 'count_outputs_checked': ['10'], 'all_cores_waited': ['True'], 'no_early_release': ['True'], 'replays_verified': ['1']}
+=== 5. DISPATCH TAIL (stages? selected iters) ===
+rows 480 iterations [5, 6, 7, 8, 9]
+-- BS 1 n= 160
+   fold_issue_max_us            n=160 mean=1.103 min=0.987 max=1.381
+   quantized_rows               n=160 mean=1.000 min=1.000 max=1.000
+   active_qps                   n=160 mean=1.000 min=1.000 max=1.000
+   local_route_bytes            n=160 mean=704.000 min=704.000 max=704.000
+   pair_count_forward_us        n=160 mean=25.419 min=22.329 max=30.557
+   receive_count_end_us         n=160 mean=29.837 min=26.782 max=34.019
+   receive_buffers_ready_us     n=160 mean=35.605 min=32.367 max=40.649
+   rx_last_output_us            n=160 mean=38.431 min=34.877 max=43.422
+   end_us                       n=160 mean=39.114 min=35.527 max=43.942
+-- BS 32 n= 160
+   fold_issue_max_us            n=160 mean=1.048 min=0.866 max=1.274
+   quantized_rows               n=160 mean=32.000 min=32.000 max=32.000
+   active_qps                   n=160 mean=8.000 min=8.000 max=8.000
+   local_route_bytes            n=160 mean=6656.000 min=6656.000 max=6656.000
+   pair_count_forward_us        n=160 mean=25.433 min=23.366 max=30.489
+   receive_count_end_us         n=160 mean=29.609 min=27.519 max=33.813
+   receive_buffers_ready_us     n=160 mean=37.249 min=34.875 max=41.716
+   rx_last_output_us            n=160 mean=44.938 min=42.385 max=49.170
+   end_us                       n=160 mean=46.176 min=43.158 max=50.569
+-- BS 512 n= 160
+   fold_issue_max_us            n=160 mean=0.782 min=0.497 max=1.315
+   quantized_rows               n=160 mean=512.000 min=512.000 max=512.000
+   active_qps                   n=160 mean=8.000 min=8.000 max=8.000
+   local_route_bytes            n=160 mean=0.000 min=0.000 max=0.000
+   pair_count_forward_us        n=160 mean=37.922 min=32.892 max=45.733
+   receive_count_end_us         n=160 mean=41.480 min=36.196 max=49.656
+   receive_buffers_ready_us     n=160 mean=72.216 min=66.743 max=80.869
+   paired_first_arrive_us       n=160 mean=33.929 min=29.632 max=39.630
+   paired_last_arrive_us        n=160 mean=138.150 min=129.865 max=152.027
+   rx_last_output_us            n=160 mean=166.280 min=162.934 max=171.224
+   rdma_phase0_post_us          n=160 mean=15.066 min=14.323 max=15.752
+   first_rdma_phase0_post_us    n=160 mean=13.642 min=12.735 max=14.962
+   rdma_phase1_post_us          n=160 mean=17.644 min=16.996 max=18.632
+   first_rdma_phase1_post_us    n=160 mean=17.010 min=16.121 max=18.229
+   rdma_phase2_post_us          n=160 mean=19.572 min=18.766 max=20.535
+   first_rdma_phase2_post_us    n=160 mean=18.735 min=17.843 max=19.944
+   end_us                       n=160 mean=179.408 min=173.273 max=187.411
+   pair_count_post_us           n=160 mean=5.845 min=5.210 max=6.859
+=== 6. COMBINE TAIL ===
+rows 480 iterations [5, 6, 7, 8, 9]
+route_exchanges nonzero: 0 helper_rows nonzero: 0 posted_helper_rows nonzero: 0 early_rows nonzero: 0
+-- BS 1 n= 160 worst end_us=58.506 rank=21 it=6 role=remote_reduce
+   end_us                 mean=52.757 min=46.656 max=58.506
+   active_qps             mean=1.000 min=1.000 max=1.000
+   return_qps             mean=1.000 min=1.000 max=1.000
+   first_return_us        mean=30.258 min=23.906 max=36.025
+   last_return_us         mean=30.266 min=23.913 max=36.032
+   last_observed_us       mean=43.580 min=37.226 max=49.492
+   last_quiet_us          mean=52.577 min=46.416 max=58.262
+   final_last_us          mean=44.927 min=38.719 max=50.990
+   output_done_us         mean=45.261 min=38.978 max=51.256
+   subtotal_post0_us      mean=30.607 min=24.239 max=36.341
+   return_bytes           mean=6144.000 min=6144.000 max=6144.000
+-- BS 32 n= 160 worst end_us=64.026 rank=11 it=6 role=remote_reduce
+   end_us                 mean=59.074 min=55.888 max=64.026
+   active_qps             mean=31.969 min=31.000 max=32.000
+   return_qps             mean=31.969 min=31.000 max=32.000
+   first_return_us        mean=23.713 min=16.913 max=29.675
+   last_return_us         mean=33.893 min=29.318 max=39.173
+   last_observed_us       mean=52.208 min=48.961 max=57.406
+   last_quiet_us          mean=58.867 min=55.650 max=63.774
+   final_last_us          mean=52.949 min=49.899 max=57.721
+   output_done_us         mean=53.027 min=49.969 max=57.792
+   subtotal_post0_us      mean=33.976 min=29.404 max=39.250
+   return_bytes           mean=196480.000 min=190464.000 max=198656.000
+-- BS 512 n= 160 worst end_us=314.787 rank=0 it=6 role=remote_reduce
+   end_us                 mean=302.019 min=289.394 max=314.787
+   active_qps             mean=32.000 min=32.000 max=32.000
+   return_qps             mean=32.000 min=32.000 max=32.000
+   first_return_us        mean=44.979 min=28.197 max=54.859
+   last_return_us         mean=264.808 min=251.616 max=281.689
+   last_observed_us       mean=288.727 min=278.406 max=298.940
+   last_quiet_us          mean=301.695 min=289.140 max=314.544
+   final_last_us          mean=297.623 min=284.515 max=308.908
+   output_done_us         mean=298.059 min=285.004 max=309.430
+   subtotal_post0_us      mean=93.347 min=82.481 max=110.455
+   subtotal_post7_us      mean=264.856 min=251.728 max=281.697
+   max_post_gap_us        mean=67.168 min=52.899 max=95.910
+   return_bytes           mean=3144320.000 min=3121152.000 max=3153920.000
+=== 7. ROCE SUPPLY BS512 TAIL5 R34 vs R33-recomputed ===
+-- R34 n= 160 clipped_runs>0: 0
+   active_qps                   mean=32.000 med=32.000 p90=32.000 min=32.000 max=32.000
+   first_post_us                mean=44.555 med=44.841 p90=51.259 min=27.743 max=54.484
+   all_active_started_us        mean=82.190 med=82.427 p90=86.207 min=70.826 max=98.348
+   first_qp_span_us             mean=37.636 med=37.299 p90=44.300 min=26.946 max=56.972
+   last_qp_span_us              mean=22.415 med=22.088 p90=28.332 min=13.769 max=39.288
+   payload25_post_us            mean=108.034 med=108.547 p90=112.809 min=96.576 max=121.293
+   payload50_post_us            mean=176.783 med=176.255 p90=185.442 min=166.639 max=192.050
+   payload75_post_us            mean=225.862 med=225.422 p90=234.942 min=213.897 max=243.759
+   last_post_us                 mean=264.554 med=263.468 p90=272.693 min=251.300 max=281.412
+   max_card_post_gap_us         mean=7.095 med=6.578 p90=11.102 min=3.290 max=15.831
+   runs                         mean=337.881 med=336.000 p90=359.000 min=311.000 max=382.000
+   payload_bytes                mean=3144320.000 med=3145728.000 p90=3151872.000 min=3121152.000 max=3153920.000
+   model_service_us             mean=125.773 med=125.829 p90=126.075 min=124.846 max=126.157
+   model_idle_us                mean=95.351 med=94.433 p90=106.133 min=80.765 max=117.344
+   model_max_idle_us            mean=6.642 med=6.150 p90=10.856 min=3.044 max=15.079
+   idle_overlap_next_prep_us    mean=13.225 med=13.163 p90=18.441 min=3.587 max=25.077
+   idle_overlap_next_issue_us   mean=79.890 med=80.075 p90=88.893 min=63.385 max=96.967
+-- R33(461c909 isolated) n= 160 clipped_runs>0: 0
+   active_qps                   mean=32.000 med=32.000 p90=32.000 min=32.000 max=32.000
+   first_post_us                mean=49.982 med=50.326 p90=59.425 min=28.823 max=65.398
+   all_active_started_us        mean=158.719 med=158.702 p90=166.217 min=145.733 max=182.166
+   first_qp_span_us             mean=108.737 med=107.085 p90=123.400 min=85.835 max=140.098
+   last_qp_span_us              mean=88.672 med=87.834 p90=99.664 min=67.830 max=109.097
+   payload25_post_us            mean=137.834 med=137.616 p90=141.957 min=130.452 max=145.353
+   payload50_post_us            mean=189.223 med=189.258 p90=193.401 min=180.168 max=199.308
+   payload75_post_us            mean=232.165 med=232.521 p90=236.730 min=222.505 max=239.843
+   last_post_us                 mean=299.534 med=300.110 p90=306.169 min=282.504 max=314.145
+   max_card_post_gap_us         mean=9.738 med=8.577 p90=15.803 min=4.341 max=26.221
+   runs                         mean=275.688 med=275.000 p90=291.000 min=257.000 max=309.000
+   payload_bytes                mean=3144320.000 med=3145728.000 p90=3151872.000 min=3121152.000 max=3153920.000
+   model_service_us             mean=125.773 med=125.829 p90=126.075 min=124.846 max=126.157
+   model_idle_us                mean=124.113 med=122.748 p90=136.469 min=104.629 max=155.845
+   model_max_idle_us            mean=9.346 med=8.210 p90=15.431 min=3.419 max=25.893
+   idle_overlap_next_prep_us    mean=22.158 med=21.776 p90=29.033 min=11.190 max=35.876
+   idle_overlap_next_issue_us   mean=96.175 med=96.272 p90=104.375 min=81.092 max=112.902
+=== 8. PER-CORE QUARTERS BS512 COMBINE (stages selected iters) ===
+-- R34 rows 8960
+   0-7    n=1280 window_probes=36.99 member_poll_ticks_us=66.19 route_wait_ticks_us=0.32 half_wait_ticks_us=2.08 stage_fence_ticks_us=23.12 first_wqe_us=61.09 last_wqe_us=254.12 final_poll_ticks_us=2.93
+   8-15   n=1280 window_probes=37.62 member_poll_ticks_us=66.64 route_wait_ticks_us=0.32 half_wait_ticks_us=1.90 stage_fence_ticks_us=23.07 first_wqe_us=61.23 last_wqe_us=254.10 final_poll_ticks_us=2.89
+   16-23  n=1280 window_probes=38.05 member_poll_ticks_us=65.81 route_wait_ticks_us=0.32 half_wait_ticks_us=2.06 stage_fence_ticks_us=23.11 first_wqe_us=61.41 last_wqe_us=253.20 final_poll_ticks_us=2.92
+   24-31  n=1280 window_probes=37.78 member_poll_ticks_us=65.23 route_wait_ticks_us=0.28 half_wait_ticks_us=2.05 stage_fence_ticks_us=22.25 first_wqe_us=62.58 last_wqe_us=253.37 final_poll_ticks_us=2.99
+-- R33-isolated rows 8960
+   0-7    n=1280 window_probes=31.08 member_poll_ticks_us=54.40 route_wait_ticks_us=0.36 half_wait_ticks_us=4.84 stage_fence_ticks_us=23.28 first_wqe_us=64.73 last_wqe_us=224.01 final_poll_ticks_us=10.53
+   8-15   n=1280 window_probes=43.05 member_poll_ticks_us=66.62 route_wait_ticks_us=0.35 half_wait_ticks_us=3.80 stage_fence_ticks_us=21.96 first_wqe_us=82.14 last_wqe_us=248.03 final_poll_ticks_us=7.75
+   16-23  n=1280 window_probes=52.75 member_poll_ticks_us=81.16 route_wait_ticks_us=0.35 half_wait_ticks_us=3.24 stage_fence_ticks_us=21.41 first_wqe_us=124.64 last_wqe_us=272.51 final_poll_ticks_us=2.40
+   24-31  n=1280 window_probes=58.14 member_poll_ticks_us=90.80 route_wait_ticks_us=0.29 half_wait_ticks_us=3.13 stage_fence_ticks_us=20.37 first_wqe_us=139.69 last_wqe_us=288.31 final_poll_ticks_us=0.01
+=== 9. R34 vs R33 delta clean ===
+BS1 dispatch R34=39.9801 (no R33 dispatch)
+BS1 combine R34=52.2411 (no R33 combine)
+BS32 dispatch R34=48.1217 (no R33 dispatch)
+BS32 combine R34=59.4797 (no R33 combine)
+BS512 dispatch R34=173.1773 (no R33 dispatch)
+BS512 combine R34=296.3785 (no R33 combine)
+=== 10. CORRECTNESS RESULTS ===
+BS1 status=None operator_status={'dispatch': 'passed', 'combine': 'passed'} errors={} combine_input=dispatch
+BS32 status=None operator_status={'dispatch': 'passed', 'combine': 'passed'} errors={} combine_input=dispatch
+BS512 status=None operator_status={'dispatch': 'passed', 'combine': 'passed'} errors={} combine_input=dispatch
