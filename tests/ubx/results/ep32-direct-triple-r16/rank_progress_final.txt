@@ -1,0 +1,32 @@
+000 combine.graph   2026-12-29T00:46:38
+001 combine.graph   2026-12-29T00:46:38
+002 combine.graph   2026-12-29T00:46:38
+003 combine.graph   2026-12-29T00:46:38
+004 combine.graph   2026-12-29T00:46:38
+005 combine.graph   2026-12-29T00:46:38
+006 combine.graph   2026-12-29T00:46:38
+007 failed combine.graph RuntimeError: Clock calibration rank 7 window 0 has 0/64 valid samples; require 48 2026-12-29T00:46:48
+008 failed combine.graph RuntimeError: Clock calibration rank 8 window 0 has 0/64 valid samples; require 48 2026-12-29T00:46:48
+009 combine.graph   2026-12-29T00:46:38
+010 combine.graph   2026-12-29T00:46:38
+011 combine.graph   2026-12-29T00:46:38
+012 combine.graph   2026-12-29T00:46:38
+013 combine.graph   2026-12-29T00:46:38
+014 combine.graph   2026-12-29T00:46:38
+015 failed combine.graph RuntimeError: Clock calibration rank 15 window 0 has 0/64 valid samples; require 48 2026-12-29T00:46:48
+016 failed combine.graph RuntimeError: Clock calibration rank 16 window 0 has 0/64 valid samples; require 48 2026-12-29T00:46:48
+017 combine.graph   2026-12-29T00:46:38
+018 combine.graph   2026-12-29T00:46:38
+019 combine.graph   2026-12-29T00:46:38
+020 combine.graph   2026-12-29T00:46:38
+021 combine.graph   2026-12-29T00:46:38
+022 combine.graph   2026-12-29T00:46:38
+023 failed combine.graph RuntimeError: Clock calibration rank 23 window 0 has 0/64 valid samples; require 48 2026-12-29T00:46:48
+024 combine.graph   2026-12-29T00:46:38
+025 combine.graph   2026-12-29T00:46:38
+026 combine.graph   2026-12-29T00:46:38
+027 combine.graph   2026-12-29T00:46:38
+028 failed combine.graph RuntimeError: Clock calibration rank 28 window 0 has 0/64 valid samples; require 48 2026-12-29T00:46:48
+029 combine.graph   2026-12-29T00:46:38
+030 failed combine.graph RuntimeError: Clock calibration rank 30 window 0 has 0/64 valid samples; require 48 2026-12-29T00:46:48
+031 combine.graph   2026-12-29T00:46:38
