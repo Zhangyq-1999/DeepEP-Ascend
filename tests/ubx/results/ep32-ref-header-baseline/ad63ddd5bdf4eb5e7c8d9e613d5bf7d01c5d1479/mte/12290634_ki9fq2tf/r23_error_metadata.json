@@ -1,0 +1,106 @@
+{
+  "protocol": "tests/ubx/PROTOCOL_EP32_REF_HEADER_BASELINE.md",
+  "round": "R23",
+  "attempt": "1",
+  "status": "failed_before_BS1_initialization",
+  "source_branch": "agent1/ep32-ref-header-baseline",
+  "source_commit": "ad63ddd5bdf4eb5e7c8d9e613d5bf7d01c5d1479",
+  "results_branch": "agent1/ep32-ref-header-baseline-results",
+  "reference_headers": {
+    "repo": "https://github.com/Zhangyq-1999/DeepEP",
+    "branch": "ref/zq8-pair8-a5-roce",
+    "commit": "f9d61e0",
+    "files": [
+      "reference/a5_roce/moe_distribute_dispatch_v2_a5_roce.h",
+      "reference/a5_roce/moe_distribute_combine_v2_a5_roce.h"
+    ]
+  },
+  "run_id": "12290634_ki9fq2tf",
+  "timeline_utc": {
+    "node0_start": "2026-12-29T06:33:53Z",
+    "node1_start": "2026-12-29T06:33:54Z",
+    "host_store_ready": "HOST_STORE 16/32 per node around 2026-12-29T06:34:23Z",
+    "node1_first_shmem_error": "2026-12-29T06:34:23.245564Z",
+    "node1_exit": "2026-12-29T06:34:27Z rc=1",
+    "node0_controlled_kill": "2026-12-29T06:36Z (operator stopped own hung node0 procs after node1 exit; NPU released, both nodes 16/16 free)",
+    "watcher_exit": "2026-12-29 14:36 CST exit 2 (no summary.csv)"
+  },
+  "first_failure_stage": "initialization in create_buffer -> deep_ep Runtime/aclshmemx_init_attr, before BS1 kernel execution",
+  "first_error_node1": "RuntimeError: aclshmemx_init_attr failed (status=-3) at tests/elastic/test_ep_low_latency.py:3078 worker -> create_buffer -> deep_ep _runtime.py:332",
+  "first_shmem_log_node1": [
+    "Parse virtual topology XML failed: cannot open XML file: /var/run/ascend-topologyd/virtualTopology.xml",
+    "Generate virtual-topology rootinfo failed: virtual topology has no usable IP for phy_id=1",
+    "Failed to generate virtual-topology rootinfo for phyId 1",
+    "rank[17] ParseRdmaNetAddr failed for phyId 1",
+    "create entity failed, result: -3, mem_type: 1",
+    "return shmem error: -3 - reserve_status failed"
+  ],
+  "root_cause_identified": "node1 (node1) container had no /var/run/ascend-topologyd directory/file; host node1 had /var/run/ascend-topologyd/virtualTopology.xml (6473 bytes, timestamp Dec 26 21:26); node0 container had file (6473 bytes). Missing topology XML made SHMEM rootinfo generation fail for all node1 physical ids -> aclshmemx_init_attr -3. Fix pending: copy host topology file into node1 container (and verify /etc/hccl_rootinfo.json) then retry.",
+  "passed_cases": [],
+  "build": {
+    "wheel_node0": {
+      "file": "ascend_deepep-0.1.0.dev5-cp311-cp311-linux_x86_64.whl",
+      "size_bytes": 4807177,
+      "sha256": "e6e47b0bb9b85dc7ed0847a8cadaacf8f9c693132bde8cfb339447773b76a32d"
+    },
+    "wheel_node1": {
+      "file": "ascend_deepep-0.1.0.dev5-cp311-cp311-linux_x86_64.whl",
+      "size_bytes": 4807177,
+      "sha256": "f76d29760804ca5d65cf93cfe371687792517b54e73ab5e065f8ef0bce849475"
+    },
+    "wheel_note": "Both nodes built independently clean; same size; differing wheel sha likely zip timestamp metadata; SHMEM lib hashes identical; will verify internal file hashes.",
+    "shmem_sdk": {
+      "revision": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+      "build": {
+        "cann_version": "9.2.0",
+        "cann_timestamp": "20261119_144034682",
+        "target": "Ascend950",
+        "source_patches": [],
+        "rdma_backend": "HNS_1825",
+        "hns_1825_pi_on_chip": 1
+      },
+      "libshmem_sha256": "2d3f259c1be40c48aac41648aae980bcc23f507bf5474852cdd7f458340a56d2",
+      "libshmem_utils_sha256": "39c96ec8f54a5402920de611cd1df9291a6be581435ca39599149b30c10115e2"
+    },
+    "submodules": {
+      "shmem": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+      "deep_jit": "65f513952b8771408a19202f65e36398522db6db",
+      "fmt": "40626af88bd7df9a5fb80be7b25ac85b122d6c21"
+    }
+  },
+  "environment": {
+    "nodes": "2 hosts x 16 Ascend 950 (world32)",
+    "cann": "CANN 9.2.T101 / Version 9.2.0",
+    "python": "Python 3.11 venv",
+    "env": "DEEPEP_NATIVE_ROCE=1 DEEPEP_NPU_ARCH=Ascend950 DEEPEP_LL_BACKEND=rdma DEEPEP_EP32_UDMA=0 DEEPEP_LL_REFERENCE_PROFILE=OFF HCCL_SOCKET_IFNAME=eth1 GLOO_SOCKET_IFNAME=eth1",
+    "master": "MASTER_ADDR=<IP> MASTER_PORT=33182 NODE_RANK=0/1 DEEPEP_SHMEM_ENDPOINT=tcp://<IP>:33183",
+    "cache_lib": "<WORK>/ep32-l2-libs/libspot_cache_flush.so (path sanitized in pushed evidence)",
+    "jit_cache_fresh": "yes, per-run fresh dirs (r23-jit-cache-20261229a, r23-tmp-20261229a)"
+  },
+  "commands": {
+    "node_runner": "bash <WORK>/run_r23_node.sh <0|1> (sanitized in pushed evidence)",
+    "runner_body": "tests/ubx/run_ep32_r20.sh (no outer torchrun; passes --num-tokens 1 32 128 256 448 512 --num-max-tokens-per-rank 512 --num-bytes 8589934592 --hidden 4096 --num-experts 640 --num-topk 8 --dtype bf16 --smooth shared --route normal --seed 0 --do-cpu-sync 0 --do-handle-copy 0 --warmup 5 --num-iters 10 --perf-tail 5 --clock-align --clock-align-mode graph --clock-align-lead-us 2000000 --clock-align-interval-us 50000 --clock-align-replays 1 --ep32-cache-lib <cache_lib> --ep32-stages)",
+    "plan": "bash tests/ubx/run_ep32_r20.sh --plan (both nodes rc=0, case_count=6, world_size=32)"
+  },
+  "compile_params": {
+    "wheel_cmd": "pip wheel . --no-build-isolation --no-deps --wheel-dir <WHL>",
+    "build_shmem_cmd": "python scripts/build_shmem.py",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "CMAKE_BUILD_PARALLEL_LEVEL": 16
+  },
+  "exit_status": {
+    "node0": "controlled SIGTERM/SIGKILL of own hung runner after node1 rc=1; no R23_END/WRAP_RC printed before kill",
+    "node1": "[R23_END] 2026-12-29T06:34:27Z rc=1; WRAP_RC=1"
+  },
+  "evidence_files": [
+    "run_node0.log",
+    "run_node1.log",
+    "build_node0.log",
+    "build_node1.log",
+    "plan_node0.log",
+    "plan_node1.log",
+    "extra_node0.log (process snapshot before kill)",
+    "extra_node1.log (node1 SHMEM error logs)"
+  ],
+  "blocker_and_next": "Copy host virtualTopology.xml into node1 container /var/run/ascend-topologyd/, verify hccl_rootinfo existence on both containers, then retry R23 with fresh port/JIT tag; if fixed, update this report and push full deliverables."
+}
