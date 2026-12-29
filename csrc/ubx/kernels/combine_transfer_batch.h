@@ -50,7 +50,7 @@ class TransferBatch {
         UbxTransport::Put(args_, peer, UbxTransport::RemoteAddress(args_, peer, offset), src, bytes_, scratch);
 
         peers_[peer / 32U] |= 1U << (peer % 32U);
-        if (++count_ == capacity_) Retire();
+        ++count_;
     }
 
 public:
@@ -82,6 +82,7 @@ public:
     }
     __aicore__ inline void Enqueue(uint32_t peer, uint64_t offset, AscendC::LocalTensor<uint8_t> packet)
     {
+        if (count_ == capacity_) Retire();
         const auto dst = Next(peer, offset);
 
         AscendC::DataCopy(UbxTransport::Tensor(dst, false), packet, bytes_);
@@ -92,6 +93,7 @@ public:
     // peer NIC, avoiding a UB staging round trip.
     __aicore__ inline void EnqueueGm(uint32_t peer, uint64_t offset, GM_ADDR src)
     {
+        if (count_ == capacity_) Retire();
         Submit(peer, offset, src);
     }
 
