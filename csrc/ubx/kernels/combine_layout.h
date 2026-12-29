@@ -29,7 +29,7 @@ inline bool BuildLayout(int64_t p, int64_t b, int64_t h, int64_t k, int64_t e, d
     uint64_t bytes = COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + b * k * packet + slots * packet;
     const uint32_t group = UbxDispatch::LlGroupForWorld(uint32_t(p));
     if (CombineSameCardRelay(uint32_t(p), group))
-        bytes += CombineSameCardRelayBytes(uint64_t(b), uint64_t(k), packet, group, coreNum);
+        bytes += CombineSameCardRelayBytes(uint64_t(b), uint64_t(k), packet, group, coreNum, uint32_t(p));
     if (bytes > UbxDispatch::kEpServerDedupWindowUsableBytes ||
         UbxDispatch::DispatchServerDedupCountLayout(e, coreNum).stateBytes >
             COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET)

@@ -72,20 +72,6 @@ COMBINE_RETURN_INLINE uint64_t CombineSameCardMarkerBytes(uint64_t bs, uint64_t 
 {
     return (bs * k * CombineSameCardSlotBytes() + 511U) / 512U * 512U;
 }
-COMBINE_RETURN_INLINE uint64_t CombineSameCardDoneBytes(uint32_t group, uint32_t cores)
-{
-    const uint32_t hostGroup = group * 2U == UbxDispatch::kLlPhysicalRanksPerHost
-                                   ? UbxDispatch::kLlPhysicalRanksPerHost
-                                   : group;
-    return uint64_t(hostGroup) * cores * CombineSameCardSlotBytes();
-}
-COMBINE_RETURN_INLINE uint64_t CombineSameCardRelayBytes(uint64_t bs, uint64_t k, uint64_t stride, uint32_t group,
-                                                         uint32_t cores)
-{
-    return CombineSameCardPayloadBytes(bs, k, stride) + CombineSameCardMarkerBytes(bs, k) +
-           CombineSameCardDoneBytes(group, cores);
-}
-
 COMBINE_RETURN_INLINE uint32_t CombineRelayPeerStride(uint32_t rankSize, uint32_t group)
 {
     return rankSize == 2U * UbxDispatch::kLlPhysicalRanksPerHost &&
@@ -109,6 +95,26 @@ COMBINE_RETURN_INLINE uint32_t CombinePartialReceiverCount(uint32_t rankSize, ui
                                                             uint32_t recvCores)
 {
     return rankSize == 32U && group == 8U && recvCores >= 2U ? recvCores / 2U : recvCores;
+}
+
+COMBINE_RETURN_INLINE uint32_t CombineRelayProducerCount(uint32_t rankSize, uint32_t group, uint32_t cores)
+{
+    const uint32_t recv = EpCombineRecvCoreCount(cores);
+    const uint32_t partial = CombinePartialReceiverCount(rankSize, group, recv);
+    return cores - recv + partial;
+}
+COMBINE_RETURN_INLINE uint64_t CombineSameCardDoneBytes(uint32_t rankSize, uint32_t group, uint32_t cores)
+{
+    const uint32_t hostGroup = group * 2U == UbxDispatch::kLlPhysicalRanksPerHost
+                                   ? UbxDispatch::kLlPhysicalRanksPerHost
+                                   : group;
+    return uint64_t(hostGroup) * CombineRelayProducerCount(rankSize, group, cores) * CombineSameCardSlotBytes();
+}
+COMBINE_RETURN_INLINE uint64_t CombineSameCardRelayBytes(uint64_t bs, uint64_t k, uint64_t stride, uint32_t group,
+                                                         uint32_t cores, uint32_t rankSize)
+{
+    return CombineSameCardPayloadBytes(bs, k, stride) + CombineSameCardMarkerBytes(bs, k) +
+           CombineSameCardDoneBytes(rankSize, group, cores);
 }
 
 COMBINE_RETURN_INLINE uint32_t CombineFinalReceiverCount(uint32_t rankSize, uint32_t group,

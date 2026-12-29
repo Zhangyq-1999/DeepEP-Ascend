@@ -99,6 +99,7 @@ public:
         window_ = UbxDispatch::DispatchServerDedupWindowOffset(magic);
         stageBase_ = window_ + COMBINE_DEDUP_EP_SERVER_DEDUP_SHARED_DATA_OFFSET + uint64_t(bs) * topK * resultStride_;
         relayTag_ = CombineSameCardTag(uint32_t(magic));
+        relayProducerCount_ = CombineRelayProducerCount(uint32_t(args_->rankSize), Group, cores_);
         sameCard_ = enableDedup_ && CombineSameCardRelay(uint32_t(args_->rankSize), Group);
         relayPeerStride_ = CombineRelayPeerStride(uint32_t(args_->rankSize), Group);
         if (sameCard_) {
@@ -160,7 +161,7 @@ public:
                 if (core_ < relayWorkers)
                     for (uint32_t i = 0U; i < hostGroup / Group; ++i)
                         ForEachTileServerDirect(tile, remoteFirst + i, core_, relayWorkers);
-                MarkSendDone();
+                MarkRelayProducerDone(core_);
                 prof_->Mark(UbxCombineProfile::direct_end);
                 RelaySameCardReturns(relayWorkers);
                 for (uint32_t i = 0U; i < hostGroup / Group; ++i)
@@ -178,7 +179,7 @@ public:
                 if (WholeTable || tile == totalRows_) ReturnPartialTokens(0U, recvIndex, recvCores_);
                 else ForEachTile<RowPhase::Partial>(tile, recvIndex, recvCores_);
                 if (sameCard_) {
-                    MarkSendDone();
+                    MarkRelayProducerDone(sendCores_ + recvIndex);
                     RelaySameCardReturns();
                 }
                 uint32_t retired = AggregateSourceTokens(recvIndex, recvCores_, partialTasks_);
@@ -189,6 +190,7 @@ public:
                 // can overlap on EP32 without sharing the same scan queue.
                 if (WholeTable || tile == totalRows_) ReturnPartialTokens(0U, recvIndex, partialCores);
                 else ForEachTile<RowPhase::Partial>(tile, recvIndex, partialCores);
+                if (sameCard_) MarkRelayProducerDone(sendCores_ + recvIndex);
             } else {
                 // The second half consumes DIRECT and subtotal rows while the
                 // first half is still producing them.
@@ -615,7 +617,7 @@ private:
                                                               uint64_t(slot) * CombineSameCardSlotBytes()));
         DataCopy(dst, markerUb_, CombineSameCardSlotBytes() / 4U);
     }
-    __aicore__ inline void MarkSendDone()
+    __aicore__ inline void MarkRelayProducerDone(uint32_t producer)
     {
         Sync<HardEvent::MTE3_S>();
         // Partial aggregation aliases this UB slot through its float scratch,
@@ -629,7 +631,7 @@ private:
             const uint32_t peer = hostFirst + pr;
             GlobalTensor<uint32_t> dst;
             dst.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(args_->peerMems[peer] + relayDoneBase_ +
-                                                                  (uint64_t(localRank) * cores_ + core_) *
+                                                                      (uint64_t(localRank) * relayProducerCount_ + producer) *
                                                                       CombineSameCardSlotBytes()));
             DataCopy(dst, markerUb_, CombineSameCardSlotBytes() / 4U);
         }
@@ -643,7 +645,7 @@ private:
         if (core_ >= sendCores_) return;
         const uint32_t workers = relayWorkers != 0U ? relayWorkers : sendCores_;
         if (core_ >= workers) return;
-        const uint32_t doneCount = relayPeerStride_ * cores_;
+        const uint32_t doneCount = relayPeerStride_ * relayProducerCount_;
         constexpr uint32_t kSlotWords = CombineSameCardSlotBytes() / 4U;
         auto scanUb = payloadUb_.ReinterpretCast<uint32_t>();
         GlobalTensor<uint32_t> doneGm;
@@ -746,7 +748,7 @@ private:
              usedBytes_ = 0;
     uint64_t selected_ = 0, window_ = 0, stageBase_ = 0;
     uint64_t relayPayloadBase_ = 0, relayMarkerBase_ = 0, relayDoneBase_ = 0;
-    uint32_t relayTag_ = 0, cores_ = 0;
+    uint32_t relayTag_ = 0, cores_ = 0, relayProducerCount_ = 0;
     uint32_t relayPeerStride_ = Group;
     GlobalTensor<uint16_t> expert_;
     GlobalTensor<int32_t> table_, types_;
