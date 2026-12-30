@@ -1,0 +1,23 @@
+BS512 rows 160 cores 8960 posts 65337
+member_helper_first_publish_us   {'n': 160, 'mean': 25.843, 'min': 23.372, 'max': 28.496}
+last_member_helper_us            {'n': 160, 'mean': 121.245, 'min': 116.736, 'max': 126.887}
+remote_last_submit_us            {'n': 160, 'mean': 144.486, 'min': 136.149, 'max': 163.376}
+last_return_us                   {'n': 160, 'mean': 355.901, 'min': 344.618, 'max': 368.312}
+last_observed_us                 {'n': 160, 'mean': 369.483, 'min': 359.406, 'max': 381.952}
+final_last_us                    {'n': 160, 'mean': 369.968, 'min': 360.81, 'max': 382.292}
+output_done_us                   {'n': 160, 'mean': 370.15, 'min': 360.984, 'max': 382.386}
+end_us                           {'n': 160, 'mean': 370.853, 'min': 361.614, 'max': 383.111}
+monotonic order violations 0 []
+helper window per core mean us 94.16
+helper ns/row mean 480.985
+helper window/rows*1000 mean ns 480.985
+helper late rows total/mean 712.0 4.45
+helper packed rows total/mean 438525.0 2740.781
+udma wqes mean/range 1616.725 {'n': 160, 'mean': 1616.725, 'min': 1573.0, 'max': 1658.0}
+udma bytes mean/range 25423311.8 {'n': 160, 'mean': 25423311.8, 'min': 25118944.0, 'max': 25704768.0}
+half close tail scatter_last_quiet_us {'n': 160, 'mean': 276.958, 'min': 267.942, 'max': 288.232} half_last_quiet_us {'n': 160, 'mean': 250.897, 'min': 240.84, 'max': 275.876} scatter_quiet_max_us {'n': 160, 'mean': 17.97, 'min': 17.067, 'max': 19.351}
+iter 5 single 10066 pair 3011 share 0.2303 return_wqes 13347
+iter 6 single 10046 pair 3021 share 0.2312 return_wqes 13337
+iter 7 single 10000 pair 3044 share 0.2334 return_wqes 13314
+iter 8 single 10050 pair 3019 share 0.231 return_wqes 13339
+iter 9 single 10072 pair 3008 share 0.23 return_wqes 13350
