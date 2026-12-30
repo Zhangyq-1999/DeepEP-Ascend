@@ -248,8 +248,11 @@ int main() {
         std::fill(arena.begin(),arena.end(),0);
         local=arena.data();
         for(auto& buffer:counts) std::memset(buffer,0,32*20*512);
-        auto* ids=reinterpret_cast<unsigned*>(local+plan.routeRx);
-        for(unsigned j=0;j<128*8;++j) ids[j]=j+1;
+        const auto remote=actual[(rank^16U)>>3];
+        if(Sim::DirectStripe(remote)){
+            auto* ids=reinterpret_cast<unsigned*>(local+plan.done-remote*32U);
+            for(unsigned j=0;j<remote*8;++j) ids[j]=j+1;
+        }
         for(unsigned i=0;i<320;++i){
             auto* record=reinterpret_cast<unsigned*>(local+plan.end+8*Sim::kPairCountBytes+i*32);
             record[0]=0x3f800000; record[1]=i;

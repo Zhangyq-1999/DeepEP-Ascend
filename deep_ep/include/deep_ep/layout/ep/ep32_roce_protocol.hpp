@@ -76,15 +76,20 @@ constexpr __aicore__ __forceinline__ PrepackLayout PlanPrepack(EpServerDedupData
                                                                 uint32_t senders)
 {
     const uint64_t rx = data.relayOffset;
-    const uint64_t done = rx + uint64_t(capacity) * data.tokenStride;
-    const uint64_t tx = done + uint64_t(qps) * 512U;
+    // Short routes end with the common QP0 ticket. Keep the first byte
+    // after it free for the separate stripe-completion records. Long
+    // routes still write disjoint segments from the front of routeRx.
+    const uint64_t routeRx = rx + uint64_t(capacity) * data.tokenStride;
+    const uint64_t size = DispatchDedupAlign(capacity * 32U + 32U, 512U);
+    const uint64_t done = routeRx + size - 32U;
+    const uint64_t tx = done + 32U + uint64_t(qps) * 512U;
     const uint64_t ready = tx + uint64_t(capacity) * data.tokenStride;
     const uint64_t mirror = DispatchDedupAlign(ready + uint64_t(senders) * phases * 32U, 512U) + qps * 512U;
     const uint64_t mirrorDone = mirror + 2ULL * capacity * data.tokenStride;
     const uint64_t routeReady = mirrorDone + 2U * qps * 512U;
-    const uint64_t routeTx = routeReady + senders * 32U, size = capacity * 32U;
-    return {rx, done, tx, ready, mirror, mirrorDone, routeReady, routeTx, routeTx + size,
-            routeTx + size * 2U, routeTx + size * 3U};
+    const uint64_t routeTx = DispatchDedupAlign(routeReady + senders * 32U, 512U);
+    return {rx, done, tx, ready, mirror, mirrorDone, routeReady, routeTx, routeRx,
+            routeTx + size, routeTx + size + capacity * 32U};
 }
 constexpr __aicore__ __forceinline__ uint32_t RouteEntry(uint32_t expert, uint32_t ordinal)
 {
@@ -192,7 +197,7 @@ constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t te
 {
     return (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
 }
-// Short sources fit two tokens on each of 16 owners. For <= 8 tokens
+// Short sources fit a single token on each of 16 owners. For <= 8 tokens
 // use separate relay cores so the two halves can both start immediately.
 constexpr __aicore__ __forceinline__ uint32_t ShortGatherMask(uint32_t owner, uint32_t relay)
 {
@@ -204,10 +209,6 @@ constexpr __aicore__ __forceinline__ uint32_t ShortGatherMask(uint32_t owner, ui
 constexpr __aicore__ __forceinline__ uint32_t ShortRelayTeam(uint32_t owner, uint32_t relay, uint32_t team)
 {
     return owner <= 8U && relay <= 8U ? team ^ 1U : team;
-}
-constexpr __aicore__ __forceinline__ uint32_t ShortTasks(uint32_t team)
-{
-    return 5U << team;
 }
 // Cores 24..31 begin local output immediately. The unused prefix cores
 // form a dense sender team with 32..55, without a task counter or barrier.

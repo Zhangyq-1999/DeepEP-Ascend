@@ -157,6 +157,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles, embedded=False):
             out["streamed_first_us"] = out["streamed_last_us"] = ""
         if row["helper_begin"] or out["shared_index_bytes"]:
             out["role"] = "compressor" if row["helper_begin"] else "index"
+            out["launch_rows"] = 0  # This word counts local half merges on these cores.
             out["scatter_peer"] = out["streamed_first_us"] = ""
     for i in range(8):
         out[f"half_sent{i}_us"] = stamp(f"half_sent{i}") if half else ""
@@ -375,7 +376,14 @@ def core_rows(path, operation, batch, tail, posts=None):
             if dispatch and "udma_request_bytes" in fields:
                 out["bytes_per_udma_request"] = (row["udma_request_bytes"] / row["udma_requests"]
                                                   if row["udma_requests"] else "")
-                out["paired_rdma_wqes"] = row["rdma_wqes"] + int(bool(row["pair_count_bytes"]))
+                # Auto-reclaimed SQs already include the histogram in the device count.
+                extra = not layout.get("auto_roce") and row["pair_count_bytes"] != 0
+                out["paired_rdma_wqes"] = row["rdma_wqes"] + int(extra)
+                if layout.get("embedded_count"):
+                    # Each active QP has one separate ticket (stripe for
+                    # short sources, directory for long ones).
+                    out["paired_wire_bytes"] = (row["rdma_payload_bytes"] + row["route_directory_bytes"] +
+                                                row["pair_count_bytes"] + 32 * int(row["rdma_wqes"] > 0))
             if not dispatch and "udma_wqes" in fields:
                 scatter = role == "scatter"
                 # Scatter and remote reducers reuse the same trace words.
@@ -541,6 +549,8 @@ def dispatch_tails(path):
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
+            if "paired_wire_bytes" in rows[0]:
+                out["paired_wire_bytes"] = sum(int(r["paired_wire_bytes"]) for r in rows if int(r["core"]) < 8)
             if "pair_count_post_us" in rows[0]:
                 out.update(pair_count_post_us=latest(rows, "pair_count_post_us"),
                            pair_count_bytes=sum(int(r["pair_count_bytes"]) for r in rows),

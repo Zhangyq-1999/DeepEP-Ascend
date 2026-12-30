@@ -381,25 +381,27 @@ static void singleHostReturns() {
 }
 static void shortTeam() {
     for (unsigned a = 0; a <= 32; ++a) for (unsigned b = 0; b <= 32; ++b) {
-        const unsigned active = ShortGatherMask(a, b);
+        const bool compact = a <= 16U && b <= 16U;
+        const unsigned active = compact ? ShortGatherMask(a, b) : UINT32_MAX;
         unsigned owners[32]{}, relays[32]{}, nextSender = 0;
         for (unsigned core = 0; core < 56; ++core) {
-            if (core >= 24 && core < 32) continue;
+            if (compact && core >= 24 && core < 32) continue;
             if (core >= 32 || !(active & (1U << core))) {
-                assert(ShortSender(core, active) == nextSender++);
+                const unsigned sender = compact ? ShortSender(core, active) : core - 32U;
+                assert(sender == nextSender++);
                 continue;
             }
-            assert(core < 16);
+            assert(!compact || core < 16);
             const unsigned team = core / qps, q = core % qps;
             const auto owner = SourceLane(a, q), relay = SourceLane(b, q);
-            const auto otherTeam = ShortRelayTeam(a, b, team);
-            assert(owner.count > team || relay.count > otherTeam);
+            const auto otherTeam = compact ? ShortRelayTeam(a, b, team) : RelayTeam(b, team);
+            assert(!compact || owner.count > team || relay.count > otherTeam);
             for (unsigned j = 0; j < owner.count; ++j)
-                if (ShortTasks(team) & (1U << j)) ++owners[owner.token(j)];
+                if (ReturnRows(owner.count, team) & (1U << j)) ++owners[owner.token(j)];
             for (unsigned j = 0; j < relay.count; ++j)
-                if (ShortTasks(otherTeam) & (1U << j)) ++relays[relay.token(j)];
+                if (ReturnRows(relay.count, otherTeam) & (1U << j)) ++relays[relay.token(j)];
         }
-        assert(nextSender == 48U - __builtin_popcount(active));
+        assert(nextSender == (compact ? 48U - __builtin_popcount(active) : 24U));
         for (unsigned t = 0; t < 32; ++t) {
             assert(owners[t] == unsigned(t < a));
             assert(relays[t] == unsigned(t < b));
@@ -502,6 +504,14 @@ int main() {
         auto p=PlanPrepack(data,m,48);
         assert(p.rx<p.done && p.done<p.tx && p.tx<p.ready && p.ready+48*32+8*512<=p.mirror && p.mirror+2*m*data.tokenStride<=p.mirrorDone && p.mirrorDone+16*512<=p.end);
         assert(p.end<=data.relayOffset+data.relayBytes);
+        assert(p.rx+m*data.tokenStride<=p.routeRx && p.routeRx+m*32U<=p.done);
+        assert(p.done+7U*512U+64U<=p.tx && p.routeTx+m*32U+32U<=p.routeMirror);
+        for(unsigned n=0;n<=m && n<=128U;++n) {
+            const unsigned bytes=(n*32U+32U+511U)&~511U;
+            auto src=p.routeMirror-bytes, dst=p.done+32U-bytes;
+            assert(!(src%512U) && !(dst%512U) && src>=p.routeTx && dst>=p.routeRx);
+            assert(src+bytes-32U-n*32U>=src && dst+bytes-32U-n*32U==p.done-n*32U);
+        }
         assert(p.rx%512==0 && p.tx%512==0 && p.ready%32==0);
         assert(data.relayReadIndexWireOffset != data.readIndexPayloadOffset);
         for(unsigned rank=0;rank<32;++rank) assert((rank^16)/16 != rank/16);

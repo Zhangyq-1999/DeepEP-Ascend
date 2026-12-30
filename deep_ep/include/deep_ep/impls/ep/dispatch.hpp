@@ -1169,19 +1169,19 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
             work_[2] = ~ctx.magic;
             Sync<PIPE_S, PIPE_MTE3>();
             Sync<PIPE_MTE2, PIPE_MTE3>();
-            count_ub::Store(base + plan.end, reinterpret_cast<__ubuf__ uint8_t*>(work_), 32U, 1U, 0U, true);
-            if (bytes) count_ub::Store(base + plan.routeTx, reinterpret_cast<__ubuf__ uint8_t*>(routes_),
+            // One aligned WRITE. As on the return path, the last 512 B
+            // packet publishes the ticket after all preceding packets.
+            const uint32_t wireBytes = (bytes + 32U + 511U) & ~511U;
+            auto* end = base + plan.routeMirror;
+            count_ub::Store(end - 32U, reinterpret_cast<__ubuf__ uint8_t*>(work_), 32U, 1U, 0U, true);
+            if (bytes) count_ub::Store(end - 32U - bytes, reinterpret_cast<__ubuf__ uint8_t*>(routes_),
                                        bytes, 1U, 0U, true);
-            auto* done = comm::RemoteAddress(view_, peer, countWindow_ + plan.done);
-            // Both writes are SO on HNS 1825. Use ordinary NBI requests:
-            // an aggregate would pin the batch workspace until QP Quiet.
+            auto* dst = comm::RemoteAddress(view_, peer, countWindow_ + plan.done + 32U - wireBytes);
             Sync<PIPE_MTE3, PIPE_S>();
-            if (bytes) comm::Put(view_, peer, comm::RemoteAddress(view_, peer, countWindow_ + plan.routeRx),
-                                 base + plan.routeTx, bytes, scratch);
-            comm::Put(view_, peer, done, base + plan.end, 32U, scratch + 128U);
+            comm::Put(view_, peer, dst, end - wireBytes, wireBytes, scratch);
 #ifdef DEEPEP_EP32_STAGES
             ctx.profile->Detail(64U, ctx.profile->Clock());
-            ctx.profile->Detail(65U, bytes);
+            ctx.profile->Detail(65U, wireBytes);
 #endif
             Sync<PIPE_S, PIPE_V>();
         }
@@ -2242,7 +2242,7 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
     const uint32_t n = stripe.end - stripe.begin;
     const uint64_t offset = uint64_t(stripe.begin) * stride;
     const uint32_t bytes = (stripe.end - stripe.begin) * stride;
-    const uint64_t done = ctx.window_offset + Layout::kSameCardDoneOffset + qp * 512U + (direct ? 32U : 0U);
+    const uint64_t done = ctx.window_offset + Layout::kPrepack.done + qp * 512U + (direct ? 32U : 0U);
     auto* ready = local + Layout::kPrepack.mirror - (qps - qp) * 512U;
     auto* work = st.rdma_workspace;
 #ifdef DEEPEP_EP32_STAGES
@@ -2359,7 +2359,7 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
     if (!stream) ctx.profile->Detail(112U, ctx.profile->Clock());
     ctx.profile->Detail(114U, bytes);
     // Include the independent directory or paired histogram PUT.
-    const uint32_t countPosts = direct ? (!qp ? 2U : 0U) : uint32_t(Layout::kPairCount);
+    const uint32_t countPosts = direct ? uint32_t(!qp) : uint32_t(Layout::kPairCount);
     ctx.profile->Detail(115U, countPosts + (stream ? 2U + ep32_roce::phases : bytes ? 2U : 1U));
 #endif
 }
@@ -2597,7 +2597,7 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
     if (Layout::DirectStripe(count)) {
         if (count) {
             asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->workspace.routes),
-                ctx.view.local_ptr() + ctx.window_offset + Layout::kPrepack.routeRx, 1U, count * 32U, 0U, 0U, false,
+                ctx.view.local_ptr() + ctx.window_offset + Layout::kPrepack.done - count * 32U, 1U, count * 32U, 0U, 0U, false,
                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, count * 32U, count * 32U);
             Sync<PIPE_MTE2, PIPE_V>();
         }

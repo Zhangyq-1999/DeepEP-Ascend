@@ -1582,6 +1582,15 @@ class PairedReduce {
         else if (pb) WaveCodec::DecodeAddPair<false, true, First>(Ptr(x), Ptr(y), Accum(), wa, wb);
         else WaveCodec::DecodeAddPair<false, false, First>(Ptr(x), Ptr(y), Accum(), wa, wb);
     }
+    template <bool First>
+    __aicore__ inline void FinishTwo(LocalTensor<uint8_t> x, LocalTensor<uint8_t> y, bool pa, bool pb,
+                                      float wa, float wb, __ubuf__ uint16_t* out)
+    {
+        if (pa && pb) WaveCodec::FinishPair<true, true, First>(Ptr(x), Ptr(y), Accum(), wa, wb, out);
+        else if (pa) WaveCodec::FinishPair<true, false, First>(Ptr(x), Ptr(y), Accum(), wa, wb, out);
+        else if (pb) WaveCodec::FinishPair<false, true, First>(Ptr(x), Ptr(y), Accum(), wa, wb, out);
+        else WaveCodec::FinishPair<false, false, First>(Ptr(x), Ptr(y), Accum(), wa, wb, out);
+    }
     __aicore__ inline void Fold(LocalTensor<uint8_t> x, bool first, bool packed, float weight)
     {
         if (width_ != h) {
@@ -1592,8 +1601,9 @@ class PairedReduce {
     }
     // Fixed order within each half. Do not wait for an unrelated sender, or
     // for completion of the other 63 tokens in the same wave.
+    template <bool Emit = false>
     __aicore__ inline void ReduceHalf(uint32_t role, uint32_t row, uint32_t mask, bool first = true,
-                                      uint32_t other = 0U, uint32_t ahead = UINT32_MAX)
+                                      uint32_t other = 0U, uint32_t ahead = UINT32_MAX, uint32_t pos = 2U)
     {
         if (!mask && !other) return;
         if (width_ != h) {
@@ -1648,23 +1658,38 @@ class PairedReduce {
                 const bool pb = kb == 8U ? LoadHalf(role, row, y) : LoadMember(role, row, kb, y);
                 const float wb = kb == 8U ? Contribution(row, other) : Weight(row, kb);
                 Fence<HardEvent::MTE2_V>();
-                if (first && pair == 0U) Pair<true>(x, y, pa, pb, wa, wb);
+                if (Emit && !mask && pos < 2U) {
+                    auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(RunRaw(pos)));
+                    if (first && !pair) FinishTwo<true>(x, y, pa, pb, wa, wb, out);
+                    else FinishTwo<false>(x, y, pa, pb, wa, wb, out);
+                } else if (first && !pair) Pair<true>(x, y, pa, pb, wa, wb);
                 else Pair<false>(x, y, pa, pb, wa, wb);
             } else {
                 Fence<HardEvent::MTE2_V>();
-                Fold(x, first && pair == 0U, pa, wa);
+                if (Emit && pos < 2U) {
+                    auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(RunRaw(pos)));
+                    if (first && !pair) WaveCodec::FinishRow<true>(Ptr(x), Accum(), wa, pa, out);
+                    else WaveCodec::FinishRow<false>(Ptr(x), Accum(), wa, pa, out);
+                } else Fold(x, first && !pair, pa, wa);
             }
             ++pair;
             if (mask) PipeBarrier<PIPE_V>();  // preserve the FP32 sum dependency
         }
         Fence<HardEvent::V_MTE2>();
     }
-    __aicore__ inline void Resume(uint32_t role, uint32_t j, uint32_t mask, uint32_t other = 0U,
+    __aicore__ inline void Resume(uint32_t role, uint32_t j, uint32_t mask, uint32_t pos, uint32_t other = 0U,
                                   uint32_t ahead = UINT32_MAX)
     {
         const bool held = Saved(role, j);
         sum_ = ub_[held ? 81920U : 34816U].template ReinterpretCast<float>();
-        ReduceHalf(role, j, mask & ~(held ? heldMask_ : 0U), !held, other, ahead);
+        const uint32_t left = mask & ~(held ? heldMask_ : 0U);
+        ReduceHalf<true>(role, j, left, !held, other, ahead, pos);
+        // Slot 2 aliases an input. Only disjoint full rows can round from
+        // registers, and a completed prefix has no remaining VF to fuse.
+        if (pos >= 2U || width_ != h || !(left | other)) {
+            PipeBarrier<PIPE_V>();
+            Cast(RunRaw(pos).template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, width_);
+        }
         if (held) {
             heldMask_ = 0U;
             heldRow_ = UINT32_MAX;
@@ -1690,14 +1715,12 @@ class PairedReduce {
     // Slots 0 and 1 stay live across the next reduction. Slot 2 aliases
     // the input arena and is only used last. One BF16 rounding precedes
     // lossless coding at every batch size. The fallback uses that same row.
-    // PostRow fences the footer writer before its single payload copy.
+    // StageRow fences the footer writer before its single payload copy.
     // Only the half return needs its own vector-to-store event here.
     template<bool Roce>
     __aicore__ inline uint32_t IssueSum(uint32_t pos, bool startRaw = false)
     {
         auto data = RunRaw(pos);
-        PipeBarrier<PIPE_V>();
-        Cast(data.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, width_);
         if (h < 1024U || startRaw) {
             if constexpr (!Roce) Fence<HardEvent::V_MTE3>();
             return 0U;
@@ -1734,7 +1757,7 @@ class PairedReduce {
             Fence<HardEvent::MTE2_MTE3>();
             return frames;
         }
-        Resume(role, j, mask);
+        Resume(role, j, mask, pos);
         return IssueSum<false>(pos, activeBs_ <= 32U || (role == 3U && activeBs_ >= 256U && j < 8U));
     }
     uint32_t halfFormat_ = 0U;
@@ -1855,7 +1878,7 @@ class PairedReduce {
     // Its pending set cannot change until the next Choose on this core.
     __aicore__ inline void PrefetchOther(RouteSet& next, uint32_t role)
     {
-        if (!next.work.todo || next.lane.step || !DirectTeam()) return;
+        if (!next.work.todo || !DirectTeam()) return;
         const uint32_t first = next.work.Next();
         IssueWindow(first, role, next.lane, ub_[role == 2U ? hostRoutesUb : halfRoutesUb]);
         queuedWindow_ = true;
@@ -1887,8 +1910,8 @@ class PairedReduce {
                  ((completeRows_ & (1U << (r & 7U))) || (queue && Ready(role, r))));
         const uint32_t rows = r - j;
         // Snapshot DMA uses neither the codec status nor the row buffers.
-        if (owner) PrefetchOther(*owner, 2U);
         bytes += StoreHalf(role, r - 1U, rows - 1U, offset + bytes, queue, previous);
+        if (owner) PrefetchOther(*owner, 2U);
         work.Finish(first, ((1U << rows) - 1U) << (j & 7U));
         const uint32_t marks = rows * 32U;
         // MTE-only relays publish a single contiguous ready range after
@@ -1962,7 +1985,7 @@ class PairedReduce {
             else Fence<HardEvent::MTE2_MTE3>();
             return frames;
         }
-        Resume(2U, j, own, other, ahead);
+        Resume(2U, j, own, 0U, other, ahead);
         // Start short transfers and the first large return without encoding.
         return IssueSum<true>(0U, activeBs_ <= 32U || (!issued_ && activeBs_ >= 256U));
     }
@@ -1990,7 +2013,7 @@ class PairedReduce {
             (Quanta(post - issue, 11U) << 51U) | (1ULL << 62U);
         p_->Set(slotsByRun[traceRun_++], value);
     }
-    __aicore__ inline void PostRow(uint32_t j, uint32_t packed)
+    __aicore__ inline uint32_t StageRow(uint32_t j, uint32_t packed)
     {
         auto data = RunRaw(0U);
         if (packed == UINT32_MAX) packed = ConsumeSum<true>(0U, data);
@@ -2006,6 +2029,11 @@ class PairedReduce {
         const uint32_t off = L::ReturnOffset(lane_.ReturnSlot(j), bytes);
         DataCopy(Payload(rank_, L::tx + off), data, bytes);
         p_->Add(packed ? prof::packed_returns : prof::raw_returns);
+        return bytes;
+    }
+    __aicore__ inline void PostRow(uint32_t j, uint32_t bytes)
+    {
+        const uint32_t off = L::ReturnOffset(lane_.ReturnSlot(j), bytes);
         const uint32_t peer = rank_ ^ 16U;
         auto* src = args_->peerMems[rank_] + bank_ + L::tx + off;
         auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx + off);
@@ -2047,7 +2075,9 @@ class PairedReduce {
                 returnWait_ = 0U;
             }
             work.Finish(first, 1U << (j & 7U));
-            const uint32_t packed = PrepareReturn(j, ahead);
+            // Start the immutable row's DMA before looking for another
+            // input. Its UB slot is disjoint from A and the next snapshot.
+            const uint32_t bytes = StageRow(j, PrepareReturn(j, ahead));
             // A 56-core owner has at most one other row in this window.
             // Never probe a new address or delay the first packet for it.
             const uint32_t ready = work.Rows(first) & completeRows_;
@@ -2065,7 +2095,7 @@ class PairedReduce {
                 }
             }
             if (ahead == UINT32_MAX) PrefetchOther(relay, 3U);
-            PostRow(j, packed);
+            PostRow(j, bytes);
             WaveEnd(prof::subtotal_post0, first / 8U);
             if (ahead == UINT32_MAX) break;
             j = next;
@@ -2106,8 +2136,7 @@ class PairedReduce {
         RouteSet host, relay;
         host.bs = activeBs_;
         host.lane = lane_;
-        host.work.todo = ActiveRows(2U, n) & (compact ? wire::ShortTasks(team) :
-                                               parallel ? wire::ReturnRows(n, team) : ~0ULL);
+        host.work.todo = ActiveRows(2U, n) & (parallel ? wire::ReturnRows(n, team) : ~0ULL);
         if (relayWork) {
             // Neither this half nor the paired owner waits for another
             // wave. Relay tasks only depend on expert rows.
@@ -2124,8 +2153,7 @@ class PairedReduce {
             } else count = ReadRoutes(3U);
             relay.bs = activeBs_;
             relay.lane = lane_;
-            relay.work.todo = ActiveRows(3U, count) & (compact ? wire::ShortTasks(relayTeam) :
-                                                        wire::ReturnRows(count, relayTeam));
+            relay.work.todo = ActiveRows(3U, count) & wire::ReturnRows(count, relayTeam);
         }
         bool posted = false, preferRelay = true;
         while (host.work.todo || relay.work.todo) {
@@ -2280,10 +2308,7 @@ class PairedReduce {
         auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(result));
         if (pair) {
             const float wa = Contribution(j, other), wb = Contribution(j, remote);
-            if (halfPacked && format != 1U) WaveCodec::FinishPair<true, true>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
-            else if (halfPacked) WaveCodec::FinishPair<true, false>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
-            else if (format != 1U) WaveCodec::FinishPair<false, true>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
-            else WaveCodec::FinishPair<false, false>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
+            FinishTwo<false>(b_, a_, halfPacked, format != 1U, wa, wb, out);
         } else if (lastHalf || (width_ == h && remote)) {
             const bool packed = lastHalf ? halfPacked : format != 1U;
             const float w = Contribution(j, lastHalf ? other : remote);
@@ -2396,14 +2421,6 @@ class PairedReduce {
             } else StartWave(tile.first, n, 0U);
             const bool ahead = Profile && live == 3U && tiles[w ^ 1U].first < tile.first;
             const bool progress = Progress(tile, w, busy, ahead);
-#if defined(DEEPEP_EP32_UDMA)
-            // A member sender has posted its last SO. Use the first
-            // finished tile to retire the SQ before claiming another.
-            if (!tile.live && !exhausted && drainPeer_ != UINT32_MAX && GetBlockIdx() < 5U * lanes) {
-                Drain(drainPeer_);
-                drainPeer_ = UINT32_MAX;
-            }
-#endif
             if (!tile.live) {
                 live &= ~(1U << w);
                 if (live) w ^= 1U;
@@ -2440,12 +2457,14 @@ public:
         }
         // Every core makes the same assignment from the four actual
         // source lengths. No task hand-off or shared completion counter.
-        const bool count = core >= groupCores || (DirectTeam() && bs_ <= 32U && core < 24U);
+        const bool count = core >= groupCores || (DirectTeam() && bs_ <= 2U * lanes && core < 24U);
         uint32_t rows = 0;
         if (count) rows = ExpertRows();
         else LoadLengths();
-        const bool compact = DirectTeam() && planned_ && bs_ <= 32U &&
-            lengths_[1] <= 32U && lengths_[2] <= 32U && lengths_[3] <= 32U;
+        // Borrow QP owners only while each active owner has at most one
+        // return. Otherwise use all four teams to feed the remote card.
+        const bool compact = DirectTeam() && planned_ && bs_ <= 2U * lanes &&
+            lengths_[1] <= 2U * lanes && lengths_[2] <= 2U * lanes && lengths_[3] <= 2U * lanes;
         const uint32_t active = compact ? wire::ShortGatherMask(lengths_[2], lengths_[3]) : UINT32_MAX;
         const bool gather = compact ? (core < 16U && (active & (1U << core))) :
                                      core < lanes || (DirectTeam() && core < groupCores);
@@ -2459,7 +2478,9 @@ public:
         } else if (core < 3U * lanes) {
             Relay(core < 2U * lanes ? 3U : 1U, ~0ULL);
         }
-        const uint32_t resident = DirectTeam() && bs_ > 32U ? 0U : 3U;
+        // On full short teams, lane senders 32..39 reach Final without
+        // waiting for the other half. Retire each member SQ only at exit.
+        const uint32_t resident = !DirectTeam() || compact ? 3U : bs_ <= 32U ? 4U : 0U;
         Final(core / lanes == resident ? 0U : 1U);
         if constexpr (Profile) p_->Add(prof::rdma_packets, uint64_t(__builtin_popcount(soloPeers_)) << 16U);
 #if defined(DEEPEP_EP32_UDMA)
