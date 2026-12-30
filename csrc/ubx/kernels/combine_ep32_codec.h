@@ -287,7 +287,7 @@ __simd_vf__ inline void StampRaw(__ubuf__ uint8_t* packet, uint32_t epoch)
     auto saved = asc_gather(words, where, move);
     auto odd = asc_and(u, asc_duplicate_scalar(1U), all);
     auto tags = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch), asc_eq_scalar(odd, 0U, all));
-    tags = asc_select(asc_duplicate_scalar(~epoch ^ rawFrames), tags, asc_eq_scalar(u, 1U, all));
+    // A uniform stamp identifies fixed-size raw rows in the receive bitmap.
     // The last frame has a gap before the stash. Do not send stale UB data.
     uint32_t gap = rawFrames * 126U - Row::payload / 4U;
     auto zeros = asc_duplicate_scalar(0U);

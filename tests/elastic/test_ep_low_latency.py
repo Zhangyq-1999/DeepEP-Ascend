@@ -2174,7 +2174,7 @@ def ep32_combine_stage_layout(layout):
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
                 return_supply=True, single_returns=True, embedded_epoch=True, auto_roce=True, short_probes=True,
-                relay_priority=True, split_member_posts=True, wire_reference=True, wire_stream=True, fields=[names.get(key, key) for key in layout["fields"]])
+                split_member_posts=True, wire_reference=True, wire_stream=True, fields=[names.get(key, key) for key in layout["fields"]])
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):

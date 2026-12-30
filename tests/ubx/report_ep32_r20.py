@@ -752,7 +752,7 @@ def dispatch_tails(path):
             yield out
 
 
-def combine_tails(path):
+def local_combine_tails(path):
     """Separate local supply, QP completion and receive-side observation on each rank."""
     with path.open(newline="") as stream:
         batches = groupby(csv.DictReader(stream), lambda r: (r["bs"], r["rank"], r["iteration"]))
@@ -901,6 +901,21 @@ def combine_tails(path):
                 name = f"subtotal_post{i}_us"
                 out[name] = edge(owners, name)
             yield out
+
+
+def combine_tails(path):
+    """Report sender progress separately from what the matching receiver observed."""
+    tails = list(local_combine_tails(path))
+    lookup = {(r["bs"], r["iteration"], int(r["rank"])): r for r in tails}
+    for row in tails:
+        peer = int(row["rank"]) ^ 16
+        other = lookup.get((row["bs"], row["iteration"], peer), {})
+        # last_return_us is a sender timestamp. Never substitute it for a
+        # missing receiver observation, or pair different profile iterations.
+        row["paired_rank"] = peer
+        row["paired_last_observed_us"] = other.get("last_observed_us", "")
+        row["paired_output_done_us"] = other.get("output_done_us", "")
+        yield row
 
 
 def combine_cache_stages(cold, warm):

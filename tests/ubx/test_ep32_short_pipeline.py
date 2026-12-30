@@ -493,7 +493,8 @@ def test_framed_exchange():
     for hidden in range(1024, 4097, 256):
         first = (hidden + 100 * (hidden // 256) + 8 + 503) // 504
         full = (2 * hidden + 503) // 504
-        for n in range(first, full + 1):
+        for encoded in (0, *range(first, full + 1)):
+            n = encoded or full
             size = 2 * hidden if n == full else n * 504
             source = bytes((x * 37 + x // 256) & 255 for x in range(size))
             for epoch in (1, 0x81000002, 0xffffffff):
@@ -504,11 +505,11 @@ def test_framed_exchange():
                 for i, dest in enumerate(words):
                     if i + 1 < n:
                         wire[trailer + i * 8:trailer + i * 8 + 8] = wire[dest:dest + 8]
-                    wire[dest:dest + 8] = pack("<II", epoch, (epoch ^ 0xffffffff) ^ (n if not i else 0))
+                    wire[dest:dest + 8] = pack("<II", epoch, (epoch ^ 0xffffffff) ^ (encoded if not i else 0))
                 flags = [unpack_from("<II", wire, offset) for offset in words]
 
                 def complete(tags):
-                    count = tags[0][1] ^ epoch ^ 0xffffffff
+                    count = (tags[0][1] ^ epoch ^ 0xffffffff) or full
                     return (tags[0][0] == epoch and first <= count <= full and
                             all(tag == (epoch, epoch ^ 0xffffffff) for tag in tags[1:count]))
 
@@ -584,9 +585,7 @@ struct Schedule {
         if(role==2) assert(core==t%32 && j<16);
         ++count;
     }
-    void ProgressWire(unsigned n,bool paired=false){
-        if(paired) assert(n==2 && loads[core][2]==1 && loads[core][3]==1);
-    }
+    void ProgressWire(unsigned){}
 """
     model += method("QueuePlan")
     schedule = method("PairSchedule")
@@ -707,91 +706,127 @@ int main() {
     subprocess.run([str(exe)], check=True)
 
 
-def test_relay_and_owner_progress(tmp_path):
-    """Exercise the device loop with delayed frames and immutable per-page snapshots."""
+def test_short_receive_masks(tmp_path):
+    """Replay both receive decisions with out-of-order and stale frames."""
     cxx = shutil.which("c++")
     if not cxx:
         pytest.skip("Requires C++17")
-    source = (Path(__file__).resolve().parents[2] / "csrc/ubx/kernels/combine_ep32.h").read_text()
-    start = source.index("void ProgressWire(")
-    method = source[start:source.index("\n    }", start) + 6]
+    root = Path(__file__).resolve().parents[2]
+    c = (root / "csrc/ubx/kernels/combine_ep32.h").read_text()
+    d = (root / "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp").read_text()
+    start = c.index("inline uint32_t WireReady(")
+    wire = c[start:c.index("inline void ReadWire(", start)]
+    start = d.index("inline void ReadyRows(")
+    ballot = d[start:d.index("\n}", start) + 2]
     model = r"""
 #include <cassert>
 #include <cstdint>
 #include <random>
-enum class HardEvent { S_MTE2 };
-template<HardEvent> void Fence() {}
-namespace prof { enum tag {final_end6}; }
-struct Loop {
-    static constexpr bool Profile=true;
-    static constexpr uint32_t kept=5;
-    uint32_t bs_=32, pendingReturn_=0, count, seed, pages[2]{}, q[32]{};
-    uint32_t remaining[32]{}, delay[32]{}, role[32]{}, polls[32]{};
-    bool priority, held=false;
-    Loop* p_=this;
-    void First(prof::tag) {assert(priority && !held); held=true;}
-    struct List {
-        uint32_t* ptr;
-        void SetValue(unsigned i,unsigned v){ptr[i]=v;}
-        unsigned GetValue(unsigned i){return ptr[i];}
-    };
-    List Waiting(){return {q};}
-    void ProbeWire(unsigned task,unsigned page){
-        assert(page<2 && !pages[page]);
-        pages[page]=task;
-    }
-    unsigned PollTask(unsigned task,unsigned page,unsigned& lo,unsigned& hi){
-        assert(pages[page]==task);
-        pages[page]=0;
-        unsigned id=task&511, mask=(task>>11)&1023;
-        assert(id<count && mask==remaining[id] && mask && ++polls[id]<32);
-        assert(!held || !id);
-        lo=task ^ seed;
-        hi=~lo;
-        if(polls[id]<=delay[id])return 0;
-        return polls[id]-delay[id]<=2 && (seed>>id&1) ? mask&-mask : mask;
-    }
-    void ConsumeTask(unsigned task,unsigned take,unsigned lo,unsigned hi,unsigned idx){
-        unsigned id=task&511, row=task>>26, mask=(task>>11)&1023;
-        assert(lo==(task^seed) && hi==~lo && mask==remaining[id]);
-        assert(take && !(take & ~mask));
-        bool resident=count<=kept || (role[id]==2 && row<kept-1);
-        assert(idx==(count<=kept?id:resident?row:kept-1));
-        if(!resident)assert(take==mask);
-        remaining[id]^=take;
-        if(!remaining[id] && role[id]==2){
-            if(priority)assert(!remaining[0]);
-            pendingReturn_=1;
-        }
-    }
-    void IssueReturn(){pendingReturn_=0;}
-"""
-    model += method
-    model += r"""
-    bool run(unsigned n,unsigned bits,std::mt19937& rng){
-        count=n; seed=bits; priority=n==2;
-        for(unsigned i=0;i<n;++i){
-            role[i]=i%2?2:3;
-            remaining[i]=1+(rng()%1023);
-            delay[i]=rng()%7;
-            q[i]=i|(role[i]<<9)|(remaining[i]<<11)|(i<<21)|((i/2)<<26);
-        }
-        ProgressWire(count,priority);
-        for(unsigned i=0;i<n;++i) assert(!remaining[i]);
-        assert(!pendingReturn_ && !pages[0] && !pages[1]);
-        return held;
-    }
+#define __ubuf__
+#define __aicore__
+#define __popc __builtin_popcount
+struct { unsigned x; } threadIdx;
+uint32_t votes[2], pos;
+uint32_t asc_ballot(bool predicate) {
+    uint32_t v=votes[pos++];
+    assert(predicate == bool((v>>threadIdx.x)&1U));
+    return v;
+}
+""" + ballot + r"""
+enum class HardEvent { V_S };
+template<HardEvent> void WaitFlag(uint32_t) {}
+namespace WaveCodec { constexpr unsigned firstFrame=12; }
+constexpr unsigned rawFrames=17, probeBase=0, pagePitch=3000;
+unsigned reads;
+struct Words {
+    uint64_t first[10]{};
+    uint64_t GetValue(unsigned i) { assert(!(i%32) && i/32<10); ++reads; return first[i/32]; }
 };
-int main(){
-    std::mt19937 rng(61);
-    unsigned hits=0;
-    for(unsigned n=0;n<=32;++n)
-        for(unsigned i=0;i<500;++i) hits+=Loop{}.run(n,rng(),rng);
-    assert(hits>0 && hits<500);
+struct Bitmap {
+    uint32_t seen[10]{};
+    template<class T> Bitmap ReinterpretCast() { return *this; }
+    uint32_t GetValue(unsigned i) { assert(i<10); return seen[i]; }
+};
+struct Probe {
+    uint32_t epoch_;
+    Words page;
+    Bitmap bitmap;
+    struct Storage {
+        Bitmap *data;
+        Bitmap operator[](unsigned i) { assert(i==2560); return *data; }
+    } ub_{&bitmap};
+    Words FlagPage(unsigned) { return page; }
+""" + wire + r"""
+};
+int main() {
+    std::mt19937 rng(62);
+    for (uint32_t trial=0;trial<10000;++trial) {
+        uint32_t n=1+rng()%16, active=(1U<<n)-1, total=0;
+        alignas(32) float sums[128]={};
+        while (active) {
+            votes[0]=votes[1]=0;
+            for (unsigned j=0;j<n;++j) {
+                if (active&(1U<<j))
+                    sums[8*j]=!(rng()%3)?0.f:(rng()%2?72.f:(rng()%2?-13.f:72.5f));
+                if (sums[8*j]!=0.f) votes[0]|=1U<<j;
+                if (sums[8*j]<0 || sums[8*j]>72.f) votes[1]|=1U<<j;
+            }
+            for(threadIdx.x=0;threadIdx.x<32;++threadIdx.x) {
+                pos=0; ReadyRows(sums,n,9,active);
+            }
+            auto* out=reinterpret_cast<uint32_t*>(sums);
+            assert(out[1]==(votes[0]&active) && out[2]==(votes[1]&active));
+            uint32_t got=out[1], last=n;
+            assert(!(got&total));
+            for (unsigned i=0;i<unsigned(__popc(got));++i) {
+                unsigned j=out[3+8*i];
+                assert(j<last && (got&(1U<<j)) && sums[8*j]!=0);
+                last=j;
+            }
+            active &= ~got;
+            total |= got;
+        }
+        assert(total==((1U<<n)-1));
+        Probe p{};
+        p.epoch_=rng()|1U;
+        unsigned task=rng()%1023+1, wanted=0, idx=0, length[10]{}, headerReads=0;
+        bool stalled=false;
+        for(unsigned bit=0;bit<10;++bit) if(task&(1U<<bit)) {
+            unsigned code=rng()%2 ? 0U : 12U + rng()%6;
+            unsigned len=length[bit]=code?code:17U;
+            unsigned stale=rng()%3?len:rng()%len;
+            uint32_t seen=(1U<<len)-1U;
+            if(code) seen &= ~1U;
+            if(stale<len) seen &= ~(1U<<stale);
+            p.page.first[idx]=(uint64_t(~p.epoch_^code)<<32)|(p.epoch_-unsigned(!stale));
+            p.bitmap.seen[idx++]=seen;
+            if (!stalled && !(seen&1U)) ++headerReads;
+            if(stale<len) stalled=true;
+            if(!stalled) wanted|=1U<<bit;
+        }
+        unsigned lo=0,hi=0;
+        reads=0;
+        assert(p.WireReady(task<<11,0,lo,hi)==wanted && reads==headerReads);
+        for(unsigned bit=0;bit<10;++bit) if(wanted&(1U<<bit))
+            assert(p.WireSize(bit,lo,hi)==length[bit]);
+    }
 }
 """
-    src = tmp_path / "relay.cpp"
+    src, exe = tmp_path / "probe.cpp", tmp_path / "probe"
     src.write_text(model)
-    exe = tmp_path / "relay"
-    subprocess.run([cxx, "-std=c++17", "-O2", str(src), "-o", str(exe)], check=True)
+    subprocess.run([cxx, "-std=c++17", "-O2", "-fno-strict-aliasing", "-fsanitize=undefined",
+                    "-fno-sanitize-recover=undefined", str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+
+def test_paired_receiver_observations(monkeypatch):
+    import runpy
+    report = runpy.run_path(str(Path(__file__).with_name("report_ep32_r20.py")))["combine_tails"]
+    def tail(rank, step, bs, arrival):
+        return dict(bs=bs, rank=rank, iteration=step, last_return_us=7,
+                    last_observed_us=arrival, output_done_us=arrival + 1)
+    rows = [tail(0, 5, 32, 10), tail(16, 6, 32, 11), tail(16, 5, 1, 12), tail(16, 5, 32, 13)]
+    monkeypatch.setitem(report.__globals__, "local_combine_tails", lambda path: iter(rows))
+    a, b, c, d = report(None)
+    assert a["paired_last_observed_us"] == 13 and d["paired_output_done_us"] == 11
+    assert b["paired_last_observed_us"] == c["paired_output_done_us"] == ""
