@@ -1,0 +1,87 @@
+{
+  "protocol": "R53-dispatch-stream",
+  "protocol_doc": "tests/ubx/PROTOCOL_EP32_DISPATCH_STREAM_R53.md",
+  "protocol_branch": "agent1/ep32-dispatch-stream-r53",
+  "source_head": "a2223f14becf83d5bb8a559bad194003bb74420b",
+  "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "shmem_ref": "release/v1.8.0",
+  "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+  "libshmem_sha256": "6b9e7136f58387a3fc0ae5b0871968932e1336cbd1fb7d196fa55e848e725132",
+  "wheels_by_node": {
+    "node0": "faf145cfb1c974a9bed03aa7ecdbf39a51858ace4ce2949ef3dd42c83bcff92c",
+    "node1": "9e7051ae79dd672d37985fad2d2ab76898a2071b5729775a70bd567f871f9781"
+  },
+  "wheels": {
+    "faf145cfb1c974a9bed03aa7ecdbf39a51858ace4ce2949ef3dd42c83bcff92c": 16,
+    "9e7051ae79dd672d37985fad2d2ab76898a2071b5729775a70bd567f871f9781": 16
+  },
+  "jit_headers_identical_across_32_ranks": true,
+  "loaded_ranks": 32,
+  "pkg_roots": {
+    "/data00/zyq/ep32-r53-tmp/ep32-dispatch-stream-r53-20261230T1150Z/node0": 16,
+    "/data00/zyq/ep32-r53-tmp/ep32-dispatch-stream-r53-20261230T1150Z/node1": 16
+  },
+  "run_id": "12301150_8ahthjt3",
+  "run_tag": "ep32-dispatch-stream-r53-20261230T1150Z",
+  "config": {
+    "world_size": 32,
+    "H": 4096,
+    "E": 640,
+    "local_experts": 20,
+    "topk": 8,
+    "cap": 512,
+    "seed": 0,
+    "B": [
+      1,
+      32,
+      512
+    ]
+  },
+  "cann": "/usr/local/Ascend/cann-9.2.T101",
+  "env": {
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_EP32_UDMA": "1",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+    "DEEPEP_LL_BACKEND": "rdma"
+  },
+  "runner_exit_code": {
+    "node0": 1,
+    "node1": 1
+  },
+  "admission": "tests/ubx/results/ep32-dispatch-stream-r53/a2223f14becf83d5bb8a559bad194003bb74420b/udma/ep32-dispatch-stream-r53-20261230T1150Z/admission.csv",
+  "results": {
+    "BS1_dispatch_clean": 39.3197,
+    "BS1_combine_clean": 34.2468,
+    "BS32_dispatch_clean": 44.4266,
+    "BS32_combine_clean": 44.3604,
+    "BS512_dispatch_clean": 171.9859,
+    "BS512_combine_clean": null,
+    "targets": {
+      "BS1_dispatch": 31.462,
+      "BS1_combine": 30.324,
+      "BS32_dispatch": 36.417,
+      "BS32_combine": 39.341,
+      "BS512_dispatch": 203.713,
+      "BS512_combine": 224.899
+    },
+    "r52_reference": {
+      "BS1_dispatch": 32.8014,
+      "BS1_combine": 37.7048,
+      "BS32_dispatch": 42.9283,
+      "BS32_combine": 43.8032,
+      "BS512_dispatch": 171.99,
+      "BS512_combine": 246.4946
+    }
+  },
+  "status": "partial: BS1/BS32 dispatch+combine pass, BS512 dispatch pass, BS512 combine hung at combine.check.0 -> aivec 507034 timeout at ~300s",
+  "note": "summary.json was reconstructed from per-case combine_result.json/dispatch_result.json because the harness aborted before writing run summary.json",
+  "lock": {
+    "host": "dual-host flock on /data01/tiger/ep32.device.lock",
+    "locked_node0": "2026-12-30T19:49:19+08:00",
+    "locked_node1": "2026-12-30T19:49:30+08:00",
+    "launch": "2026-12-30T19:49:58+08:00",
+    "released": "2026-12-30T20:06:05+08:00",
+    "inode_unchanged": true
+  }
+}

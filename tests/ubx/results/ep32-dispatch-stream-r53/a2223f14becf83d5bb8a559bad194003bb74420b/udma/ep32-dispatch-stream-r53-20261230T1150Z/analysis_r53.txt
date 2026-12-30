@@ -1,0 +1,68 @@
+R53 agent1/ep32-dispatch-stream-r53 @ a2223f14becf83d5bb8a559bad194003bb74420b
+run ep32-dispatch-stream-r53-20261230T1150Z status partial (BS512 combine timeout)
+
+== clean/stages means (from r53_summary.csv) ==
+BS1 dispatch clean: mean=39.3197 fastest=38.2826 slowest=40.3422 spread=2.0596
+BS1 dispatch stages: mean=41.5747 fastest=40.0566 slowest=43.0160 spread=2.9594
+BS32 dispatch clean: mean=44.4265 fastest=42.9576 slowest=46.1740 spread=3.2164
+BS32 dispatch stages: mean=46.9767 fastest=45.3740 slowest=48.9042 spread=3.5302
+BS512 dispatch clean: mean=171.9859 fastest=168.0048 slowest=176.8192 spread=8.8144
+BS512 dispatch stages: mean=182.2697 fastest=179.0616 slowest=186.9464 spread=7.8848
+BS1 combine clean: mean=34.2468 fastest=32.3252 slowest=36.2374 spread=3.9122
+BS1 combine stages: mean=42.5964 fastest=40.5184 slowest=44.8304 spread=4.3120
+BS32 combine clean: mean=44.3604 fastest=43.4572 slowest=45.4968 spread=2.0396
+BS32 combine stages: mean=52.3443 fastest=51.4756 slowest=53.4336 spread=1.9580
+
+== record counts ==
+dispatch_tail rows 480 bs [1, 32, 512]
+combine_tail rows 320 bs [1, 32]
+dispatch_cores rows 26880 bs [1, 32, 512]
+roce_posts rows 5275 bs [1, 32]
+combine_cores rows 17920
+roce_supply rows 320
+iterations rows 100
+loaded_rank jsons 32
+cache.json 160 stages_*.json 160 replay_*.json 320
+note: evidence_ranks.tar.gz keeps clock_graph json evidence; raw profiler replay_00 dumps stay only on the test machines
+
+== checks ==
+dispatch_tail explicit_roce_quiets!=0: 0
+combine_tail explicit_roce_quiets!=0: 0
+BS32 remote row coverage: groups=160 exact_0_31=160 (each core remote_tokens=1, first tokens form 0..31)
+BS1 cores with remote token: 160 tokens {'1'}
+dispatch_tail BS1: active_qps=['1'] directory_qps=['1'] paired_wqes=['2'] remote_lanes=['1'] remote_tokens=['1']
+dispatch_tail BS32: active_qps=['8'] directory_qps=['1'] paired_wqes=['9'] remote_lanes=['32'] remote_tokens=['32']
+dispatch_tail BS512: active_qps=['8'] directory_qps=['0'] paired_wqes=['48'] remote_lanes=['0'] remote_tokens=['0']
+combine_tail: return_wqes==single_posts==owner_rows violations=0 pair_posts!=0=0 solo_rows!=0=0
+roce_posts rows!=1: 0
+roce_posts BS1: posts=160 per_rank_iter=[1] qps=1
+roce_posts BS32: posts=5115 per_rank_iter=[31, 32] qps=32
+
+== BS32 dispatch slowest-output receiving core (per rank/iteration) ==
+groups=160 cores_52_55=15 top=[(28, 38), (31, 28), (29, 26), (30, 20), (52, 6), (55, 4), (53, 4), (42, 3)]
+  receive_load_consume_submit_accum_cycles_us: mean=6.485 min=3.020 max=7.748
+  receive_buffers_ready_us: mean=34.685 min=31.249 max=38.559
+  first_packet_ready_us: mean=36.106 min=33.162 max=39.709
+  rx_last_ready_us: mean=38.238 min=33.954 max=44.119
+dispatch_tail BS32 remote_early_lanes: mean=29.894 min=22.000 max=31.000
+dispatch_tail BS32 remote_row_first_seen_us: mean=23.296 min=22.056 max=25.698
+dispatch_tail BS32 remote_row_last_seen_us: mean=31.920 min=29.118 max=35.611
+dispatch_tail BS32 remote_row_first_issue_us: mean=24.020 min=22.827 max=26.496
+dispatch_tail BS32 remote_row_last_issue_us: mean=32.877 min=29.895 max=36.653
+dispatch_tail BS32 direct_fanout_end_us: mean=37.129 min=34.019 max=41.477
+
+== combine tail submits/returns ==
+BS1 remote_last_submit_us: mean=6.387 min=5.781 max=8.558
+BS1 local_first_submit_us: mean=6.231 min=5.584 max=6.836
+BS1 first_return_us: mean=20.857 min=17.766 max=24.192
+BS1 last_return_us: mean=20.866 min=17.774 max=24.201
+BS32 remote_last_submit_us: mean=11.829 min=10.577 max=14.364
+BS32 local_first_submit_us: mean=9.455 min=8.192 max=10.702
+BS32 first_return_us: mean=20.924 min=16.049 max=24.347
+BS32 last_return_us: mean=25.873 min=23.681 max=30.535
+
+== BS512 combine failure ==
+phase combine.check.0 started 2026-12-30T11:59:44 (rank0 LL ST)
+failed 2026-12-30T12:04:44 (~300s): AclrtSynchronizeDeviceWithTimeout 507034, 'Vector core execution timed out'
+node0 first traceback: rank 15 device 15 (PID 2317739); node1: rank 24 device 8; multiple ranks failed identically
+BS512 dispatch PASSED and its clean/stages metrics are preserved in dispatch_result.json
