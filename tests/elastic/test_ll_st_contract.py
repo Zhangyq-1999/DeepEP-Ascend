@@ -1244,6 +1244,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
 
     layout = st.ep32_combine_stage_layout(layouts["combine"])
+    assert layout.pop("ready_pairs")
+    layout["single_returns"] = True  # R43/R44 archive compatibility
     fields = layout["fields"]
     records = [[0] * 128 for _ in range(56)]
     def put(i, **values):
@@ -1341,6 +1343,22 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert early["scatter_early_drains"] == early["scatter_drains"] == 1
     assert early["scatter_tokens_before_quiet"] == 0
     assert tail["explicit_roce_quiets"] == 0 and tail["last_quiet_us"] == ""
+    layout.pop("single_returns")
+    layout["ready_pairs"] = True
+    # One single row, then two packed rows with one common trailer.
+    pair = 1250 | (384 << 17) | (220 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
+    put(19, helper_end=pair - (1 << 64), merged_returns=0, helper_rows=65537, push_begin=18432,
+        raw_returns=0, packed_returns=3)
+    st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
+    posts = []
+    cores = list(reporter["core_rows"](p, "combine", 512, 1, posts))
+    reporter["write_rows"](path, cores)
+    paired, = reporter["combine_tails"](path)
+    assert paired["single_posts"] == paired["pair_posts"] == 1
+    assert paired["owner_rows"] == 3 and paired["return_wqes"] == 3  # includes one solo
+    supply, = reporter["supply_report"](posts)
+    assert supply["runs"] == 2 and supply["rows"] == 3 and supply["payload_bytes"] == 18432
+    assert [supply[f"rows{q}_post_us"] for q in (25, 50, 75)] == [18, 22, 22]
     put(19, quiet_end=28000)
     with pytest.raises(AssertionError, match="Unexpected explicit RoCE Quiet"):
         st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)

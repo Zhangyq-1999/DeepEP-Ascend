@@ -418,6 +418,53 @@ static void shortTeam() {
     }
 }
 
+static void embeddedPairs() {
+    using L = ReduceLayout;
+    static_assert(L::returnStride == 16896 && L::txStride == 8704);
+    // No partner from another team, wave, or partially populated tail.
+    for (unsigned j = 0; j < 64; ++j) {
+        for (unsigned mask = 0; mask < 256; ++mask) {
+            const unsigned i = j % 8;
+            assert(L::CanPair(j, mask) == ((i % 2 == 0) && (mask & (1U << (i + 1)))));
+        }
+    }
+    constexpr unsigned width = bf16Hidden;
+    constexpr unsigned words = L::returnStride / 4;
+    std::vector<unsigned> rx(2U * words), tx(2U * L::txStride / 4);
+    for (unsigned a : {0U, 12U, 13U, 14U, 15U}) {
+        for (unsigned b : {0U, 12U, 13U, 14U, 15U}) {
+            const unsigned first = a ? a * 512U : L::raw;
+            const unsigned last = L::ReturnBytes(b, width), bytes = first + last;
+            assert(bytes <= L::returnStride && bytes <= 2U * L::txStride);
+            for (unsigned i = 0; i < 512U; i += 2U) {
+                const unsigned code = ((a ? a : 1U) << 4U) | b;
+                const unsigned fields = RunField(i, code >> 4U) | RunField(i + 1U, code & 15U);
+                const unsigned mask = 1U << (i & 7U);
+                const unsigned start = L::ReturnOffset(i + 1U, bytes);
+                assert(start >= (i + 1U) * L::returnStride);
+                assert(start + bytes == (i + 2U) * L::returnStride);
+                assert(L::ReadOffset(i, i, fields, mask, width) == start);
+                assert(L::ReadOffset(i + 1U, i + 1U, fields, mask, width) == start + first);
+                // A later pair of separate writes must ignore old pair offsets.
+                assert(L::ReadOffset(i, i, fields, 0, width) == L::ReturnOffset(i, L::ReturnBytes(a, width)));
+            }
+            for (unsigned k = 0; k < bytes / 4; ++k) tx[k] = k;
+            const unsigned epoch = 10U + a * 16U + b;
+            tx[bytes / 4 - 2] = epoch;
+            tx[bytes / 4 - 1] = epoch ^ (((a ? a : 1U) << 4U) | b);
+            const unsigned start = L::ReturnOffset(1, bytes) / 4;
+            for (unsigned k = 0; k < bytes / 4; k += 128) {
+                assert(rx[words - 2] == 0 && rx[2 * words - 2] != epoch);
+                std::memcpy(rx.data() + start + k, tx.data() + k, 512);
+            }
+            assert(rx[words - 2] == 0 && rx[2 * words - 2] == epoch);
+            const unsigned observed = rx.back() ^ epoch;
+            assert((observed >> 4U) == (a ? a : 1U) && (observed & 15U) == b);
+            assert(std::memcmp(tx.data(), rx.data() + start, bytes) == 0);
+        }
+    }
+}
+
 static void embeddedEpoch() {
     using L = ReduceLayout;
     static_assert((L::tx | L::rx | L::soloTx | L::returnStride) % 512U == 0);
@@ -458,6 +505,7 @@ static void embeddedEpoch() {
 int main() {
     shortTeam();
     embeddedEpoch();
+    embeddedPairs();
     singleHostReturns();
     returnSchedule();
     // Every possible set of K holes. Include repeated ranks, same low

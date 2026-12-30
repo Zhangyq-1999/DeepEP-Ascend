@@ -2171,7 +2171,7 @@ def ep32_combine_stage_layout(layout):
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
-                return_supply=True, single_returns=True, embedded_epoch=True, auto_roce=True,
+                return_supply=True, ready_pairs=True, embedded_epoch=True, auto_roce=True,
                 fields=[names.get(key, key) for key in layout["fields"]])
 
 

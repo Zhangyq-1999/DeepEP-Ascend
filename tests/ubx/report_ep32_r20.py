@@ -217,6 +217,8 @@ def supply_report(posts):
         traffic = {f"posted_{t}_{t+20}_bytes": 0 for t in range(0, 300, 20)}
         longest = idle = gap = 0.0
         peak = ordered[0]
+        row_quartiles, row_count = [], 0
+        total_rows = sum(p["rows"] for p in ordered)
         wait = prepare = issue = 0.0
         for p in ordered:
             now = p["post_us"]
@@ -235,6 +237,9 @@ def supply_report(posts):
             wait += p["codec_stall_us"]
             starts.setdefault(p["qp"], now)
             ends[p["qp"]] = now
+            row_count += p["rows"]
+            while len(row_quartiles) < 3 and 4 * row_count >= total_rows * (len(row_quartiles) + 1):
+                row_quartiles.append(now)
             payload += p["payload_bytes"]
             while len(quartiles) < 3 and 4 * payload >= total * (len(quartiles) + 1):
                 quartiles.append(now)
@@ -244,7 +249,8 @@ def supply_report(posts):
                    **traffic, all_active_started_us=max(starts.values()), first_qp_span_us=max(starts.values()) - first,
                    last_qp_span_us=last - min(ends.values()),
                    payload25_post_us=quartiles[0], payload50_post_us=quartiles[1], payload75_post_us=quartiles[2],
-                   runs=len(ordered), rows=sum(p["rows"] for p in ordered), payload_bytes=payload,
+                   rows25_post_us=row_quartiles[0], rows50_post_us=row_quartiles[1], rows75_post_us=row_quartiles[2],
+                   runs=len(ordered), rows=total_rows, payload_bytes=payload,
                    first_post_us=first, last_post_us=last, max_card_post_gap_us=gap,
                    prep_core_us=sum(p["prepare_us"] for p in ordered), codec_stall_core_us=wait,
                    issue_core_us=sum(p["issue_us"] for p in ordered),
@@ -339,6 +345,12 @@ def core_rows(path, operation, batch, tail, posts=None):
                     if (sum(p["payload_bytes"] for p in run) != row["push_begin"] or
                             sum(p["rows"] for p in run) != row["packed_returns"] + row["raw_returns"]):
                         raise ValueError(f"Inconsistent RoCE trace in {path}, sample {iteration}, QP {core}")
+                    if layout.get("ready_pairs") and (
+                        len(run) != row["rdma_packets"] or (run and run[0]["rows"] != 1)
+                        or any(p["rows"] not in (1, 2) for p in run)
+                        or sum(p["rows"] == 2 for p in run) != (row["helper_rows"] >> 16) & 65535
+                    ):
+                        raise ValueError(f"Inconsistent ready pair counts in {path}, sample {iteration}, QP {core}")
                     posts.extend(run)
             if dispatch and role == "receive" and "stripe_poll_begin" in fields:
                 # The receive side uses words 96..107 for task diagnostics.
@@ -619,6 +631,7 @@ def combine_tails(path):
                        borrowed_rows=total(rows, "borrowed_rows"),
                        borrowed_end_us=edge([r for r in rows if int(r.get("borrowed_rows") or 0)], "push_end_us"),
                        return_wqes=total(rows, "rdma_packets"),
+                       single_posts=total(owners, "return_runs_1"), pair_posts=total(owners, "return_runs_2"),
                        solo_rows=total(rows, "solo_rows"),
                        solo_first_us=edge(rows, "solo_first_us", min),
                        solo_last_us=edge(rows, "solo_last_us"),

@@ -272,8 +272,12 @@ struct ReduceLayout {
     static constexpr uint64_t tx = routeFlag + 4ULL * qps * 32U;
     // Right-align each RoCE write so the final 512 B packet always
     // terminates in the same cache line, independent of compression.
-    static constexpr uint32_t returnStride = raw + 512U;
-    static constexpr uint64_t rx = tx + rows * returnStride;
+    // A pair consumes two TX slots. Its first row needs no epoch pad.
+    // RX reserves the worst case at every anchor, so an arriving body
+    // can never overwrite another token's polled generation word.
+    static constexpr uint32_t txStride = raw + 512U;
+    static constexpr uint32_t returnStride = raw + txStride;
+    static constexpr uint64_t rx = tx + rows * txStride;
     static constexpr __aicore__ __forceinline__ uint32_t ReturnBytes(uint32_t packed, uint32_t width)
     {
         return packed ? packed * 512U : (width / 256U + 1U) * 512U;
@@ -281,6 +285,22 @@ struct ReduceLayout {
     static constexpr __aicore__ __forceinline__ uint32_t ReturnOffset(uint32_t slot, uint32_t bytes)
     {
         return (slot + 1U) * returnStride - bytes;
+    }
+    static constexpr __aicore__ __forceinline__ bool CanPair(uint32_t j, uint32_t ready)
+    {
+        return !(j & 1U) && (ready & (2U << (j & 7U)));
+    }
+    // The last row is anchored at its own footer. A paired predecessor
+    // is contiguous immediately before it, without padding for raw BF16.
+    static constexpr __aicore__ __forceinline__ uint32_t ReadOffset(
+        uint32_t slot, uint32_t j, uint32_t formats, uint32_t predecessors, uint32_t width)
+    {
+        const uint32_t format = RunFormat(formats, j);
+        if (!(predecessors & (1U << (j & 7U)))) {
+            return ReturnOffset(slot, ReturnBytes(format == 1U ? 0U : format, width));
+        }
+        const uint32_t tail = RunFormat(formats, j + 1U);
+        return ReturnOffset(slot + 1U, RowBytes(format, width) + ReturnBytes(tail == 1U ? 0U : tail, width));
     }
     // Raw rows keep their original slot. The dense region contains only
     // encodable rows, in (token,K) order, for one producer and one wave.
@@ -302,7 +322,7 @@ struct ReduceLayout {
     // seven padding words per lane, and a private final ready record.
     static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
     static constexpr uint64_t soloTx = sharedIndex + 32ULL * shardStride;
-    static constexpr uint64_t end = soloTx + 16ULL * rows * returnStride;
+    static constexpr uint64_t end = soloTx + 16ULL * rows * txStride;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;
