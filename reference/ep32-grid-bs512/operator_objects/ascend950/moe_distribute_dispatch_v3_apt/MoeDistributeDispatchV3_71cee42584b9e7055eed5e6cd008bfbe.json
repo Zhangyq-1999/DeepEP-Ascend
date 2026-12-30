@@ -1,0 +1,408 @@
+{
+ "binFileName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe",
+ "binFileSuffix": ".o",
+ "blockDim": -1,
+ "coreType": "MIX",
+ "intercoreSync": 1,
+ "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe",
+ "magic": "RT_DEV_BINARY_MAGIC_ELF",
+ "memoryStamping": [],
+ "opParaSize": 784,
+ "parameters": [
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ "sha256": "3e9cceb77a44f1541325b5735cc0c7ad5e7e30fed85c239c557805510acc3ee4",
+ "workspace": {
+  "num": 1,
+  "size": [
+   -1
+  ],
+  "type": [
+   0
+  ]
+ },
+ "taskRation": "0:1",
+ "kernelList": [
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1024"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1056"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1026"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1058"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1027"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1059"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1028"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1060"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1029"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1061"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1040"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1072"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1041"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1073"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1042"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1074"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1043"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1075"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1344"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1346"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1347"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1348"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1349"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1360"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1361"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1362"
+  },
+  {
+   "kernelName": "MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe_1363"
+  }
+ ],
+ "optionalInputMode": "gen_placeholder",
+ "optionalOutputMode": "gen_placeholder",
+ "supportSuperKernel": 1,
+ "platformInfo": {
+  "deterministicLevel": 0
+ },
+ "compileInfo": {},
+ "supportInfo": {
+  "implMode": "high_performance",
+  "int64Mode": false,
+  "simplifiedKeyMode": 0,
+  "simplifiedKey": [
+   "MoeDistributeDispatchV3/d=0,p=1/3,2/27,2/3,2/35,2/37,2/3,2/9,2/3,2/3,2/0,2",
+   "MoeDistributeDispatchV3/d=0,p=0/3,2/27,2/3,2/35,2/37,2/3,2/9,2/3,2/3,2/0,2",
+   "MoeDistributeDispatchV3/d=1,p=1/3,2/27,2/3,2/35,2/37,2/3,2/9,2/3,2/3,2/0,2",
+   "MoeDistributeDispatchV3/d=1,p=0/3,2/27,2/3,2/35,2/37,2/3,2/9,2/3,2/3,2/0,2"
+  ],
+  "optionalInputMode": "gen_placeholder",
+  "optionalOutputMode": "gen_placeholder",
+  "staticKey": "5a8b07e240bb7e1a6e55558444271ec745e59e2ab75476be25df1a555e833071,349daa53ab3272a9c5efad40a373ebbb8e933771dcd1d01ec70425619a43684d",
+  "inputs": [
+   {
+    "name": "context",
+    "index": 0,
+    "dtype": "int32",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "x",
+    "index": 1,
+    "dtype": "bfloat16",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "expert_ids",
+    "index": 2,
+    "dtype": "int32",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "scales",
+    "index": 3,
+    "dtype": "float32",
+    "format": "ND",
+    "paramType": "optional",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "x_active_mask",
+    "index": 4,
+    "dtype": "bool",
+    "format": "ND",
+    "paramType": "optional",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "expert_scales",
+    "index": 5,
+    "dtype": "float32",
+    "format": "ND",
+    "paramType": "optional",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "elastic_info",
+    "index": 6,
+    "dtype": "int32",
+    "format": "ND",
+    "paramType": "optional",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "performance_info",
+    "index": 7,
+    "dtype": "int64",
+    "format": "ND",
+    "paramType": "optional",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "expand_x",
+    "index": 0,
+    "dtype": "float8_e5m2",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "dynamic_scales",
+    "index": 1,
+    "dtype": "float8_e8m0",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "assist_info_for_combine",
+    "index": 2,
+    "dtype": "int32",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "expert_token_nums",
+    "index": 3,
+    "dtype": "int64",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "ep_recv_count",
+    "index": 4,
+    "dtype": "int32",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "tp_recv_count",
+    "index": 5,
+    "dtype": "int32",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   },
+   {
+    "name": "expand_scales",
+    "index": 6,
+    "dtype": "float32",
+    "format": "ND",
+    "paramType": "required",
+    "shape": [
+     -2
+    ],
+    "format_match_mode": "FormatAgnostic"
+   }
+  ],
+  "attrs": [
+   {
+    "name": "ep_world_size",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "ep_rank_id",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "moe_expert_num",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "ccl_buffer_size",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "tp_world_size",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "tp_rank_id",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "expert_shard_type",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "shared_expert_num",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "shared_expert_rank_num",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "quant_mode",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "global_bs",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "expert_token_nums_type",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "comm_alg",
+    "dtype": "str",
+    "value": ""
+   },
+   {
+    "name": "zero_expert_num",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "copy_expert_num",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "const_expert_num",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "y_dtype",
+    "dtype": "int",
+    "value": 0
+   },
+   {
+    "name": "rank_size_per_server",
+    "dtype": "int",
+    "value": 0
+   }
+  ],
+  "opMode": "dynamic",
+  "deterministic": "ignore"
+ },
+ "filePath": "ascend950/bin/moe_distribute_dispatch_v3_apt/MoeDistributeDispatchV3_71cee42584b9e7055eed5e6cd008bfbe.json"
+}
