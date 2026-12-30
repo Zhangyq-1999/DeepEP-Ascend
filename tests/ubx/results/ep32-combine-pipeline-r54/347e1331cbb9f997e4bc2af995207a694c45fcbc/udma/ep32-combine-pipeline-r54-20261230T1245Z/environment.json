@@ -1,0 +1,185 @@
+{
+  "protocol": "R54",
+  "protocol_doc": "tests/ubx/PROTOCOL_EP32_COMBINE_PIPELINE_R54.md",
+  "protocol_branch": "agent1/ep32-combine-pipeline-r54",
+  "source_head": "347e1331cbb9f997e4bc2af995207a694c45fcbc",
+  "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "shmem_ref": "release/v1.8.0",
+  "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+  "libshmem_sha256": "3baa467f7c86941ae5787b43974ab36edc781c6f943898916cdfc3c4e0afcd8c",
+  "wheels_by_node": {
+    "node0": "2bd654b4807eafa9155b5b214d768230583687e03b06967471d46559e6ccf830",
+    "node1": "ca6b842de7af55f139de9daf9b9ebbe3dc3f07980e8ca797d9fb66a64bd04219"
+  },
+  "wheels": {
+    "2bd654b4807eafa9155b5b214d768230583687e03b06967471d46559e6ccf830": 16,
+    "ca6b842de7af55f139de9daf9b9ebbe3dc3f07980e8ca797d9fb66a64bd04219": 16
+  },
+  "jit_headers_first_rank": {
+    "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "dc39c2f02fd838781d7289aca79d52f0a036977d078c632e91b8fb54e727436e",
+    "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "f33471d9f430928b4c8f373740a3c3203d0f71de447672a006d952b5f1862e72",
+    "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+    "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "a14d12fb26903c6df0e3c169b0092159511593ed3260ca2ea818cfa59647b381",
+    "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+    "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+    "csrc/ubx/kernels/combine_entry.h": "5efbd7e8a32bafa802d4aad21f2a69f2fa21dc373c3e526fe193ff0f45388667",
+    "csrc/ubx/kernels/combine_ep32.h": "376d14ee2dddb17183adacdd7fd868085b04277796556b479dcb97e775005746",
+    "csrc/ubx/kernels/combine_ep32_codec.h": "c93304fd45b4677310a8bbe865958372e26c7df61a89ddadadf54f61170115bd"
+  },
+  "jit_headers_identical_across_32_ranks": true,
+  "loaded_ranks": 32,
+  "pkg_roots": {
+    "/data00/zyq/ep32-r54-tmp/ep32-combine-pipeline-r54-20261230T1245Z/node0/ep32-dc.IRSS3w4x": 64
+  },
+  "run_id": "12301254_ozu1phzl",
+  "run_tag": "ep32-combine-pipeline-r54-20261230T1245Z",
+  "config": {
+    "world_size": 32,
+    "H": 4096,
+    "E": 640,
+    "topk": 8,
+    "cap": 512,
+    "seed": 0,
+    "B": [
+      1,
+      32,
+      512
+    ]
+  },
+  "cann": "/usr/local/Ascend/cann-9.2.T101",
+  "venv": "/data00/zyq/ep32-round5-venv",
+  "env": {
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_EP32_UDMA": "1",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+    "SPOT_CACHE_LIB": "/data00/zyq/ep32-l2-libs/libspot_cache_flush.so"
+  },
+  "virtual_topology_sha256": "a223827591458f5d98b5d3f73827676de406e4c285a217b7f422dd4f4889b427",
+  "lock": {
+    "file": "/data01/tiger/ep32.device.lock",
+    "inodes": {
+      "node0": "66309:173015098",
+      "node1": "66307:159913091"
+    },
+    "locked": {
+      "node0": "2026-12-30T20:52:47+08:00",
+      "node1": "2026-12-30T20:52:29+08:00"
+    },
+    "launch": "2026-12-30T20:53:34+08:00",
+    "node_done": {
+      "node0": "2026-12-30T21:04:12+08:00",
+      "node1": "2026-12-30T21:04:12+08:00"
+    },
+    "released": {
+      "node0": "2026-12-30T21:04:27+08:00",
+      "node1": "2026-12-30T21:04:27+08:00"
+    },
+    "inode_changed": false
+  },
+  "grid_lock_reference": {
+    "retained_archive": "ep32-grid-ref-20261230T1525.tgz (operator_impl + profiling metadata, no binaries)",
+    "reference_operator_commit": "3799bc683c5c2c8f4864a3f8d6d805d5f4c2716b",
+    "reference_package": "7d841db4c8ec2e91202ab3fd58d6c1f279d866ccc24ae44cca28cabf93f7e1fb",
+    "runner_commit": "21b355e3d6b4aeecf83d6e5d903589c70b6cfd02",
+    "combine_config": {
+      "combine": "pair",
+      "tag": "0x50413810",
+      "dispatch": "direct (BS1-128) / stream_directory (BS256/512)"
+    },
+    "static_object_sha_per_bs": "missing (archive has no binary objects)",
+    "tiling_key_per_bs": "missing (archive has no per-BS tiling selection)",
+    "comm_mode": "pair combine over HNS/UDMA (from retained reference README)"
+  },
+  "results": {
+    "dispatch_BS1": {
+      "mean": 32.662,
+      "fastest": 31.7762,
+      "slowest": 33.6078,
+      "spread": 1.8316,
+      "target": 31.462,
+      "margin": 1.2,
+      "pass_": false,
+      "stages": 35.35,
+      "r52_ref": 32.8014,
+      "delta_r52_ref": -0.1394,
+      "r52_seven": 32.7777,
+      "delta_r52_seven": -0.1157
+    },
+    "combine_BS1": {
+      "mean": 34.0082,
+      "fastest": 31.869,
+      "slowest": 36.5944,
+      "spread": 4.7254,
+      "target": 30.324,
+      "margin": 3.6842,
+      "pass_": false,
+      "stages": 42.3746,
+      "r52_ref": 37.7048,
+      "delta_r52_ref": -3.6966,
+      "r52_seven": 45.8967,
+      "delta_r52_seven": -11.8885
+    },
+    "dispatch_BS32": {
+      "mean": 43.1157,
+      "fastest": 42.457,
+      "slowest": 44.014,
+      "spread": 1.557,
+      "target": 36.417,
+      "margin": 6.6987,
+      "pass_": false,
+      "stages": 44.9285,
+      "r52_ref": 42.9283,
+      "delta_r52_ref": 0.1874,
+      "r52_seven": 43.253,
+      "delta_r52_seven": -0.1373
+    },
+    "combine_BS32": {
+      "mean": 43.4018,
+      "fastest": 42.7298,
+      "slowest": 44.5618,
+      "spread": 1.832,
+      "target": 39.341,
+      "margin": 4.0608,
+      "pass_": false,
+      "stages": 51.4669,
+      "r52_ref": 43.8032,
+      "delta_r52_ref": -0.4014,
+      "r52_seven": 58.2165,
+      "delta_r52_seven": -14.8147
+    },
+    "dispatch_BS512": {
+      "mean": 172.4884,
+      "fastest": 169.905,
+      "slowest": 176.5084,
+      "spread": 6.6034,
+      "target": 203.713,
+      "margin": -31.2246,
+      "pass_": true,
+      "stages": 181.8354,
+      "r52_ref": 171.99,
+      "delta_r52_ref": 0.4984,
+      "r52_seven": 172.4573,
+      "delta_r52_seven": 0.0311
+    },
+    "combine_BS512": {
+      "mean": 201.259,
+      "fastest": 195.0224,
+      "slowest": 210.6238,
+      "spread": 15.6014,
+      "target": 200.0,
+      "margin": 1.259,
+      "pass_": false,
+      "stages": 207.5204,
+      "r52_ref": 246.4946,
+      "delta_r52_ref": -45.2356,
+      "r52_seven": 255.2666,
+      "delta_r52_seven": -54.0076
+    }
+  },
+  "targets_met": 1,
+  "cmp_bases": {
+    "R52_reference": "fade436 independent reference (protocol table)",
+    "R52_seven": "12301030_pime27lp"
+  }
+}
