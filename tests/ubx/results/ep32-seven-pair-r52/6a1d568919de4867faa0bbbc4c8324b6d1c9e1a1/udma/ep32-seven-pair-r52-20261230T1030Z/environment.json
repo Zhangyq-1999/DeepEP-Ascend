@@ -1,0 +1,162 @@
+{
+  "protocol": "R52",
+  "protocol_doc": "tests/ubx/PROTOCOL_EP32_SEVEN_PAIR_R52.md",
+  "protocol_branch": "agent1/ep32-seven-pair-r52",
+  "source_head": "6a1d568919de4867faa0bbbc4c8324b6d1c9e1a1",
+  "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "shmem_ref": "release/v1.8.0",
+  "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+  "libshmem_sha256": "11b0f2b6b602fa24cf01804bd7a4c8aeba9cefb4919bd1711b3de6df035f1a1b",
+  "wheels_by_node": {
+    "node0": "2491433519c631d994153af76191ad76c1ac7780e513903426744c065eef4156",
+    "node1": "ab2a789bed8878eb7004715e3f4d63db558937806fa45fbe50d7c6c943cac3a5"
+  },
+  "wheels": {
+    "2491433519c631d994153af76191ad76c1ac7780e513903426744c065eef4156": 16,
+    "ab2a789bed8878eb7004715e3f4d63db558937806fa45fbe50d7c6c943cac3a5": 16
+  },
+  "jit_headers_first_rank": {
+    "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "dc39c2f02fd838781d7289aca79d52f0a036977d078c632e91b8fb54e727436e",
+    "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "f33471d9f430928b4c8f373740a3c3203d0f71de447672a006d952b5f1862e72",
+    "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+    "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "78484cbd5e7a659647a40e3356f3a110b6f24d04588274c9fa65d388fa537dee",
+    "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+    "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+    "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+    "csrc/ubx/kernels/combine_ep32.h": "b87bd628c6f498b356bc8474528017deab8fdff55d5a30d7e9d018626b3fe04d",
+    "csrc/ubx/kernels/combine_ep32_codec.h": "aa32838f125118b874a92769f22828d6acf25eddcb2a344524877ef289dec788"
+  },
+  "jit_headers_identical_across_32_ranks": true,
+  "loaded_ranks": 32,
+  "pkg_roots": {
+    "/data00/zyq/ep32-r52-tmp/ep32-seven-pair-r52-20261230T1030Z/node0/ep32-dc.lWCJZMcO": 64,
+    "/data00/zyq/ep32-r52-tmp/ep32-seven-pair-r52-20261230T1030Z/node1/ep32-dc.Jo30yWfQ": 64
+  },
+  "run_id": "12301030_pime27lp",
+  "run_tag": "ep32-seven-pair-r52-20261230T1030Z",
+  "config": {
+    "world_size": 32,
+    "H": 4096,
+    "E": 640,
+    "topk": 8,
+    "cap": 512,
+    "seed": 0,
+    "B": [
+      1,
+      32,
+      512
+    ]
+  },
+  "cann": "/usr/local/Ascend/cann-9.2.T101",
+  "env": {
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_EP32_UDMA": "1",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF"
+  },
+  "results": {
+    "combine_BS1": {
+      "mean": 45.8967,
+      "fastest": 40.31,
+      "slowest": 49.6652,
+      "spread": 9.3552,
+      "target": 30.324,
+      "margin": 15.5727,
+      "pass_": false,
+      "stages": 54.0581,
+      "r51": 45.5865,
+      "delta_r51": 0.3102,
+      "r50": 43.9745,
+      "delta_r50": 1.9221,
+      "r49": 43.8814,
+      "delta_r49": 2.0153
+    },
+    "dispatch_BS1": {
+      "mean": 32.7777,
+      "fastest": 31.3292,
+      "slowest": 34.2558,
+      "spread": 2.9266,
+      "target": 31.462,
+      "margin": 1.3157,
+      "pass_": false,
+      "stages": 34.996,
+      "r51": 32.6823,
+      "delta_r51": 0.0954,
+      "r50": 32.1324,
+      "delta_r50": 0.6453,
+      "r49": 32.3876,
+      "delta_r49": 0.3901
+    },
+    "combine_BS32": {
+      "mean": 58.2165,
+      "fastest": 56.2228,
+      "slowest": 62.6188,
+      "spread": 6.396,
+      "target": 39.341,
+      "margin": 18.8755,
+      "pass_": false,
+      "stages": 66.6733,
+      "r51": 58.337,
+      "delta_r51": -0.1204,
+      "r50": 58.8356,
+      "delta_r50": -0.619,
+      "r49": 58.0539,
+      "delta_r49": 0.1627
+    },
+    "dispatch_BS32": {
+      "mean": 43.253,
+      "fastest": 42.1088,
+      "slowest": 44.7158,
+      "spread": 2.607,
+      "target": 36.417,
+      "margin": 6.836,
+      "pass_": false,
+      "stages": 44.8633,
+      "r51": 43.3411,
+      "delta_r51": -0.088,
+      "r50": 42.449,
+      "delta_r50": 0.804,
+      "r49": 41.9142,
+      "delta_r49": 1.3388
+    },
+    "combine_BS512": {
+      "mean": 255.2666,
+      "fastest": 250.2404,
+      "slowest": 260.5758,
+      "spread": 10.3354,
+      "target": 224.899,
+      "margin": 30.3676,
+      "pass_": false,
+      "stages": 282.5087,
+      "r51": 257.3112,
+      "delta_r51": -2.0446,
+      "r50": 263.8713,
+      "delta_r50": -8.6046,
+      "r49": 333.7662,
+      "delta_r49": -78.4996
+    },
+    "dispatch_BS512": {
+      "mean": 172.4573,
+      "fastest": 169.403,
+      "slowest": 176.9774,
+      "spread": 7.5744,
+      "target": 203.713,
+      "margin": -31.2557,
+      "pass_": true,
+      "stages": 181.4704,
+      "r51": 172.6572,
+      "delta_r51": -0.1999,
+      "r50": 172.2034,
+      "delta_r50": 0.254,
+      "r49": 172.3875,
+      "delta_r49": 0.0699
+    }
+  },
+  "targets_met": 1,
+  "cmp_bases": {
+    "R51": "12300952__grs6mm9",
+    "R50": "12300923_0rvstfxr",
+    "R49": "12300849_sk9mz0mw",
+    "R46_BS512_combine": 240.3878
+  }
+}
