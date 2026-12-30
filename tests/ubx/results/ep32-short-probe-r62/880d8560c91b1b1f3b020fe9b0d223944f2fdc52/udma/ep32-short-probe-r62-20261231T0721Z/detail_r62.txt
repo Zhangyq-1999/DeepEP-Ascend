@@ -1,0 +1,101 @@
+== Dispatch receive-core latest-per-card timeline (per bs: mean of 160 card-iters; max = worst card-iter) ==
+BS1
+  latest_recv_count_us         mean=   3.7056 min=   2.6710 max=   4.9570 worst(r0,i7)
+  latest_tasks_built_us        mean=  27.4639 min=  25.0670 max=  30.8900 worst(r24,i8)
+  latest_first_arrive_us       mean=  28.8921 min=  26.6370 max=  31.7780 worst(r24,i8)
+  latest_last_arrive_us        mean=  28.8921 min=  26.6370 max=  31.7780 worst(r24,i8)
+  latest_rx_last_output_us     mean=  30.7440 min=  28.5340 max=  33.8410 worst(r24,i8)
+  tail_max_task_build_us       mean=   0.7425 min=   0.2930 max=   1.4710 worst(r22,i9)
+  tail_count_to_tasks_max_us   mean=  24.6121 min=  21.9490 max=  27.8850 worst(r16,i5)
+  tail_ready_to_scan_max_us    mean=   1.3696 min=   0.6550 max=   1.9100 worst(r26,i8)
+  fanout_end_us                mean=  24.7399 min=  23.0210 max=  27.3800 worst(r31,i8)
+  prefix_fanout_last_us        n=0
+  tail_end_us                  mean=  31.6374 min=  29.1470 max=  34.9210 worst(r24,i8)
+  poll_accum_sum_us            mean=   6.9155 min=   4.8230 max=  13.6540 worst(r19,i8)
+  consume_accum_sum_us         mean=  17.0481 min=  12.3450 max=  19.1470 worst(r8,i8)
+  poll_consume_window_share    mean=1439.2118 min= 994.9383 max=2850.8016 worst(r19,i8)
+  paired_first_arrive_us       n=0
+  paired_last_arrive_us        n=0
+  sum poll=1106.48 consume=2727.69 per-carditer mean poll=6.9155 consume=17.0481
+BS32
+  latest_recv_count_us         mean=  24.4970 min=  23.2770 max=  26.1670 worst(r15,i7)
+  latest_tasks_built_us        mean=  28.7177 min=  27.0440 max=  31.1740 worst(r12,i8)
+  latest_first_arrive_us       mean=  30.4143 min=  28.8270 max=  32.9190 worst(r12,i8)
+  latest_last_arrive_us        mean=  38.0539 min=  36.4560 max=  41.0160 worst(r10,i7)
+  latest_rx_last_output_us     mean=  38.7419 min=  37.1240 max=  41.6790 worst(r10,i7)
+  tail_max_task_build_us       mean=   1.4032 min=   0.8230 max=   1.9890 worst(r22,i7)
+  tail_count_to_tasks_max_us   mean=  25.3928 min=  23.7780 max=  27.8140 worst(r12,i8)
+  tail_ready_to_scan_max_us    mean=   1.3939 min=   0.7470 max=   1.8900 worst(r1,i6)
+  fanout_end_us                mean=  31.3059 min=  29.2790 max=  33.4910 worst(r31,i9)
+  prefix_fanout_last_us        mean=  29.5664 min=  24.9230 max=  32.2840 worst(r31,i9)
+  tail_end_us                  mean=  39.5093 min=  37.7420 max=  42.3410 worst(r10,i7)
+  poll_accum_sum_us            mean=  72.1989 min=  51.4870 max= 101.7440 worst(r28,i8)
+  consume_accum_sum_us         mean= 141.4681 min= 125.5320 max= 154.6870 worst(r0,i5)
+  poll_consume_window_share    mean=2590.2190 min=1808.4885 max=3160.6625 worst(r22,i5)
+  paired_first_arrive_us       n=0
+  paired_last_arrive_us        n=0
+  sum poll=11551.83 consume=22634.90 per-carditer mean poll=72.1990 consume=141.4681
+BS512
+  latest_recv_count_us         mean=  34.2311 min=  31.8880 max=  40.6920 worst(r31,i7)
+  latest_tasks_built_us        mean=  38.7742 min=  36.4170 max=  45.0430 worst(r31,i7)
+  latest_first_arrive_us       mean=  46.4191 min=  42.6110 max=  54.6680 worst(r31,i7)
+  latest_last_arrive_us        mean= 165.1145 min= 159.2750 max= 171.2800 worst(r18,i7)
+  latest_rx_last_output_us     mean= 166.7853 min= 163.0990 max= 173.5100 worst(r7,i6)
+  tail_max_task_build_us       mean=   1.9594 min=   1.2710 max=   2.3480 worst(r15,i6)
+  tail_count_to_tasks_max_us   mean=  23.9011 min=  21.4080 max=  30.1480 worst(r31,i7)
+  tail_ready_to_scan_max_us    mean=   1.4356 min=   0.6880 max=   2.0380 worst(r5,i8)
+  fanout_end_us                n=0
+  prefix_fanout_last_us        n=0
+  tail_end_us                  mean= 178.1530 min= 173.1090 max= 184.6480 worst(r4,i8)
+  poll_accum_sum_us            mean=1768.0426 min=1608.8330 max=1855.2450 worst(r3,i6)
+  consume_accum_sum_us         mean=1603.8342 min=1575.2560 max=1627.2380 worst(r10,i5)
+  poll_consume_window_share    mean=2802.2832 min=2640.0761 max=3027.9618 worst(r3,i7)
+  paired_first_arrive_us       mean=  32.6913 min=  28.6950 max=  38.0700 worst(r5,i9)
+  paired_last_arrive_us        mean= 137.3173 min= 128.9450 max= 149.4780 worst(r26,i7)
+  sum poll=282886.82 consume=256613.47 per-carditer mean poll=1768.0426 consume=1603.8342
+  BS512 paired arrival mean first=32.6913 last=137.3173
+
+== R61 baseline receive-core latest-per-card ==
+BS1 recv_count=3.8121 tasks_built=27.5920 first_arrive=29.0596 last_arrive=29.0596 rx_last_output=31.0746 poll=5.9101 consume=18.4605 share=1319.76%
+BS32 recv_count=24.7935 tasks_built=29.4160 first_arrive=30.9767 last_arrive=37.8094 rx_last_output=38.5278 poll=58.8746 consume=139.5084 share=2661.24%
+BS512 recv_count=34.3054 tasks_built=39.0528 first_arrive=46.8637 last_arrive=163.5805 rx_last_output=164.8091 poll=1835.8080 consume=1480.7247 share=2812.59%
+
+== Combine sender/receiver paired per card-iter ==
+BS1
+  sender_first_post_us               mean=  18.1219 min=  15.2150 max=  20.7210 worst(r26,i9)
+  sender_last_post_us                mean=  18.1219 min=  15.2150 max=  20.7210 worst(r26,i9)
+  sender_first_return_us             mean=  18.4760 min=  15.5630 max=  21.0810 worst(r26,i9)
+  sender_last_return_us              mean=  18.4846 min=  15.5720 max=  21.0890 worst(r26,i9)
+  peer_paired_last_observed_us       mean=  31.6492 min=  28.5690 max=  34.1180 worst(r3,i8)
+  peer_paired_output_done_us         mean=  33.2150 min=  30.2300 max=  35.8060 worst(r3,i8)
+  post_to_paired_observed_us         mean=  13.5273 min=  12.0390 max=  15.1400 worst(r12,i8)
+  local_return_to_paired_observed_us mean=  13.1646 min=  11.6770 max=  14.7730 worst(r12,i8)
+  paired_observed_to_output_us       mean=   1.5658 min=   1.1820 max=   1.8720 worst(r30,i9)
+  end_us                             mean=  33.3676 min=  30.3840 max=  35.9580 worst(r19,i8)
+  negative post_to_obs=0 negative local_return_to_obs=0
+BS32
+  sender_first_post_us               mean=  19.1285 min=  15.3380 max=  21.1840 worst(r3,i9)
+  sender_last_post_us                mean=  23.1747 min=  21.2000 max=  27.1710 worst(r29,i6)
+  sender_first_return_us             mean=  19.5194 min=  15.7440 max=  21.7490 worst(r3,i9)
+  sender_last_return_us              mean=  23.3117 min=  21.3310 max=  27.2860 worst(r29,i6)
+  peer_paired_last_observed_us       mean=  41.3266 min=  39.1120 max=  43.1430 worst(r30,i7)
+  peer_paired_output_done_us         mean=  42.2885 min=  40.0800 max=  44.1310 worst(r30,i7)
+  post_to_paired_observed_us         mean=  18.1519 min=  14.3520 max=  20.6070 worst(r24,i5)
+  local_return_to_paired_observed_us mean=  18.0149 min=  14.2370 max=  20.4570 worst(r24,i5)
+  paired_observed_to_output_us       mean=   0.9619 min=   0.7670 max=   1.2030 worst(r21,i8)
+  end_us                             mean=  42.5824 min=  40.3580 max=  44.3900 worst(r14,i7)
+  negative post_to_obs=0 negative local_return_to_obs=0
+BS512
+  sender_first_post_us               mean=  29.6705 min=  24.0970 max=  38.3180 worst(r14,i9)
+  sender_last_post_us                mean= 142.6456 min= 136.6080 max= 154.5050 worst(r7,i9)
+  sender_first_return_us             mean=  30.0905 min=  24.5310 max=  38.7700 worst(r14,i9)
+  sender_last_return_us              mean= 142.7395 min= 136.7320 max= 154.6430 worst(r7,i9)
+  peer_paired_last_observed_us       mean= 193.5095 min= 185.5640 max= 203.0390 worst(r16,i6)
+  peer_paired_output_done_us         mean= 194.5477 min= 186.6920 max= 203.9660 worst(r24,i6)
+  post_to_paired_observed_us         mean=  50.8639 min=  34.2890 max=  62.8240 worst(r16,i6)
+  local_return_to_paired_observed_us mean=  50.7701 min=  34.1510 max=  62.7610 worst(r16,i6)
+  paired_observed_to_output_us       mean=   1.0381 min=   0.5980 max=   2.7590 worst(r30,i9)
+  end_us                             mean= 197.1140 min= 187.7560 max= 208.0990 worst(r8,i6)
+  negative post_to_obs=0 negative local_return_to_obs=0
+
+WROTE /data00/zyq/dispatch_receive_timeline.csv combine_pair_timeline.csv rows 480 480

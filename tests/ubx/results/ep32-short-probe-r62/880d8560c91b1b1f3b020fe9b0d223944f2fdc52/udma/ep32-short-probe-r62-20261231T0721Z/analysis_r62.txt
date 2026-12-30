@@ -1,0 +1,77 @@
+EP32 R62 (short probe receive bitmap + raw-frame tag) analysis
+run=12302330_p5na2xxw tag=ep32-short-probe-r62-20261231T0721Z commit=880d8560c91b1b1f3b020fe9b0d223944f2fdc52
+summary: status=completed world=32 cases=3 results=3
+
+== Clean/stages acceptance (clean target strict, stages informational) ==
+BS1   dispatch clean=32.1099 fastest=31.0352 slowest=33.3784 spread=2.3432 target=31.462 margin=+0.6479 FAIL vsR61=-0.0760 vsR58=-0.1618 stages=34.5579
+BS1   combine  clean=33.9495 fastest=31.2254 slowest=35.7490 spread=4.5236 target=30.324 margin=+3.6255 FAIL vsR61=-0.1803 vsR58=+0.6192 stages=40.9267
+BS32  dispatch clean=40.5015 fastest=39.8422 slowest=41.2924 spread=1.4502 target=36.417 margin=+4.0845 FAIL vsR61=+0.8210 vsR58=+0.7566 stages=42.4211
+BS32  combine  clean=43.6099 fastest=42.7190 slowest=44.3096 spread=1.5906 target=39.341 margin=+4.2689 FAIL vsR61=-0.5676 vsR58=+0.4802 stages=50.4971
+BS512 dispatch clean=172.6348 fastest=169.0452 slowest=177.7980 spread=8.7528 target=203.713 margin=-31.0782 PASS vsR61=-0.3590 vsR58=-0.0143 stages=181.1424 vsR32=+1.5618
+BS512 combine  clean=193.7801 fastest=190.1756 slowest=197.7734 spread=7.5978 target=200.000 margin=-6.2199 PASS vsR61=-0.3795 vsR58=+0.5001 stages=204.8693
+
+== D+C (real chained, clean) ==
+BS1   dispatch=32.1099 combine=33.9495 dc=66.0594 fastest=62.3104 slowest=68.5222 target=61.786 margin=+4.2734
+BS32  dispatch=40.5015 combine=43.6099 dc=84.1114 fastest=83.0844 slowest=85.1524 target=75.758 margin=+8.3534
+BS512 dispatch=172.6348 combine=193.7801 dc=366.4149 fastest=361.0786 slowest=372.5720 target=403.713 margin=-37.2981
+
+== Per-BS result details ==
+BS1 case=0 route=normal correctness=passed op_status={'dispatch': 'passed', 'combine': 'passed'} combine_input=dispatch D_waits=10 C_waits=10 errors={}
+BS32 case=1 route=normal correctness=passed op_status={'dispatch': 'passed', 'combine': 'passed'} combine_input=dispatch D_waits=10 C_waits=10 errors={}
+BS512 case=2 route=normal correctness=passed op_status={'dispatch': 'passed', 'combine': 'passed'} combine_input=dispatch D_waits=10 C_waits=10 errors={}
+
+
+libshmem sha(s) loaded: ['7d9da9de2367b4ce35a3583c085d6c9b3f4c52aaf99c86581d15d0ec8b96ad3b']
+
+== Evidence counts == {'cache.json': 384, 'clock_alignment.json': 384, 'replay_00.json': 384, 'stages_00.json': 192, 'stages_valid': 192, 'cache_full': 384, 'clock_ok': 384, 'clock_n': 384, 'replay_ok': 384, 'replay_n': 384, 'cache_sha_ok': 384}
+
+== Dispatch table invariants ==
+dispatch_tail rows=480 combine_tail rows=480 dispatch_cores rows=26880 combine_cores rows=26880
+
+== Dispatch receive geometry / timeline ==
+BS1 last_core roles: {'receive': 157, 'expand': 3} groups: 0-7:0(0.0%) 8-15:1(0.6%) 16-23:2(1.2%) 24-27:0(0.0%) 28-32:0(0.0%) 33-36:73(45.6%) 37-55:84(52.5%) top: [(40, 27), (35, 25), (37, 21), (36, 19), (39, 18), (34, 18), (38, 18), (33, 11)]
+BS1 receive_tasks patterns (rank,iter clusters=160): [(((33, 1), (34, 1), (35, 1), (36, 1), (37, 1), (38, 1), (39, 1), (40, 1)), 160)]
+BS32 last_core roles: {'receive': 129, 'expand': 31} groups: 0-7:0(0.0%) 8-15:31(19.4%) 16-23:0(0.0%) 24-27:0(0.0%) 28-32:25(15.6%) 33-36:13(8.1%) 37-55:91(56.9%) top: [(29, 11), (47, 10), (11, 10), (40, 9), (50, 8), (8, 8), (51, 7), (31, 7)]
+BS32 receive_tasks patterns (rank,iter clusters=160): [(((28, 9), (29, 9), (30, 9), (31, 9), (32, 9), (33, 10), (34, 10), (35, 10), (36, 10), (37, 9), (38, 9), (39, 9), (40, 9), (41, 9), (42, 9), (43, 9), (44, 9), (45, 9), (46, 9), (47, 9), (48, 9), (49, 9), (50, 9), (51, 9), (52, 9), (53, 9), (54, 9), (55, 9)), 160)]
+BS512 last_core roles: {'stripe': 107, 'expand': 53} groups: 0-7:107(66.9%) 8-15:4(2.5%) 16-23:49(30.6%) 24-27:0(0.0%) 28-32:0(0.0%) 33-36:0(0.0%) 37-55:0(0.0%) top: [(0, 44), (23, 29), (1, 16), (4, 13), (6, 10), (5, 9), (3, 7), (7, 6)]
+BS512 receive_tasks patterns (rank,iter clusters=160): [(((28, 147), (29, 147), (30, 147), (31, 147), (32, 147), (33, 147), (34, 147), (35, 147), (36, 146), (37, 146), (38, 146), (39, 146), (40, 146), (41, 146), (42, 146), (43, 146), (44, 146), (45, 146), (46, 146), (47, 146), (48, 146), (49, 146), (50, 146), (51, 146), (52, 146), (53, 146), (54, 146), (55, 146)), 160)]
+
+== Combine table invariants ==
+BS1 combine raw/packed: raw_members=1280 packed_members=0 raw_returns=160 packed_returns=0 member_rows=1280
+BS32 combine raw/packed: raw_members=40960 packed_members=0 raw_returns=385 packed_returns=4730 member_rows=40960
+BS512 combine raw/packed: raw_members=0 packed_members=655360 raw_returns=0 packed_returns=81790 member_rows=655360
+
+== RoCE posts invariants == total posts=87065
+BS1 posts=160 qp_rows_max=1 clipped=0
+BS32 posts=5115 qp_rows_max=1 clipped=0
+BS512 posts=81790 qp_rows_max=16 clipped=0
+
+== R62 combine sender/receiver pairing (rank XOR 16, same iteration) ==
+BS1 sender first_post=18.1219 last_post=18.1219 last_return(sender-local)=18.4846 | peer paired_last_observed=31.6492 paired_output_done=33.2150 | gaps last_return->paired_obs=13.1646 paired_obs->paired_output=1.5658
+BS32 sender first_post=19.1285 last_post=23.1747 last_return(sender-local)=23.3117 | peer paired_last_observed=41.3266 paired_output_done=42.2885 | gaps last_return->paired_obs=18.0149 paired_obs->paired_output=0.9619
+BS512 sender first_post=29.6705 last_post=142.6456 last_return(sender-local)=142.7395 | peer paired_last_observed=193.5095 paired_output_done=194.5477 | gaps last_return->paired_obs=50.7701 paired_obs->paired_output=1.0381
+
+== R62 combine short probe / wait / submit / output vs R58 and R61 ==
+-- BS1 --
+R58 clean=33.3303 stages=41.6129 short_polls=5.3250 short_inputs=11.1125 first_probe=6.0628 owner_ready=14.2284 half_ready=14.1141 w0_half_miss=0.0000 w0_relay_miss=0.0000 w0_owner_miss=0.0000 gather_half_tail=nan gather_member_poll=1.7989 first_submit_local=6.8574 last_submit_remote=6.9442 first_return=19.2930 last_return=19.3016 obs=32.5868 output=33.8874 last_core_output=33.8874 end=34.0385
+R61 clean=34.1298 stages=40.5430 short_polls=5.9625 short_inputs=12.3875 first_probe=6.3933 owner_ready=14.0386 half_ready=13.9176 w0_half_miss=0.0000 w0_relay_miss=0.0000 w0_owner_miss=0.0000 gather_half_tail=nan gather_member_poll=2.3345 first_submit_local=6.4287 last_submit_remote=6.5696 first_return=18.6313 last_return=18.6398 obs=31.7585 output=32.8175 last_core_output=32.8175 end=32.9724
+R62 clean=33.9495 stages=40.9267 short_polls=5.4000 short_inputs=11.6000 first_probe=5.9628 owner_ready=13.9419 half_ready=13.8361 w0_half_miss=0.0000 w0_relay_miss=0.0000 w0_owner_miss=0.0000 gather_half_tail=nan gather_member_poll=2.2061 first_submit_local=6.4501 last_submit_remote=6.5193 first_return=18.4760 last_return=18.4846 obs=31.6492 output=33.2150 last_core_output=33.2150 end=33.3676
+-- BS32 --
+R58 clean=43.1297 stages=50.5441 short_polls=261.2688 short_inputs=546.6187 first_probe=5.9043 owner_ready=14.4792 half_ready=15.4649 w0_half_miss=0.0000 w0_relay_miss=0.0000 w0_owner_miss=0.0000 gather_half_tail=nan gather_member_poll=6.9942 first_submit_local=7.5490 last_submit_remote=8.5364 first_return=19.7605 last_return=23.4626 obs=41.4962 output=42.5552 last_core_output=42.5427 end=42.7676
+R61 clean=44.1775 stages=51.2493 short_polls=255.6438 short_inputs=507.9187 first_probe=6.7278 owner_ready=15.1304 half_ready=16.1621 w0_half_miss=0.0000 w0_relay_miss=0.0000 w0_owner_miss=0.0000 gather_half_tail=nan gather_member_poll=8.2188 first_submit_local=7.8508 last_submit_remote=8.6942 first_return=20.2914 last_return=24.0400 obs=42.1865 output=43.0793 last_core_output=43.0711 end=43.4307
+R62 clean=43.6099 stages=50.4971 short_polls=249.3250 short_inputs=508.5688 first_probe=6.0622 owner_ready=14.2792 half_ready=15.3334 w0_half_miss=0.0000 w0_relay_miss=0.0000 w0_owner_miss=0.0000 gather_half_tail=nan gather_member_poll=7.2014 first_submit_local=7.4482 last_submit_remote=8.4231 first_return=19.5194 last_return=23.3117 obs=41.3266 output=42.2885 last_core_output=42.2691 end=42.5824
+
+== BS512 combine supply / compression comparison ==
+R58 supply rows25=67.5333 rows50=92.9535 rows75=115.0543 last_post=141.3126 payload25=67.5333 payload50=92.9535 payload75=115.0543 model_idle=13.0031 max_idle=3.3244 prep_core=1325.5200 issue_core=575.5388 | packed_returns=81790 raw_members=0
+R61 supply rows25=63.8571 rows50=90.4680 rows75=111.5700 last_post=137.3528 payload25=63.8571 payload50=90.4680 payload75=111.5700 model_idle=11.8908 max_idle=3.2490 prep_core=1284.5337 issue_core=561.6276 | packed_returns=81790 raw_members=0
+R62 supply rows25=67.4671 rows50=93.2872 rows75=115.7522 last_post=142.6456 payload25=67.4671 payload50=93.2872 payload75=115.7522 model_idle=13.2749 max_idle=3.2949 prep_core=1339.0950 issue_core=575.2869 | packed_returns=81790 raw_members=0
+BS512 clipped posts=0 supply clipped_runs nonzero=0
+
+== worst card-iter samples ==
+dispatch BS1 worst rank=24 iter=8 last_core=36 end=34.9210
+combine  BS1 worst rank=3 iter=8 paired_output_done=35.8060 end=34.1270
+dispatch BS32 worst rank=10 iter=7 last_core=41 end=42.3410
+combine  BS32 worst rank=30 iter=7 paired_output_done=44.1310 end=42.0990
+dispatch BS512 worst rank=4 iter=8 last_core=18 end=184.6480
+combine  BS512 worst rank=24 iter=6 paired_output_done=203.9660 end=198.7380
+

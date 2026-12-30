@@ -1,0 +1,143 @@
+EP32 R62 (short probe receive bitmap + raw-frame tag) checks
+run=12302330_p5na2xxw tag=ep32-short-probe-r62-20261231T0721Z commit=880d8560c91b1b1f3b020fe9b0d223944f2fdc52
+OK   summary.status completed: completed
+OK   summary world_size 32: 32
+OK   results BS order 1/32/512
+OK   H4096 E640 K8
+OK   num_tokens [1,32,512]
+OK   cap512 seed0 normal
+OK   bf16 shared int32
+OK   warmup5 iters10 tail5
+OK   clock-align graph + stages
+OK   9 JIT/startup headers recorded in summary: 9
+OK   BS1 correctness/op_status passed + combine_input=dispatch + no errors
+OK   BS1 dispatch 32 ranks x 10 samples
+OK   BS1 dispatch_stages 32 ranks x 10 samples
+OK   BS1 dispatch waits_verified=10: 10
+OK   BS1 dispatch profiled_replay=0
+OK   BS1 combine 32 ranks x 10 samples
+OK   BS1 combine_stages 32 ranks x 10 samples
+OK   BS1 combine waits_verified=10: 10
+OK   BS1 combine profiled_replay=0
+OK   BS32 correctness/op_status passed + combine_input=dispatch + no errors
+OK   BS32 dispatch 32 ranks x 10 samples
+OK   BS32 dispatch_stages 32 ranks x 10 samples
+OK   BS32 dispatch waits_verified=10: 10
+OK   BS32 dispatch profiled_replay=0
+OK   BS32 combine 32 ranks x 10 samples
+OK   BS32 combine_stages 32 ranks x 10 samples
+OK   BS32 combine waits_verified=10: 10
+OK   BS32 combine profiled_replay=0
+OK   BS512 correctness/op_status passed + combine_input=dispatch + no errors
+OK   BS512 dispatch 32 ranks x 10 samples
+OK   BS512 dispatch_stages 32 ranks x 10 samples
+OK   BS512 dispatch waits_verified=10: 10
+OK   BS512 dispatch profiled_replay=0
+OK   BS512 combine 32 ranks x 10 samples
+OK   BS512 combine_stages 32 ranks x 10 samples
+OK   BS512 combine waits_verified=10: 10
+OK   BS512 combine profiled_replay=0
+OK   single wheel sha per node
+OK   node0/node1 wheels built independently (different sha)
+OK   all 32 ranks JIT header hashes identical
+OK   loaded JIT headers match summary ep32_headers
+OK   all 32 ranks loaded from isolated per-run package roots (node0/node1)
+OK   loaded libshmem sha consistent 7d9da9de
+OK   SPOT_CACHE_LIB path as expected
+OK   cache.json 384: 384
+OK   clock_alignment.json 384: 384
+OK   replay_00.json 384: 384
+OK   stages_00.json 192 valid: 192/192
+OK   cache mode=full 384: 384
+OK   cache spot lib sha matches 3f328b3f: 384
+OK   clock alignment verified: 384/384
+OK   replay summary + 10 records: 384/384
+OK   four-source fold checks 960: 3 BS x 32 ranks x 10 replay outputs; waits_verified=10
+OK   tail tables 480 rows each
+OK   core tables 26880 rows each
+OK   BS1 active_qps=1
+OK   BS1 directory_qps=1
+OK   BS1 paired_wqes=2
+OK   BS1 paired_wire_bytes=5120
+OK   BS1 local_route_bytes=704
+OK   BS1 quantized_rows=1
+OK   BS1 stripe_ticket_bytes=0
+OK   BS1 dispatch explicit_roce_quiets=0
+OK   BS1 R62 receive task-progress stamps present 160/160
+OK   BS1 tail chain receive_count<=tasks_built<=rx_last_output<=end: 0 mismatches
+OK   BS32 active_qps=8
+OK   BS32 directory_qps=1
+OK   BS32 paired_wqes=9
+OK   BS32 paired_wire_bytes=148992
+OK   BS32 local_route_bytes=8192
+OK   BS32 quantized_rows=32
+OK   BS32 stripe_ticket_bytes=0
+OK   BS32 dispatch explicit_roce_quiets=0
+OK   BS32 R62 receive task-progress stamps present 160/160
+OK   BS32 tail chain receive_count<=tasks_built<=rx_last_output<=end: 0 mismatches
+OK   BS512 active_qps=8
+OK   BS512 directory_qps=0
+OK   BS512 paired_wqes=48
+OK   BS512 paired_wire_bytes=2386176
+OK   BS512 local_route_bytes=0
+OK   BS512 quantized_rows=512
+OK   BS512 stripe_ticket_bytes=256
+OK   BS512 dispatch explicit_roce_quiets=0
+OK   BS512 R62 receive task-progress stamps present 160/160
+OK   BS512 tail chain receive_count<=tasks_built<=rx_last_output<=end: 0 mismatches
+OK   BS1 receive task total == 8*BS per rank/iter: [8]
+OK   BS1 receive rows geometry 160/160
+OK   BS1 receive-core chain recv_count<=prefix_join<=prefix_ready<=prefix_loaded<=tasks_built<=rx_last_output<=end: 0 mismatches (n=1280)
+OK   BS1 receive-core poll/consume accum stamps present >0 (1280 cores)
+OK   BS1 5 count-publish cores (28-32) per rank/iter
+OK   BS32 receive task total == 8*BS per rank/iter: [256]
+OK   BS32 receive rows geometry 160/160
+OK   BS32 receive-core chain recv_count<=prefix_join<=prefix_ready<=prefix_loaded<=tasks_built<=rx_last_output<=end: 0 mismatches (n=4480)
+OK   BS32 receive-core poll/consume accum stamps present >0 (4480 cores)
+OK   BS32 5 count-publish cores (28-32) per rank/iter
+OK   BS512 receive task total == 8*BS per rank/iter: [4096]
+OK   BS512 receive rows geometry 160/160
+OK   BS512 receive-core chain recv_count<=prefix_join<=prefix_ready<=prefix_loaded<=tasks_built<=rx_last_output<=end: 0 mismatches (n=4480)
+OK   BS512 receive-core poll/consume accum stamps present >0 (4480 cores)
+OK   BS512 5 count-publish cores (28-32) per rank/iter
+OK   BS512 three RDMA phases present 160/160
+OK   BS1 return_wqes==single_posts==owner_rows
+OK   BS1 pair_posts=0
+OK   BS1 solo_rows=0
+OK   BS1 combine explicit_roce_quiets=0
+OK   BS1 final_rows==1
+OK   BS1 posts_after_prefetch=0
+OK   BS1 posts row sum == owner_rows per rank/iter
+OK   BS1 combine_cores member_rows total == 8*BS*160
+OK   BS32 return_wqes==single_posts==owner_rows
+OK   BS32 pair_posts=0
+OK   BS32 solo_rows=0
+OK   BS32 combine explicit_roce_quiets=0
+OK   BS32 final_rows==32
+OK   BS32 posts_after_prefetch=0
+OK   BS32 posts row sum == owner_rows per rank/iter
+OK   BS32 combine_cores member_rows total == 8*BS*160
+OK   BS512 return_wqes==single_posts==owner_rows
+OK   BS512 pair_posts=0
+OK   BS512 solo_rows=0
+OK   BS512 combine explicit_roce_quiets=0
+OK   BS512 final_rows==512
+OK   BS512 posts row sum == owner_rows per rank/iter
+OK   BS512 combine_cores member_rows total == 8*BS*160
+OK   every roce_posts row has rows=1
+OK   BS512 max rows per QP per rank/iteration <=16: 16
+OK   paired_rank/paired_last_observed/paired_output_done match peer row for 480/480 card-iters
+OK   sender-local last_return_us strictly below peer paired_last_observed_us 480/480
+OK   BS1 active scatter cores have expert_first_read/push_end >0 (1280 core-rows)
+OK   BS1 short_polls observed on 160 remote_reduce core-rows
+OK   BS1 relay_member_post_us only on scatter
+OK   BS1 direct_member_post_us only on scatter
+OK   BS32 active scatter cores have expert_first_read/push_end >0 (3840 core-rows)
+OK   BS32 short_polls observed on 5115 remote_reduce core-rows
+OK   BS32 relay_member_post_us only on scatter
+OK   BS32 direct_member_post_us only on scatter
+OK   BS512 short_polls all zero
+OK   BS512 supply quarter milestones monotonic per rank/iter
+OK   BS512 supply first/last_post_us consistent with roce_posts: 0 mismatches
+
+SUMMARY 139/139 OK
