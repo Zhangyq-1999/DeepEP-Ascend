@@ -375,7 +375,37 @@ static void localMirrorOwners() {
         for(unsigned t=0;t<count;++t) assert(visits[t]==1);
     }
 }
+static void pairedDomainSchedule() {
+    for (unsigned n=0; n<=512; ++n) {
+        std::array<unsigned,512> owner{}, relay{}, out{};
+        for (unsigned i=0;i<56;++i) {
+            auto part = FinalLane(n,i);
+            for (unsigned j=0;j<part.count;++j) assert(++out.at(part.token(j))==1);
+            if (i<32) {
+                part=StridedRows(n,i,32);
+                assert(part.count<=16);
+                for (unsigned j=0;j<part.count;++j) assert(++owner.at(part.token(j))==1);
+            } else {
+                part=PairRelayLane(n,i-32);
+                assert(part.count<=32);
+                for (unsigned j=0;j<part.count;++j) assert(++relay.at(part.token(j))==1);
+            }
+        }
+        for (unsigned i=0;i<n;++i) assert(out[i]==1 && owner[i]==1 && relay[i]==1);
+    }
+    for (unsigned n: {0U,1U,8U,24U,64U,65U,255U,4096U,131072U}) {
+        std::vector<unsigned> visits(n);
+        for (unsigned i=0;i<24;++i) for (bool remote: {true,false}) {
+            auto part=DomainRows(n,i,remote);
+            if (!remote && i>=16) assert(part.end==part.begin);
+            for(unsigned j=part.begin;j<part.end;++j)
+                if (((j*17U+5U)&16U)!=0U ? remote : !remote) ++visits.at(j);
+        }
+        for (auto x:visits) assert(x==1);
+    }
+}
 int main() {
+    pairedDomainSchedule();
     localMirrorOwners();
     returnSchedule();
     // Every possible set of K holes. Include repeated ranks, same low

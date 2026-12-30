@@ -377,7 +377,7 @@ class PairedReduce {
     GM_ADDR ids_;
     GM_ADDR folds_;
     uint32_t capacity_, lengths_[4] = {};
-    bool planned_ = false;
+    bool planned_ = false, domainRows_ = false;
     GM_ADDR triples_;
     GM_ADDR counts_;
     LocalTensor<uint8_t> ub_, a_, b_, packet_, routes_, scratch_;
@@ -626,7 +626,7 @@ class PairedReduce {
         const uint32_t misses = Format(s).GetValue(0);
         // The short-token receiver already reads a generation record. Put
         // the length there and use the dense codec without frame escapes.
-        if ((key & 4095U) < 256U) {
+        if (!domainRows_ && (key & 4095U) < 256U) {
             const uint32_t frames = PackedFrames(misses);
             p_->Elapsed(prof::encode_ticks, start);
             FlushDirect();
@@ -1191,11 +1191,11 @@ class PairedReduce {
     }
     __aicore__ inline uint32_t Mask(uint32_t row, uint32_t role)
     {
-        return (routes_.template ReinterpretCast<uint32_t>().GetValue(row * 10U + 8U) >> (8U * role)) & 255U;
+        return (routes_.template ReinterpretCast<uint32_t>().GetValue(row * (domainRows_ ? 16U : 10U) + 8U) >> (8U * role)) & 255U;
     }
     __aicore__ inline float Weight(uint32_t row, uint32_t k)
     {
-        return routes_.template ReinterpretCast<float>().GetValue(row * 10U + k);
+        return routes_.template ReinterpretCast<float>().GetValue(row * (domainRows_ ? 16U : 10U) + k);
     }
     // One source half per reducer. Keep its eight peer masks outside all
     // four input pairs and outside the return queue scratch.
@@ -1257,6 +1257,10 @@ class PairedReduce {
         loaded_ = encoded_ = halfReady_ = halfPacked_ = completeRows_ = 0U;
         frames_ = prefixes_ = 0U;
         directReady_ = 0U;
+        if (domainRows_) {
+            frames_ = 255U;
+            return;
+        }
         const uint64_t begin = p_->Clock();
         if (!queuedWindow_) IssueWindow(j, role, lane_, routes_);
         Fence<HardEvent::V_S>();
@@ -1281,7 +1285,7 @@ class PairedReduce {
     }
     __aicore__ inline uint32_t Producer(uint32_t j, uint32_t k)
     {
-        const uint32_t peers = routes_.template ReinterpretCast<uint32_t>().GetValue(j * 10U + 9U);
+        const uint32_t peers = routes_.template ReinterpretCast<uint32_t>().GetValue(j * (domainRows_ ? 16U : 10U) + 9U);
         return (peers >> (k * 3U)) & 7U;
     }
     __aicore__ inline LocalTensor<uint32_t> LocalRows()
@@ -1329,6 +1333,7 @@ class PairedReduce {
         const uint32_t t = lane_.token(j), slot = L::Slot(role, t, k);
         const uint32_t p = Producer(j, k), bit = 1U << p, i = (j & 7U) * 8U + k;
         if (directReady_ & (1ULL << i)) return true;
+        if (domainRows_) return FrameReady(L::frames + uint64_t(slot) * L::frameStride, i);
         if (h < 1024U || p == (rank_ & 7U) || t < 32U) {
             // Sender row counts can differ. A queue producer covers its
             // whole raw group with one SO. A smaller producer still uses
@@ -1417,6 +1422,15 @@ class PairedReduce {
     {
         const uint32_t bit = 1U << (j & 7U);
         if (halfReady_ & bit) return true;
+        if (domainRows_) {
+            const uint32_t offset = HalfKey(role, j) * L::frameStride;
+            const uint32_t n = FrameGeneration(L::pairHalf + offset);
+            if (!n) return false;
+            halfReady_ |= bit;
+            HalfOffsets().SetValue(j & 7U, offset);
+            halfPacked_ |= (n == rawFrames ? 0U : n) << (4U * (j & 7U));
+            return true;
+        }
         if (!Probe(L::halfFlag + HalfKey(role, j) * 32U, prof::half_wait_ticks)) return false;
         halfReady_ |= bit;
         HalfOffsets().SetValue(j & 7U, status_.GetValue(3));
@@ -1468,7 +1482,7 @@ class PairedReduce {
         while (!SlotReady(role, j, k)) {}
         const uint32_t info = LocalRows().GetValue(i);
         uint32_t packed = 0U;
-        if (h < 1024U || p == (rank_ & 7U) || t < 32U) {
+        if (!domainRows_ && (h < 1024U || p == (rank_ & 7U) || t < 32U)) {
             const uint32_t offset = lane_.part * width_ * 2U;
             if (p == (rank_ & 7U)) {
                 DataCopy(out, UbxTransport::Tensor(expert_ + uint64_t(info - firstLocal) * rawBytes + offset), width_ * 2U);
@@ -1872,7 +1886,17 @@ class PairedReduce {
             // Keep the remote and final local half reads separate.
             if (j / 8U == 7U) p_->Mark(trace::final_half);
         }
-        DataCopy(out, Payload(rank_, L::halfData + offset), packed ? packed * 512U : width_ * 2U);
+        if (domainRows_) {
+            const uint32_t n = packed ? packed : rawFrames;
+            const uint32_t bytes = n * 512U;
+            DataCopy(out, Payload(rank_, L::pairHalf + offset), packed ? bytes : L::raw);
+            auto last = packed ? out[bytes - 512U] : ub_[flagScratch];
+            if (!packed) DataCopy(last, Payload(rank_, L::pairHalf + offset + L::raw), 512U);
+            Fence<HardEvent::MTE2_V>();
+            asc_vf_call<UnstampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(out)),
+                reinterpret_cast<__ubuf__ const uint32_t*>(Ptr(last)), n);
+            Fence<HardEvent::V_MTE2>();
+        } else DataCopy(out, Payload(rank_, L::halfData + offset), packed ? packed * 512U : width_ * 2U);
         return packed;
     }
     __aicore__ inline void FoldSubtotal(bool first, bool packed)
@@ -2001,14 +2025,14 @@ class PairedReduce {
     // four teams owns disjoint rows in a common eight-token window.
     __aicore__ inline bool DirectTeam() { return GetBlockNum() == 56U; }
     __aicore__ inline bool FramedReturn() {
-        return h == 4096U && DirectTeam() && lane_.step == lanes;
+        return domainRows_ || (h == 4096U && DirectTeam() && lane_.step == lanes);
     }
     // Each short QP owns at most one token. Keep its packet in the
     // symmetric TX bank until the ordinary per-SQ Quiet at kernel exit.
     __aicore__ inline void PostFramed(uint32_t j)
     {
         const uint32_t peer = rank_ ^ 16U;
-        const uint32_t off = lane_.ReturnSlot(j) * L::frameStride;
+        const uint32_t off = (domainRows_ ? lane_.token(j) : lane_.ReturnSlot(j)) * L::frameStride;
         auto data = RunRaw(0U);
         uint32_t n = rawFrames;
         const uint32_t forwarded = PrepareReturn(j, 0U);
@@ -2031,10 +2055,10 @@ class PairedReduce {
         asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data)), n, epoch_);
         Fence<HardEvent::V_MTE3>();
         const uint32_t bytes = n * 512U;
-        DataCopy(Payload(rank_, L::shortTx + off), data, bytes);
+        DataCopy(Payload(rank_, (domainRows_ ? L::pairTx : L::shortTx) + off), data, bytes);
         const uint64_t begin = p_->Clock();
-        auto* target = UbxTransport::RemoteAddress(args_, peer, bank_ + L::shortRx + off);
-        auto* src = args_->peerMems[rank_] + bank_ + L::shortTx + off;
+        auto* target = UbxTransport::RemoteAddress(args_, peer, bank_ + (domainRows_ ? L::pairRx : L::shortRx) + off);
+        auto* src = args_->peerMems[rank_] + bank_ + (domainRows_ ? L::pairTx : L::shortTx) + off;
         Fence<HardEvent::MTE3_S>();
         p_->Elapsed(trace::stage_fence_ticks, begin);
         aclshmemx_roce_qp_put_nbi(target, src, Ptr(scratch_[issued_]), bytes, peer, GetBlockIdx(), 7U);
@@ -2206,6 +2230,21 @@ class PairedReduce {
     __aicore__ inline void ObserveRuns(Returns& runs, uint32_t first, uint32_t count)
     {
         const uint64_t start = p_->Clock();
+        if (domainRows_) {
+            for (uint32_t i = 0; i < count; ++i) {
+                if (wire::RunFormat(runs.formats, i) || !(Mask(first+i, 2U) | Mask(first+i, 3U))) continue;
+                const uint32_t off = lane_.token(first+i) * L::frameStride;
+                const uint32_t n = FrameGeneration(L::pairRx + off);
+                if (!n) continue;
+                runs.formats |= (n == rawFrames ? 1U : n) << (4U * i);
+                runs.offset[i] = off;
+                WaveEnd(prof::subtotal_seen0, first / 8U);
+                p_->First(prof::remote_ready_first);
+                p_->Last(prof::remote_ready_last);
+            }
+            p_->Elapsed(prof::final_poll_ticks, start);
+            return;
+        }
         if (FramedReturn()) {
             // The first 32 AIVs each own at most one output here.
             // Probe only that row, including its uncompressed escape.
@@ -2213,7 +2252,7 @@ class PairedReduce {
             const uint32_t off = lane_.ReturnSlot(first + i) * L::frameStride;
             auto snapshot = ub_[flagScratch];
             Fence<HardEvent::S_MTE2>();
-            DataCopy(snapshot, Gm(rank_, L::shortRx + off + 480U), DataCopyParams{17U, 1U, 15U, 0U});
+            DataCopy(snapshot, Gm(rank_, (domainRows_ ? L::pairRx : L::shortRx) + off + 480U), DataCopyParams{17U, 1U, 15U, 0U});
             Fence<HardEvent::MTE2_V>();
             asc_vf_call<FrameMask>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(snapshot)), epoch_);
             Fence<HardEvent::V_S>();
@@ -2325,7 +2364,7 @@ class PairedReduce {
             if (!format) return false;
             if (FramedReturn()) {
                 const uint32_t n = format == 1U ? rawFrames : format;
-                DataCopy(a_, Payload(rank_, L::shortRx + runs.offset[i]), n * 512U);
+                DataCopy(a_, Payload(rank_, (domainRows_ ? L::pairRx : L::shortRx) + runs.offset[i]), n * 512U);
                 Fence<HardEvent::MTE2_V>();
                 asc_vf_call<UnstampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(a_)),
                     reinterpret_cast<__ubuf__ const uint32_t*>(Ptr(a_[(n - 1U) * 512U])), n);
@@ -2479,6 +2518,201 @@ class PairedReduce {
         p_->Mark(prof::output_done);
     }
 
+    // Pair8 on the existing SHMEM banks. Keep the public Dispatch handle
+    // immutable: read its original K weights instead of duplicating them
+    // in the member payload. All physical QPs retain one submitting core.
+    __aicore__ inline uint32_t FrameGeneration(uint64_t at)
+    {
+        auto flags = ub_[flagScratch];
+        Fence<HardEvent::S_MTE2>();
+        DataCopy(flags, Gm(rank_, at + 480U), DataCopyParams{17U, 1U, 15U, 0U});
+        Fence<HardEvent::MTE2_V>();
+        asc_vf_call<FrameMask>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(flags)), epoch_);
+        Fence<HardEvent::V_S>();
+        return flags.template ReinterpretCast<uint32_t>().GetValue(0);
+    }
+
+    // Two 64-row pages at a time. The input is the real (rank, token, K)
+    // stream supplied by Dispatch, so arbitrary empty experts remain valid.
+    __aicore__ inline void ScatterDomain(uint32_t total, uint32_t sender, bool remote)
+    {
+        const auto range = wire::DomainRows(total, sender, remote);
+        if (range.begin == range.end) return;
+        constexpr uint32_t page = 64U;
+        auto ids = ub_[indexUb].template ReinterpretCast<int32_t>();
+        GlobalTensor<int32_t> src;
+        src.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
+        uint32_t jobs[slots], issued = 0U, sent = 0U;
+        for (uint32_t base = range.begin, bank = 0U; base < range.end; base += page, bank ^= 1U) {
+            const uint32_t rows = range.end - base < page ? range.end - base : page;
+            if (base == range.begin) {
+                DataCopyPad(ids, src[base * 3U], {1U, rows * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0U});
+                SetFlag<HardEvent::MTE2_S>(5U);
+            }
+            const uint32_t next = base + rows;
+            if (next < range.end) {
+                const uint32_t n = range.end - next < page ? range.end - next : page;
+                Fence<HardEvent::S_MTE2>();
+                DataCopyPad(ids[(bank ^ 1U) * page * 3U], src[next * 3U],
+                            {1U, n * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0U});
+                SetFlag<HardEvent::MTE2_S>(5U + (bank ^ 1U));
+            }
+            WaitFlag<HardEvent::MTE2_S>(5U + bank);
+            for (uint32_t r = 0; r < rows; ++r) {
+                const uint32_t pos = (bank * page + r) * 3U;
+                const uint32_t source = ids.GetValue(pos);
+                const uint32_t role = wire::Role(rank_, source);
+                if ((role >= 2U) != remote) continue;
+                const uint32_t key = L::Slot(role, ids.GetValue(pos + 1U), ids.GetValue(pos + 2U));
+                if (issued - sent == slots) {
+                    SendFrame(jobs[sent % slots], sent % slots);
+                    ++sent;
+                }
+                jobs[issued % slots] = ((source & 7U) << 14U) | key;
+                IssueCodec<false>(base + r, issued % slots);
+                ++issued;
+            }
+        }
+        for (; sent < issued; ++sent) SendFrame(jobs[sent % slots], sent % slots);
+        ReleaseSlots();
+    }
+
+    __aicore__ inline void LoadDomainRoutes(uint32_t role, wire::Lane lane, uint32_t region)
+    {
+        lane_ = lane;
+        activeBs_ = lengths_[role];
+        routes_ = ub_[region];
+        Fence<HardEvent::S_MTE2>();
+        for (uint32_t j = 0; j < lane.count; ++j) {
+            const uint32_t at = wire::FoldRow(capacity_, role, activeBs_, lane.token(j));
+            DataCopyPad(routes_[64U * j], UbxTransport::Tensor(folds_ + at),
+                        {1U, 40U, 0U, 0U, 0U}, {false, 0U, 0U, 0U});
+        }
+        Fence<HardEvent::MTE2_S>();
+        p_->First(prof::route_arrive);
+    }
+
+    __aicore__ inline uint64_t DomainMask(uint32_t role)
+    {
+        uint64_t rows = 0;
+        for (uint32_t j = 0; j < lane_.count; ++j)
+            if (Mask(j, role) || (role == 2U && Mask(j, 3U))) rows |= 1ULL << j;
+        return rows;
+    }
+
+    __aicore__ inline void RelayFrame(uint32_t role, uint32_t j)
+    {
+        const uint32_t mask = Mask(j, role);
+        auto data = RunRaw(0U);
+        uint32_t n;
+        if (Single(mask)) {
+            // Generation was checked by Choose. Forward the whole frame
+            // including displaced bytes, with no conversion of the weight.
+            const uint32_t k = __builtin_ctz(mask);
+            n = LocalRows().GetValue((j & 7U) * 8U + k);
+            const uint64_t offset = L::frames + uint64_t(L::Slot(role, lane_.token(j), k)) * L::frameStride;
+            DataCopy(data, Payload(rank_, offset), n * 512U);
+            Fence<HardEvent::MTE2_MTE3>();
+        } else {
+            Resume(role, j, mask);
+            IssueSum(0U);
+            const uint32_t packed = ConsumeSum<false>(0U, data);
+            n = packed ? packed : rawFrames;
+            PipeBarrier<PIPE_V>();
+            asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data)), n, epoch_);
+            Fence<HardEvent::V_MTE3>();
+            if constexpr (Profile) {
+                if (GetBlockIdx() < groupCores) {
+                    p_->Add(packed ? trace::half_packed : trace::half_raw);
+                    p_->Add(trace::half_multi_bytes, n * 512U);
+                } else p_->Add(trace::relay_bytes, (uint64_t(n * 512U) << 32U) | (packed ? 1U : 65536U));
+            }
+        }
+        const uint64_t offset = L::pairHalf + uint64_t(HalfKey(role, j)) * L::frameStride;
+        DataCopy(Gm(rank_ ^ 8U, offset), data, n * 512U);
+        Fence<HardEvent::MTE3_S>();
+        p_->Add(prof::clos_bytes, n * 512U);
+        if constexpr (Profile) {
+            if (GetBlockIdx() < groupCores) {
+                p_->Add(prof::partial_tokens);
+                p_->Add(trace::half_bytes, n * 512U);
+            } else p_->Add(trace::relay_total, (uint64_t(n * 512U) << 32U) | 1U);
+        }
+        WaveEnd(prof::half_sent0, lane_.token(j) / 64U);
+    }
+
+    __aicore__ inline void RunDomains(uint32_t limit)
+    {
+        const uint32_t core = GetBlockIdx();
+        scratch_ = ub_[retireUb];
+        if (core < groupCores) {
+            RouteSet host, mate;
+            host.bs = lengths_[2];
+            mate.bs = lengths_[3];
+            host.lane = wire::StridedRows(host.bs, core, groupCores);
+            mate.lane = wire::StridedRows(mate.bs, core, groupCores);
+            LoadDomainRoutes(2U, host.lane, hostRoutesUb);
+            host.work.todo = DomainMask(2U);
+            LoadDomainRoutes(3U, mate.lane, halfRoutesUb);
+            mate.work.todo = DomainMask(3U);
+            p_->Mark(prof::partial_begin);
+            bool relay = true;
+            while (host.work.todo || mate.work.todo) {
+                const bool other = mate.work.todo && (relay || !host.work.todo);
+                auto& part = other ? mate : host;
+                SelectSet(part, other ? halfRoutesUb : hostRoutesUb);
+                const uint32_t j = Choose(part.work, other ? 3U : 2U);
+                relay = !other;
+                if (j == UINT32_MAX) continue;
+                part.work.Finish(j & ~7U, 1U << (j & 7U));
+                if (other) RelayFrame(3U, j);
+                else {
+                    if constexpr (Profile) {
+                        supplyBegin_ = p_->Clock();
+                        returnWait_ = 0U;
+                    }
+                    PostFramed(j);
+                    WaveEnd(prof::subtotal_post0, lane_.token(j) / 64U);
+                }
+            }
+            p_->Mark(prof::partial_end);
+        } else {
+            const uint32_t sender = core - groupCores;
+            const uint32_t rows = ExpertRows();
+            if (rows > limit) { Trap(); return; }
+            p_->Set(prof::total_rows, rows);
+            p_->Mark(prof::push_begin);
+            ScatterDomain(rows, sender, true);
+            ScatterDomain(rows, sender, false);
+            Fence<HardEvent::MTE3_S>();
+            p_->Mark(prof::push_end);
+            LoadDomainRoutes(1U, wire::PairRelayLane(lengths_[1], sender), halfRoutesUb);
+            Pending pending{DomainMask(1U)};
+            while (pending.todo) {
+                const uint32_t j = Choose(pending, 1U);
+                if (j == UINT32_MAX) continue;
+                RelayFrame(1U, j);
+                pending.Finish(j & ~7U, 1U << (j & 7U));
+            }
+        }
+        // Every core owns its final contiguous interval, including empty
+        // intervals. No handoff counter or cross-core barrier is needed.
+        const auto finalLane = wire::FinalLane(bs_, core);
+        if (finalLane.count) {
+            LoadDomainRoutes(0U, finalLane, halfRoutesUb);
+            p_->Mark(prof::source_begin);
+            uint32_t busy = 0U;
+            for (uint32_t first = 0; first < finalLane.count; first += 8U) {
+                OutputTile tile;
+                BeginTile(tile, first, finalLane.count, 255U);
+                while (tile.live) Progress(tile, 0U, busy, false);
+            }
+            for (; busy; busy &= busy - 1U) WaitFlag<HardEvent::MTE3_V>(__builtin_ctz(busy));
+            p_->Mark(prof::output_done);
+        }
+        if (core < groupCores) Retire();
+    }
+
 public:
     __aicore__ inline void Run(const __gm__ UbxTransport::Args* args, GM_ADDR expert, GM_ADDR triples,
                               GM_ADDR counts, GM_ADDR weights, GM_ADDR ids, GM_ADDR output,
@@ -2505,6 +2739,16 @@ public:
         if constexpr (Profile) {
             initCycle_ = p_->Clock();
             p_->Set(prof::init_done, initCycle_);
+        }
+        if constexpr (h == 4096U && Experts == 640U) {
+            if (DirectTeam() && capacity_ == 512U) {
+                LoadLengths();
+                if (planned_) {
+                    domainRows_ = true;
+                    RunDomains(limit);
+                    return;
+                }
+            }
         }
         if (core < groupCores) LoadLengths();
         if (gather) Gather();

@@ -269,6 +269,12 @@ struct ReduceLayout {
     // A compressed prefix has a private format map and SO record, both
     // immutable until Quiet. MTE frames never alias the raw or dense lanes.
     static constexpr uint32_t frameStride = 17U * 512U;
+    // Direct, framed scatter has no dense bucket staging. Its private
+    // half, send and receive slots occupy this bank instead.
+    static constexpr uint64_t pairHalf = stage;
+    static constexpr uint64_t pairTx = pairHalf + 2ULL * rows * frameStride;
+    static constexpr uint64_t pairRx = pairTx + rows * frameStride;
+    static_assert(pairRx + rows * frameStride <= dense);
     static constexpr uint64_t frames = dense + directories * denseStride;
     static constexpr uint64_t halfTx = frames + 4ULL * rows * slots * frameStride;
     static constexpr uint64_t halfTxFlag = halfTx + 2ULL * rows * raw;
@@ -314,6 +320,32 @@ constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
 {
     if (n > 32U) return {q, LaneRows(n, q), 1U, 0U, 0U};
     return {q, (n + 7U - q) / 8U, 1U, 0U, 8U};
+}
+
+// Two domains, 56 vector cores and 32 direct return queues. Physical
+// cores 0..31 still own their original SQs. Logical senders lead the
+// final contiguous partition as in the two-domain schedule.
+constexpr __aicore__ __forceinline__ Stripe DomainRows(uint32_t n, uint32_t sender, bool remote)
+{
+    const uint32_t workers = remote ? 24U : 16U;
+    if (sender >= workers) return {0U, 0U};
+    return {n * sender / workers, n * (sender + 1U) / workers};
+}
+constexpr __aicore__ __forceinline__ Lane StridedRows(uint32_t count, uint32_t first, uint32_t step)
+{
+    return {first, first >= count ? 0U : (count - first + step - 1U) / step, 1U, 0U, step};
+}
+constexpr __aicore__ __forceinline__ Lane PairRelayLane(uint32_t count, uint32_t sender)
+{
+    // Eight early lanes have twice the weight of the other sixteen.
+    if (sender >= 16U) return StridedRows(count < 256U ? count : 256U, sender - 16U, 8U);
+    return StridedRows(count, 256U + sender, 16U);
+}
+constexpr __aicore__ __forceinline__ Lane FinalLane(uint32_t count, uint32_t core)
+{
+    const uint32_t lane = core < 32U ? core + 24U : core - 32U;
+    const uint32_t first = count * lane / 56U;
+    return {first, count * (lane + 1U) / 56U - first, 1U, 0U, 1U};
 }
 
 // EP32 direct rows never need the legacy FIRST_HOP index. Keep the four
