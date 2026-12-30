@@ -346,6 +346,22 @@ __simt_vf__ __launch_bounds__(32) inline void FrameMask(__ubuf__ uint32_t* flags
         (flags[8U * i + 6U] != epoch || flags[8U * i + 7U] != flags[7]));
     if (!i) flags[0] = legal && !misses ? n : 0U;
 }
+// Each active route contributes seventeen possible eight-byte frame
+// tags. Check a complete generation, leaving the next DMA bank disjoint.
+__simt_vf__ __launch_bounds__(256) inline void CheckSlotFlags(__ubuf__ uint32_t* tags,
+                                                              uint32_t active, uint32_t epoch)
+{
+    const uint32_t lane = threadIdx.x & 31U, slot = threadIdx.x >> 5U;
+    const bool live = active & (1U << slot);
+    auto* row = tags + slot * 40U;
+    const uint32_t ticket = live ? row[1] : 0U;
+    const uint32_t frames = ticket ^ ~epoch;
+    const bool legal = live && ((frames >= 12U && frames <= 15U) || frames == 17U);
+    const uint32_t missing = asc_ballot(legal && lane < frames &&
+        (row[2U * lane] != epoch || row[2U * lane + 1U] != ticket));
+    if (!lane) tags[320U + slot] = legal && !missing ? frames : 0U;
+}
+
 __simt_vf__ __launch_bounds__(32) inline void UnstampFrames(__ubuf__ uint32_t* data,
         __ubuf__ const uint32_t* last, uint32_t n)
 {
@@ -2641,6 +2657,111 @@ class PairedReduce {
         WaveEnd(prof::half_sent0, lane_.token(j) / 64U);
     }
 
+    struct FlagRead {
+        uint32_t role, row, bank, members, half;
+    };
+    static constexpr uint32_t flagPage = 1344U;
+    static_assert(snapshotUb + 2U * flagPage <= 160U * 1024U);
+
+    __aicore__ inline void LoadTags(LocalTensor<uint8_t> page, uint32_t k, uint64_t off)
+    {
+        auto source = Gm(rank_, off + 504U).template ReinterpretCast<uint64_t>();
+        DataCopyPad<uint64_t, PaddingMode::Compact>(page[k * 160U].template ReinterpretCast<uint64_t>(),
+            source, DataCopyExtParams{17U, 8U, 504U, 0U, 0U},
+            DataCopyPadExtParams<uint64_t>{false, 0U, 0U, 0U});
+    }
+
+    // Preload only active K slots. A weighted peer-half subtotal uses
+    // the first original slot belonging to that half.
+    __aicore__ inline FlagRead IssueTags(const RouteSet& set, uint32_t role, uint32_t j, uint32_t bank)
+    {
+        auto page = ub_[snapshotUb + bank * flagPage];
+        auto plan = ub_[role == 2U ? hostRoutesUb : halfRoutesUb].template ReinterpretCast<uint32_t>();
+        const uint32_t masks = plan.GetValue(j * 16U + 8U);
+        const uint32_t members = (masks >> (role * 8U)) & 255U;
+        const uint32_t group = role == 2U ? masks >> 24U : 0U;
+        const uint32_t half = group & (0U - group), t = set.lane.token(j);
+        Fence<HardEvent::S_MTE2>();
+        for (uint32_t left = members; left; left &= left - 1U) {
+            const uint32_t k = __builtin_ctz(left);
+            LoadTags(page, k, L::frames + uint64_t(L::Slot(role, t, k)) * L::frameStride);
+        }
+        if (half) LoadTags(page, __builtin_ctz(half), L::pairHalf + uint64_t(L::rows + t) * L::frameStride);
+        SetFlag<HardEvent::MTE2_V>(5U + bank);
+        return {role, j, bank, members, half};
+    }
+
+    __aicore__ inline bool ConsumeTags(const FlagRead& read)
+    {
+        const uint32_t j = read.row, role = read.role;
+        const uint32_t first = j & ~7U, pos = j & 7U;
+        StartWave(first, lane_.count, role);
+        auto page = ub_[snapshotUb + read.bank * flagPage];
+        const auto start = p_->Clock();
+        WaitFlag<HardEvent::MTE2_V>(5U + read.bank);
+        asc_vf_call<CheckSlotFlags>(dim3(256), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(page)),
+                                    read.members | read.half, epoch_);
+        Fence<HardEvent::V_S>();
+        auto sizes = page.template ReinterpretCast<uint32_t>();
+        for (uint32_t left=read.members;left;left &= left - 1U) {
+            const uint32_t k = __builtin_ctz(left), n = sizes.GetValue(320U + k);
+            if (!n) continue;
+            LocalRows().SetValue(pos * 8U + k, n);
+            directReady_ |= 1ULL << (pos * 8U + k);
+        }
+        if (read.half) {
+            const uint32_t n = sizes.GetValue(320U + __builtin_ctz(read.half));
+            if (n) {
+                halfReady_ |= 1U << pos;
+                HalfOffsets().SetValue(pos, HalfKey(role, j) * L::frameStride);
+                halfPacked_ |= (n == rawFrames ? 0U : n) << (pos * 4U);
+            }
+        }
+        p_->Elapsed(prof::member_poll_ticks, start);
+        return TryPick(role, first, 1U << pos, true) != UINT32_MAX;
+    }
+
+    // Poll both independent token streams as one ring. Queue the next
+    // metadata read before consuming the current one. A stalled last
+    // token is reprobed only after its previous read has retired.
+    __aicore__ inline void GatherDomains(RouteSet& owner, RouteSet& relay, uint32_t relayRole)
+    {
+        if (!(owner.work.todo | relay.work.todo)) return;
+        bool other = relay.work.todo != 0;
+        auto read = IssueTags(other ? relay : owner, other ? relayRole : 2U,
+                              __builtin_ctzll(other ? relay.work.todo : owner.work.todo), 0U);
+        for (;;) {
+            auto& current = other ? relay : owner;
+            auto& alternate = other ? owner : relay;
+            const uint32_t j = read.row;
+            const uint64_t rest = current.work.todo & ~(1ULL << j);
+            const bool flip = alternate.work.todo != 0;
+            const uint64_t candidates = flip ? alternate.work.todo : rest;
+            FlagRead next{};
+            if (candidates) {
+                const bool nextOther = flip ? !other : other;
+                const uint64_t later = candidates & (~0ULL << (j + (other && flip ? 0U : 1U)));
+                next = IssueTags(nextOther ? relay : owner, nextOther ? relayRole : 2U,
+                                 __builtin_ctzll(later ? later : candidates), read.bank ^ 1U);
+            }
+            SelectSet(current, other ? halfRoutesUb : hostRoutesUb);
+            if (ConsumeTags(read)) {
+                current.work.todo &= ~(1ULL << j);
+                if (other) RelayFrame(relayRole, j);
+                else {
+                    if constexpr (Profile) { supplyBegin_ = p_->Clock(); returnWait_ = 0U; }
+                    PostFramed(j);
+                    WaveEnd(prof::subtotal_post0, lane_.token(j) / 64U);
+                }
+            }
+            if (candidates) {
+                read = next;
+                if (flip) other = !other;
+            } else if (current.work.todo) read = IssueTags(current, read.role, j, read.bank);
+            else break;
+        }
+    }
+
     __aicore__ inline void RunDomains(uint32_t limit)
     {
         const uint32_t core = GetBlockIdx();
@@ -2656,25 +2777,7 @@ class PairedReduce {
             LoadDomainRoutes(3U, mate.lane, halfRoutesUb);
             mate.work.todo = DomainMask(3U);
             p_->Mark(prof::partial_begin);
-            bool relay = true;
-            while (host.work.todo || mate.work.todo) {
-                const bool other = mate.work.todo && (relay || !host.work.todo);
-                auto& part = other ? mate : host;
-                SelectSet(part, other ? halfRoutesUb : hostRoutesUb);
-                const uint32_t j = Choose(part.work, other ? 3U : 2U);
-                relay = !other;
-                if (j == UINT32_MAX) continue;
-                part.work.Finish(j & ~7U, 1U << (j & 7U));
-                if (other) RelayFrame(3U, j);
-                else {
-                    if constexpr (Profile) {
-                        supplyBegin_ = p_->Clock();
-                        returnWait_ = 0U;
-                    }
-                    PostFramed(j);
-                    WaveEnd(prof::subtotal_post0, lane_.token(j) / 64U);
-                }
-            }
+            GatherDomains(host, mate, 3U);
             p_->Mark(prof::partial_end);
         } else {
             const uint32_t sender = core - groupCores;
@@ -2687,13 +2790,11 @@ class PairedReduce {
             Fence<HardEvent::MTE3_S>();
             p_->Mark(prof::push_end);
             LoadDomainRoutes(1U, wire::PairRelayLane(lengths_[1], sender), halfRoutesUb);
-            Pending pending{DomainMask(1U)};
-            while (pending.todo) {
-                const uint32_t j = Choose(pending, 1U);
-                if (j == UINT32_MAX) continue;
-                RelayFrame(1U, j);
-                pending.Finish(j & ~7U, 1U << (j & 7U));
-            }
+            RouteSet empty, relay;
+            relay.lane = lane_;
+            relay.bs = activeBs_;
+            relay.work.todo = DomainMask(1U);
+            GatherDomains(empty, relay, 1U);
         }
         // Every core owns its final contiguous interval, including empty
         // intervals. No handoff counter or cross-core barrier is needed.

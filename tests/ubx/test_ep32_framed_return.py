@@ -72,3 +72,48 @@ int main() {
     exe = tmp_path / "return"
     subprocess.run([compiler, "-std=c++17", "-O2", str(path), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True)
+
+
+def test_pair_slot_generations(tmp_path):
+    """Check the compact flag page with holes and one stale tag in each possible position."""
+    compiler = shutil.which("c++")
+    if not compiler:
+        pytest.skip("Requires C++17")
+    src = (Path(__file__).parents[2] / "csrc/ubx/kernels/combine_ep32.h").read_text()
+    first = src.index("inline void CheckSlotFlags")
+    fun = src[first:src.index("\n}", first)+2]
+    prog = r"""
+#include <cassert>
+#include <cstdint>
+#define __ubuf__
+struct {unsigned x;} threadIdx;
+unsigned votes;
+unsigned asc_ballot(bool b) { return votes |= unsigned(b) << (threadIdx.x&31U); }
+""" + fun + r"""
+int main(){
+    unsigned tags[328]={};
+    constexpr unsigned epoch=9037;
+    for(unsigned mask=0;mask<256;++mask) for(unsigned n=12;n<=17;++n) {
+        for(int miss=-1; miss<int(n); ++miss) {
+            for(unsigned k=0;k<8;++k) {
+                for(int i=0;i<17;++i) {
+                    tags[40*k+2*i]=epoch-unsigned(i==miss && k==3);
+                    tags[40*k+2*i+1]=~epoch^n;
+                }
+                votes=0;
+                for(int i=31;i>=0;--i) {
+                    threadIdx.x=32*k+i;
+                    CheckSlotFlags(tags,mask,epoch);
+                }
+                bool live=(mask&(1U<<k)) && n!=16 && !(miss>=0 && k==3);
+                assert(tags[320+k]==(live?n:0U));
+            }
+        }
+    }
+}
+"""
+    path = tmp_path / "slots.cpp"
+    path.write_text(prog)
+    exe = tmp_path / "slots"
+    subprocess.run([compiler, "-std=c++17", "-O2", str(path), "-o", str(exe)], check=True)
+    subprocess.run([exe], check=True)
