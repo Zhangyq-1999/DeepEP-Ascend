@@ -666,6 +666,9 @@ int main() {
             triples[3*i+2]=i%8;
         }
         for (unsigned mode=0;mode<3;++mode) {
+            // Raw workers need their original row relative to a nonzero
+            // contiguous DMA base, even after the SIMT token rotation.
+            desc[0]=mode ? n : ((phase*73u)<<8)|n;
             const unsigned strips=mode==2 ? 4 : 1;
             const unsigned rank=phase*4, bins=mode==0 ? 3 : strips==1 ? 2 : 9;
             for (auto& v:jobs) v=~0u;

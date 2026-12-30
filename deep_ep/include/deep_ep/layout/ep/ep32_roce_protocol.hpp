@@ -22,14 +22,11 @@ constexpr __aicore__ __forceinline__ bool CurrentStripe(uint32_t low, uint32_t h
 {
     return low == GenerationWord(epoch) && high == GenerationWord(epoch >> 16U);
 }
-struct Stripe { uint32_t begin, end; };
-// The primary and the spare mirror lane decide ownership from the same
-// local length and the paired directory. No cross-AIV ready signal.
-constexpr __aicore__ __forceinline__ uint32_t ShortPrefix(uint32_t local, uint32_t source, uint32_t rows)
+constexpr __aicore__ __forceinline__ uint32_t OutputLane(uint32_t core, uint32_t groups, uint32_t lanes)
 {
-    return local > qps && local <= 4U * qps && source <= 4U * qps ? rows / 2U : 0U;
+    return core + (core < groups ? lanes : 0U) - groups;
 }
-
+struct Stripe { uint32_t begin, end; };
 constexpr __aicore__ __forceinline__ Stripe Partition(uint32_t tokens, uint32_t qp)
 {
     return {uint32_t(uint64_t(tokens) * qp / qps), uint32_t(uint64_t(tokens) * (qp + 1U) / qps)};

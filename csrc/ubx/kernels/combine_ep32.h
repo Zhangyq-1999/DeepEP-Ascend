@@ -3121,15 +3121,18 @@ class PairedReduce {
         SetFlag<HardEvent::V_S>(s + 1U);
         SetFlag<HardEvent::V_MTE3>(s + 1U);
     }
-    template <bool Raw>
+    template <bool Raw, bool Resident = false>
     __aicore__ inline void SendWireRow(uint32_t job, uint32_t s)
     {
         const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
         const uint32_t bytes = 512U * (Raw ? rawFrames : WireLength(s));
-        WaitFlag<HardEvent::V_MTE3>(s + 1U);
-        DataCopy(Gm(peer, L::frames + uint64_t(job & 16383U) * L::frameStride), WireSlot(s), bytes);
-        if constexpr (Raw) SetFlag<HardEvent::MTE3_MTE2>(s);
-        else SetFlag<HardEvent::MTE3_V>(s);
+        if constexpr (!Resident) WaitFlag<HardEvent::V_MTE3>(s + 1U);
+        auto packet = Resident ? ub_[stripBase + s * stripPitch] : WireSlot(s);
+        DataCopy(Gm(peer, L::frames + uint64_t(job & 16383U) * L::frameStride), packet, bytes);
+        if constexpr (!Resident) {
+            if constexpr (Raw) SetFlag<HardEvent::MTE3_MTE2>(s);
+            else SetFlag<HardEvent::MTE3_V>(s);
+        }
         if constexpr (Profile) {
             if (peer != rank_) CountLink(peer, bytes);
             else p_->Add(trace::local_rows);
@@ -3145,7 +3148,36 @@ class PairedReduce {
     static constexpr uint32_t tileRows = 64U;
     static constexpr uint32_t pageRows = 4U * tileRows;
     static constexpr uint32_t workBase = sumBase + 2U * pageRows * 12U;
-    static_assert(workBase + (pageRows + 9U * 8U) * 4U <= arenaBytes);
+    static constexpr uint32_t stripBase = workBase + (pageRows + 9U * 8U) * 4U;
+    static constexpr uint32_t stripPitch = rawFrames * 512U;
+    static_assert(stripBase <= arenaBytes && stripBase % 32U == 0U);
+
+    // Short contiguous expert runs fit above the job table. MTE2 leaves
+    // each trailer gap in place while SIMT computes the target order.
+    __aicore__ inline void SendRawStrip(uint32_t begin, uint32_t n, LocalTensor<uint32_t> jobs,
+                                       LocalTensor<uint64_t> masks)
+    {
+        SetFlag<HardEvent::V_S>(0U);
+        p_->First(prof::expert_first_read);
+        DataCopyPad(ub_[stripBase], UbxTransport::Tensor(expert_ + uint64_t(begin) * rawBytes),
+                    DataCopyExtParams{uint16_t(n), rawBytes, 0U, (stripPitch - rawBytes) / 32U, 0U},
+                    DataCopyPadExtParams<uint8_t>{false, 0U, 0U, 0U});
+        Fence<HardEvent::MTE2_V>();
+        WaveCodec::StampRawStrip(Ptr(ub_[stripBase]), n, epoch_);
+        SetFlag<HardEvent::V_MTE3>(1U);
+        WaitFlag<HardEvent::V_S>(0U);
+        WaitFlag<HardEvent::V_MTE3>(1U);
+        for (uint32_t w = 0U; w < 3U; ++w) {
+            for (uint64_t bits = masks.GetValue(w); bits; bits &= bits - 1U) {
+                const uint32_t entry = jobs.GetValue(__builtin_ctzll(bits));
+                SendWireRow<true, true>(entry & 0x1ffffU, (entry >> 17U) - begin);
+            }
+        }
+        // The next role reuses the same storage for FP32 sums.
+        Fence<HardEvent::MTE3_MTE2>();
+        p_->Set(prof::total_rows, n);
+        p_->Mark(prof::push_end);
+    }
 
     __aicore__ inline void ReadSlice(uint32_t start, uint32_t n, uint32_t segment)
     {
@@ -3244,6 +3276,13 @@ class PairedReduce {
             asc_vf_call<ScatterJobs<Raw>>(dim3(tileRows * strips), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
                 reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), rank_, (worker + rank_) & 7U,
                 page.strip[0], page.strip[1], page.strip[2], page.strip[3], strips);
+            if constexpr (Raw) {
+                const uint32_t n = first.end - first.begin;
+                if (n <= 16U && n <= (arenaBytes - stripBase) / stripPitch) {
+                    SendRawStrip(first.begin, n, jobs, masks);
+                    return;
+                }
+            }
             if (start + span < rows) {
                 const uint32_t next = rows - start - span;
                 ReadPage(page, start + span, next < span ? next : span, worker, team, bank ^ 1U);
@@ -3524,10 +3563,7 @@ class PairedReduce {
                 const float w2 = WireGate(row, map, role, k2);
                 auto* next = Ptr(WireSlot(s2));
                 WaitFlag<HardEvent::MTE2_V>(s2);
-                if (raw && done && !bits && n == rawFrames) {
-                    if (fresh) WaveCodec::FinishShortPacket<true, true>(input, next, sum, weight, w2, Ptr(result), epoch_);
-                    else WaveCodec::FinishShortPacket<false, true>(input, next, sum, weight, w2, Ptr(result), epoch_);
-                } else if (n == rawFrames) {
+                if (n == rawFrames) {
                     // The raw layout is fixed. Restore both trailers and
                     // consume the pair inside one VF, with no pipe barrier.
                     if (done && !bits) {
@@ -3556,10 +3592,7 @@ class PairedReduce {
                 }
                 p_->Add(prof::route_wait_ticks);
             } else {
-                if (raw && done && !bits && n == rawFrames) {
-                    // A single initial contribution was forwarded above.
-                    WaveCodec::FinishShortPacket<false, false>(input, input, sum, weight, 0.0f, Ptr(result), epoch_);
-                } else if (done && !bits) {
+                if (done && !bits) {
                     if (fresh) WaveCodec::ConsumeWire<true, true>(input, sum, weight, n, out);
                     else WaveCodec::ConsumeWire<false, true>(input, sum, weight, n, out);
                 } else {
@@ -3569,16 +3602,12 @@ class PairedReduce {
                 SetFlag<HardEvent::V_MTE2>(s);
                 p_->Add(prof::route_wait_ticks, 1U << 16U);
             }
-            // Mixed lengths can supply a compressed last input even for
-            // a short result. Keep its original decode and framing order.
-            if (raw && done && !bits && n != rawFrames) {
-                PipeBarrier<PIPE_V>();
-                WaveCodec::StampRaw(Ptr(result), epoch_);
-            }
             fresh = false;
         }
         if (!done) return;
         if (raw) {
+            PipeBarrier<PIPE_V>();
+            WaveCodec::StampRaw(Ptr(result), epoch_);
             Fence<HardEvent::V_MTE3>();
             Deliver(role, t, rawFrames);
         } else if (role) {

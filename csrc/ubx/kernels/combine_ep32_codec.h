@@ -303,6 +303,12 @@ __simd_vf__ inline void StampRaw(__ubuf__ uint8_t* packet, uint32_t epoch)
     StampRawBody(packet, epoch);
 }
 
+__simd_vf__ inline void StampRawStrip(__ubuf__ uint8_t* packets, uint32_t n, uint32_t epoch)
+{
+    for (uint16_t i = 0; i < uint16_t(n); ++i)
+        StampRawBody(packets + i * rawFrames * 512U, epoch);
+}
+
 // The stash is in the last frame. Restore the displaced words in
 // registers in the same VF that decodes the row and consumes the gate.
 __simd_callee__ inline void RestoreWire(__ubuf__ uint8_t* packet, uint32_t frames)
@@ -432,25 +438,6 @@ __simd_vf__ inline void FoldRawPair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, __
 {
     RestoreTrailers(a, b, rawFrames);
     DecodePairBody<false, false, First, Final>(a, b, accum, wa, wb, out);
-}
-// A short half or one-token owner emits BF16 directly into its return
-// slot. Keep the last addition and the displaced trailer words in one VF.
-// The read of the freshly rounded output must follow its vector stores.
-template <bool First, bool Pair>
-__simd_vf__ inline void FinishShortPacket(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, __ubuf__ float* sum,
-                                         float wa, float wb, __ubuf__ uint8_t* packet, uint32_t epoch)
-{
-    auto* out = reinterpret_cast<__ubuf__ uint16_t*>(packet);
-    if constexpr (Pair) {
-        RestoreTrailers(a, b, rawFrames);
-        DecodePairBody<false, false, First, true>(a, b, sum, wa, wb, out);
-    } else {
-        RestoreWire(a, rawFrames);
-        asc_mem_bar(VST_VLD);
-        DecodeBody<First, false, true>(a, sum, wa, false, out);
-    }
-    asc_mem_bar(VST_VLD);
-    StampRawBody(packet, epoch);
 }
 template <bool PackedA, bool PackedB, bool First>
 __simd_vf__ inline void DecodeAddPair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, __ubuf__ float* accum, float wa,

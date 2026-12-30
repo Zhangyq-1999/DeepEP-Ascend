@@ -445,6 +445,7 @@ def core_rows(path, operation, batch, tail, posts=None):
                         out[arrival] = ""
             if dispatch and layout.get("inline_prefix"):
                 out["inline_prefix_rows"] = int(role == "receive" and row[fields[12]] == 1)
+                out["receive_tasks"] = row[fields[37]] if role == "receive" else 0
             if dispatch and layout.get("stripe_prefix"):
                 # Short stripes can delegate their prefix to mirror lanes.
                 limit = 24 if layout.get("mirror_prefix") else 16
@@ -492,6 +493,8 @@ def core_rows(path, operation, batch, tail, posts=None):
                 if layout.get("wire_stream"):
                     # The framed path doesn't exchange routes. Count complete
                     # register pairs separately from cross-host WRITE runs.
+                    read = row["expert_first_read"] if role == "scatter" else 0
+                    out["expert_first_read_us"] = (read - origin) / cycles if read else ""
                     word = row["route_wait_ticks"]
                     out.update(fused_pairs=word & 65535, single_inputs=(word >> 16) & 65535,
                                posts_after_prefetch=word >> 32, route_wait_ticks_us=0,

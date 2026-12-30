@@ -581,7 +581,28 @@ static void checkScatterStrips() {
     }
 }
 
+static void checkShortOutputs() {
+    constexpr unsigned lanes = 28;
+    for (unsigned groups = 1; groups <= 8; ++groups) {
+        unsigned seen = 0;
+        for (unsigned core = 0; core < lanes; ++core) {
+            const unsigned r = OutputLane(core, groups, lanes);
+            assert(r < lanes && !(seen & (1U << r)));
+            seen |= 1U << r;
+            assert((r >= lanes - groups) == (core < groups));
+            for (unsigned total : {0U, 8U, 28U, 29U, 256U, 4096U, 32768U}) {
+                const unsigned n = total > r ? (total - r - 1) / lanes + 1 : 0;
+                assert(r + n * lanes >= total);
+                if (n) assert(r + (n - 1) * lanes < total);
+                if (groups == 5 && core < groups && total == 8) assert(n == 0);
+                if (groups == 5 && core < groups && total == 256) assert(n == 9);
+            }
+        }
+        assert(seen == (1U << lanes) - 1);
+    }
+}
 int main() {
+    checkShortOutputs();
     checkScatterStrips();
     shortTeam();
     embeddedEpoch();

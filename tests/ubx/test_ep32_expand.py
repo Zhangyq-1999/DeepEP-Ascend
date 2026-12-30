@@ -353,12 +353,7 @@ int main() {
             if(c>=8 && c<16){
                 auto stripe=ep32_roce::Producer(remote,c-8,8);
                 auto n=stripe.end-stripe.begin;
-                const unsigned delegated=ep32_roce::ShortPrefix(ctx.num_tokens,remote,n);
-                assert(profile.prefix==(!delegated && holdTail && n<Sim::kSenderLanes ? n/2 : 0));
-            }
-            if(c>=16 && c<24) {
-                auto stripe=ep32_roce::Producer(remote,c-16,8);
-                assert(profile.prefix==ep32_roce::ShortPrefix(ctx.num_tokens,remote,stripe.end-stripe.begin));
+                assert(profile.prefix==(holdTail && n<Sim::kSenderLanes ? n/2 : 0));
             }
 #endif
         }
