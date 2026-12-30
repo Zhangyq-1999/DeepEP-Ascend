@@ -1,0 +1,15 @@
+run_tag=pr117-h4096-sweep-rerun-20261231T0730Z
+source_commit=621167b11cb8335a04504c2b489fa2d4e810f6a1
+world_size=32
+cases=10
+correctness_passed=10/10
+BS=1 dispatch=32.3335 combine=30.6775 correctness=passed
+BS=2 dispatch=33.6047 combine=30.5172 correctness=passed
+BS=4 dispatch=34.5455 combine=30.6900 correctness=passed
+BS=8 dispatch=35.8064 combine=32.4851 correctness=passed
+BS=16 dispatch=37.4141 combine=34.9995 correctness=passed
+BS=32 dispatch=41.5203 combine=39.3598 correctness=passed
+BS=64 dispatch=59.8340 combine=50.2696 correctness=passed
+BS=128 dispatch=88.3361 combine=70.7561 correctness=passed
+BS=256 dispatch=108.2430 combine=105.3481 correctness=passed
+BS=512 dispatch=170.0003 combine=188.9611 correctness=passed
