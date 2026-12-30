@@ -157,21 +157,26 @@ __aicore__ inline void PrepareServerDedupForward(ServerDedupPacketTail tail) {
 // A receiver owns every stride-th output row. Search the immutable
 // inclusive prefix independently, including runs of empty experts.
 template <uint32_t Experts, uint32_t Capacity, uint32_t Stride>
+__simt_callee__ inline void MapReceiveSlot(__ubuf__ const int32_t* prefix,
+        __ubuf__ uint32_t* slots, __ubuf__ uint32_t* pending, uint32_t rank, uint32_t receiver, uint32_t i) {
+    const uint32_t row = receiver + i * Stride;
+    uint32_t lo = 0, hi = Experts;
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) >> 1U;
+        if (uint32_t(prefix[mid]) <= row) lo = mid + 1U;
+        else hi = mid;
+    }
+    const uint32_t previous = lo ? uint32_t(prefix[lo - 1U]) : 0U;
+    const uint32_t region = ((lo + rank) & 31U) * (Experts / 32U) + (lo >> 5U);
+    slots[i] = region * Capacity + row - previous;
+    pending[i] = i;
+}
+
+template <uint32_t Experts, uint32_t Capacity, uint32_t Stride>
 __simt_vf__ __launch_bounds__(256) inline void MapReceiveRows(__ubuf__ const int32_t* prefix,
         __ubuf__ uint32_t* slots, __ubuf__ uint32_t* pending, uint32_t rank, uint32_t receiver, uint32_t n) {
-    for (uint32_t i = threadIdx.x; i < n; i += 256U) {
-        const uint32_t row = receiver + i * Stride;
-        uint32_t lo = 0, hi = Experts;
-        while (lo < hi) {
-            const uint32_t mid = (lo + hi) >> 1U;
-            if (uint32_t(prefix[mid]) <= row) lo = mid + 1U;
-            else hi = mid;
-        }
-        const uint32_t previous = lo ? uint32_t(prefix[lo - 1U]) : 0U;
-        const uint32_t region = ((lo + rank) & 31U) * (Experts / 32U) + (lo >> 5U);
-        slots[i] = region * Capacity + row - previous;
-        pending[i] = i;
-    }
+    for (uint32_t i = threadIdx.x; i < n; i += 256U)
+        MapReceiveSlot<Experts, Capacity, Stride>(prefix, slots, pending, rank, receiver, i);
 }
 
 // Stable physical slot positions and a compact pending list.
@@ -197,6 +202,10 @@ public:
         pending_count_ = count_;
         if (count_ == 0U) return;
 
+        if constexpr (Layout::kLocalPrefix) {
+            // The scan warp has already mapped one output per lane.
+            if (total <= 32U * recv_cores) return;
+        }
         if constexpr (Layout::kEp32RankPrepack) {
             if (count_ > 4U) {
                 asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
@@ -1150,14 +1159,19 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
             count_ub::Store(base + plan.end, reinterpret_cast<__ubuf__ uint8_t*>(work_), 32U, 1U, 0U, true);
             if (bytes) count_ub::Store(base + plan.routeTx, reinterpret_cast<__ubuf__ uint8_t*>(routes_),
                                        bytes, 1U, 0U, true);
-            Sync<PIPE_MTE3, PIPE_S>();
             auto* done = comm::RemoteAddress(view_, peer, countWindow_ + plan.done);
             if (bytes) {
                 aclshmemx_submit_state_t batch{};
                 aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(view_, peer, countWindow_ + plan.routeRx),
                     base + plan.routeTx, scratch, bytes, peer, 0U, 7U, aclshmemx_defer_t(batch));
+                // Defer cannot ring the DB. Retire both local writes just
+                // before submitting the ordered ticket on this same SQ.
+                Sync<PIPE_MTE3, PIPE_S>();
                 aclshmemx_roce_qp_put_nbi(done, base + plan.end, scratch, 32U, peer, 0U, 7U, aclshmemx_submit_t(batch));
-            } else comm::Put(view_, peer, done, base + plan.end, 32U, scratch);
+            } else {
+                Sync<PIPE_MTE3, PIPE_S>();
+                comm::Put(view_, peer, done, base + plan.end, 32U, scratch);
+            }
 #ifdef DEEPEP_EP32_STAGES
             ctx.profile->Detail(64U, ctx.profile->Clock());
             ctx.profile->Detail(65U, bytes);
@@ -3578,9 +3592,10 @@ __aicore__ inline void receiver_export_packet_trace(DispatchContext&, __ubuf__ L
 
 // One contiguous slice per lane. Integer sums preserve empty bins and
 // repeated destinations in the original expert-major, source-minor order.
-template <uint32_t Width>
+template <uint32_t Width, uint32_t Capacity, uint32_t Stride>
 __simt_vf__ __launch_bounds__(32) inline void ScanReceiveCounts(
-        __ubuf__ int32_t* counts, __ubuf__ int64_t* totals, bool publish)
+        __ubuf__ int32_t* counts, __ubuf__ int64_t* totals,
+        __ubuf__ uint32_t* slots, __ubuf__ uint32_t* pending, uint32_t rank, uint32_t receiver)
 {
     const uint32_t lane = threadIdx.x, base = lane * Width;
     int32_t sums[Width], carry = 0;
@@ -3597,10 +3612,16 @@ __simt_vf__ __launch_bounds__(32) inline void ScanReceiveCounts(
     const int32_t before = carry - sums[Width - 1U];
     #pragma unroll
     for (uint32_t j = 0; j < Width; ++j) counts[base + j] = before + sums[j];
-    if (publish) {
+    // A short receive list fits in this warp. The condition is uniform
+    // across all lanes, even when peers have different token counts.
+    const uint32_t total = asc_shfl(carry, 31, 32);
+    const bool map = total <= 32U * Stride;
+    if (!receiver || map) {
         asc_syncthreads();
-        if (lane < Width)
+        if (!receiver && lane < Width)
             totals[lane] = counts[lane * 32U + 31U] - (lane ? counts[lane * 32U - 1U] : 0);
+        if (map && receiver + lane * Stride < total)
+            MapReceiveSlot<Width * 32U, Capacity, Stride>(counts, slots, pending, rank, receiver, lane);
     }
 }
 
@@ -3624,7 +3645,9 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
     if constexpr (Layout::kLocalPrefix) {
         auto* totals = reinterpret_cast<__ubuf__ int64_t*>(ub->count_tx);
         Sync<PIPE_MTE2, PIPE_V>();
-        asc_vf_call<ScanReceiveCounts<experts_ / 32U>>(dim3(32), prefix_, totals, !st.receiver);
+        asc_vf_call<ScanReceiveCounts<experts_ / 32U, Layout::kNumMaxTokensPerRank, recvCoreNum_>>(
+            dim3(32), prefix_, totals, ub->workspace.phases.receiver.task_pos,
+            ub->workspace.phases.receiver.pending_idx, uint32_t(view_.rank), st.receiver);
         if (!st.receiver) {
             Sync<PIPE_V, PIPE_MTE3>();
             count_ub::Store(ctx.send_counts, prefix_, experts_ * sizeof(int32_t));

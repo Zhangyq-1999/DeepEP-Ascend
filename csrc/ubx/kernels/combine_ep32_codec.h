@@ -312,10 +312,10 @@ __simd_vf__ inline void DecodeAddPair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, 
 {
     DecodePairBody<PackedA, PackedB, First>(a, b, accum, wa, wb);
 }
-template <bool PackedA, bool PackedB>
+template <bool PackedA, bool PackedB, bool First>
 __simd_vf__ inline void FinishPair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, __ubuf__ float* accum, float wa,
                                    float wb, __ubuf__ uint16_t* out)
 {
-    DecodePairBody<PackedA, PackedB, false, true>(a, b, accum, wa, wb, out);
+    DecodePairBody<PackedA, PackedB, First, true>(a, b, accum, wa, wb, out);
 }
 }  // namespace UbxCombine::Ep32::WaveCodec

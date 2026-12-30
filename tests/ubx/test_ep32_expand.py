@@ -30,6 +30,7 @@ using namespace deep_ep;
 #define __ubuf__
 #define __gm__
 #define __simt_vf__
+#define __simt_callee__
 #define __launch_bounds__(n)
 #define __popc __builtin_popcount
 #define dim3 unsigned

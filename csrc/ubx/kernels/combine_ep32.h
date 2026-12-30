@@ -24,6 +24,9 @@ namespace trace {
 // Per-role aliases for slots not written by those roles.
 inline constexpr auto prefix_used = prof::packed_members, frame_rows = prof::raw_members;
 inline constexpr auto incremental = prof::expert_last_read;
+// Only senders use the input byte counter. On Gather cores the four
+// fields count relay, owner, paired-tail and resumed subtotal finishes.
+inline constexpr auto subtotal_folds = prof::expert_read_bytes;
 inline constexpr auto advance = prof::partial_tokens, local_early = prof::partial_first_token;
 inline constexpr auto half_multi_bytes = prof::member_polls, half_bytes = prof::tokens;
 inline constexpr auto shared_bytes = prof::partial_begin, index_end = prof::partial_end;
@@ -1241,9 +1244,6 @@ class PairedReduce {
         loaded_ = encoded_ = halfReady_ = halfPacked_ = completeRows_ = 0U;
         frames_ = prefixes_ = 0U;
         directReady_ = 0U;
-        // A short lane gives a Gather team at most one token. Reuse the
-        // K-prefix probe for just its live slots and skip the full-lane VF.
-        if (role >= 2U && DirectTeam() && lane_.step && n <= 4U) return;
         const uint64_t begin = p_->Clock();
         if (!queuedWindow_) IssueWindow(j, role, lane_, routes_);
         Fence<HardEvent::V_S>();
@@ -1506,6 +1506,7 @@ class PairedReduce {
     }
     // Fixed order within each half. Do not wait for an unrelated sender, or
     // for completion of the other 63 tokens in the same wave.
+    template <bool HasTail = false>
     __aicore__ inline void ReduceHalf(uint32_t role, uint32_t row, uint32_t mask, bool first = true)
     {
         if (!mask) return;
@@ -1552,17 +1553,12 @@ class PairedReduce {
             ++pair;
             if (mask) PipeBarrier<PIPE_V>();  // preserve the FP32 sum dependency
         }
-        Fence<HardEvent::V_MTE2>();
-    }
-    __aicore__ inline void Resume(uint32_t role, uint32_t j, uint32_t mask)
-    {
-        const bool held = Saved(role, j);
-        sum_ = ub_[held ? 81920U : 34816U].template ReinterpretCast<float>();
-        ReduceHalf(role, j, mask & ~(held ? heldMask_ : 0U), !held);
-        if (held) {
-            heldMask_ = 0U;
-            heldRow_ = UINT32_MAX;
-        }
+        if constexpr (HasTail) {
+            // The last pair uses the second input slot. After just one
+            // pair, MTE2 may already fill it while V finishes the prefix.
+            if (pair > 1U) Fence<HardEvent::V_MTE2>();
+            PipeBarrier<PIPE_V>();
+        } else Fence<HardEvent::V_MTE2>();
     }
     __aicore__ inline bool Single(uint32_t mask) { return mask && !(mask & (mask - 1U)); }
     __aicore__ inline uint32_t HalfKey(uint32_t role, uint32_t row)
@@ -1584,11 +1580,55 @@ class PairedReduce {
     // Slots 0 and 1 stay live across the next reduction. Slot 2 aliases
     // the input arena and is only used last. One BF16 rounding precedes
     // lossless coding at every batch size. The fallback uses that same row.
-    __aicore__ inline uint32_t IssueSum(uint32_t pos)
+    template <bool First>
+    __aicore__ inline void FinishTwo(LocalTensor<uint8_t> x, LocalTensor<uint8_t> y, bool px, bool py,
+                                     float wx, float wy, __ubuf__ uint16_t* out)
     {
+        if (px && py) WaveCodec::FinishPair<true, true, First>(Ptr(x), Ptr(y), Accum(), wx, wy, out);
+        else if (px) WaveCodec::FinishPair<true, false, First>(Ptr(x), Ptr(y), Accum(), wx, wy, out);
+        else if (py) WaveCodec::FinishPair<false, true, First>(Ptr(x), Ptr(y), Accum(), wx, wy, out);
+        else WaveCodec::FinishPair<false, false, First>(Ptr(x), Ptr(y), Accum(), wx, wy, out);
+    }
+    // A remote half follows every own K slot. Keep unconsumed inputs in
+    // K order and round just once, in the VF that consumes the last pair.
+    // The two tail inputs at 16/24 KiB are disjoint from all three raw
+    // outputs. The third encoder reuses the second input after the VF.
+    __aicore__ inline uint32_t IssueSum(uint32_t role, uint32_t j, uint32_t own, uint32_t other, uint32_t pos)
+    {
+        const bool held = Saved(role, j);
+        sum_ = ub_[held ? 81920U : 34816U].template ReinterpretCast<float>();
+        uint32_t mask = own & ~(held ? heldMask_ : 0U);
+        const uint32_t last = other ? 8U : 31U - uint32_t(__builtin_clz(mask));
+        mask &= ~(1U << last);
+        const bool two = mask != 0U;
+        const uint32_t prev = two ? 31U - uint32_t(__builtin_clz(mask)) : 0U;
+        mask &= ~(1U << prev);
+        if (mask) ReduceHalf<true>(role, j, mask, !held);
+        const bool px = two && LoadMember(role, j, prev, b_);
+        const bool py = other ? LoadHalf(role, j, packet_) : LoadMember(role, j, last, packet_);
+        const float wy = other ? Contribution(j, other) : Weight(j, last);
         auto data = RunRaw(pos);
-        PipeBarrier<PIPE_V>();
-        Cast(data.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, width_);
+        auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(data));
+        Fence<HardEvent::MTE2_V>();
+        if (two) {
+            const float wx = Weight(j, prev);
+            if (!held && !mask) FinishTwo<true>(b_, packet_, px, py, wx, wy, out);
+            else FinishTwo<false>(b_, packet_, px, py, wx, wy, out);
+        } else {
+            // A one-input subtotal is forwarded outside IssueSum. Only
+            // an already accumulated K prefix can leave one operand here.
+            WaveCodec::FinishRow<false>(Ptr(packet_), Accum(), wy, py, out);
+        }
+        Fence<HardEvent::V_MTE2>();
+        if (held) {
+            heldMask_ = 0U;
+            heldRow_ = UINT32_MAX;
+        }
+        if constexpr (Profile) {
+            if (GetBlockIdx() < groupCores)
+                p_->Add(trace::subtotal_folds, (role == 2U ? 65536ULL : 1ULL) |
+                    (uint64_t(two) << 32U) | (uint64_t(held) << 48U));
+        }
         if constexpr (h < 1024U) {
             Fence<HardEvent::V_MTE3>();
             return 0U;
@@ -1625,8 +1665,7 @@ class PairedReduce {
             Fence<HardEvent::MTE2_MTE3>();
             return frames;
         }
-        Resume(role, j, mask);
-        return IssueSum(pos);
+        return IssueSum(role, j, mask, 0U, pos);
     }
     uint32_t halfFormat_ = 0U;
     __aicore__ inline uint32_t StoreHalf(uint32_t role, uint32_t j, uint32_t pos, uint32_t offset,
@@ -1840,16 +1879,6 @@ class PairedReduce {
         } else if (first) WaveCodec::FoldRow<true, true>(Ptr(a_), Accum(), 1.0f, packed);
         else WaveCodec::FoldRow<false, true>(Ptr(a_), Accum(), 1.0f, packed);
     }
-    __aicore__ inline void ReduceHost(uint32_t role, uint32_t j, uint32_t own, uint32_t other)
-    {
-        Resume(role, j, own);
-        if (!other) return;
-        const bool packed = LoadHalf(role, j, a_);
-        Fence<HardEvent::MTE2_V>();
-        if (Single(other)) Fold(a_, !own, packed, Weight(j, __builtin_ctz(other)));
-        else FoldSubtotal(!own, packed);
-        Fence<HardEvent::V_MTE2>();
-    }
     uint32_t joinRow_ = UINT32_MAX;
     __aicore__ inline void FindReturn(uint32_t candidates)
     {
@@ -1878,8 +1907,7 @@ class PairedReduce {
             Fence<HardEvent::MTE2_MTE3>();
             return frames;
         }
-        ReduceHost(2U, j, own, other);
-        return IssueSum(pos);
+        return IssueSum(2U, j, own, other, pos);
     }
     __aicore__ inline uint32_t StoreReturn(uint32_t j, uint32_t pos, uint64_t dst, uint32_t& formats, uint32_t packed)
     {
@@ -2199,10 +2227,7 @@ class PairedReduce {
         auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(result));
         if (pair) {
             const float wa = Contribution(j, other), wb = Contribution(j, remote);
-            if (halfPacked && format != 1U) WaveCodec::FinishPair<true, true>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
-            else if (halfPacked) WaveCodec::FinishPair<true, false>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
-            else if (format != 1U) WaveCodec::FinishPair<false, true>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
-            else WaveCodec::FinishPair<false, false>(Ptr(b_), Ptr(a_), Accum(), wa, wb, out);
+            FinishTwo<false>(b_, a_, halfPacked, format != 1U, wa, wb, out);
         } else if (lastHalf || (width_ == h && remote)) {
             const bool packed = lastHalf ? halfPacked : format != 1U;
             const float w = Contribution(j, lastHalf ? other : remote);

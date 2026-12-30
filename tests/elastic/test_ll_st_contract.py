@@ -1222,12 +1222,14 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     # One two-row run, including a negative signed int64 trace word.
     raw_post = 1250 | (448 << 17) | (200 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
     put(19, init_done=3000, helper_begin=raw_post - (1 << 64),
+        expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 1,
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
     put(19, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
         helper_rows=1 << 16, push_begin=14336, partial_send_first=23000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
         half_sent0=13500, first_wqe=23000, last_wqe=23000, udma_issue_ticks=1200)
     put(33, half_sent0=27, half_sent1=23, half_sent6=3, raw_returns=3, udma_batches=3, udma_quiets=1,
+        expert_read_bytes=32768,
         udma_last_submit=9000, source_begin=11000, output_done=24000, final_tokens=4,
         udma_quiet_begin=25000, udma_quiet_end=28000, udma_quiet_ticks=3000)
     put(40, udma_batches=2, udma_quiets=1, udma_quiet_begin=15000, udma_quiet_end=20000, udma_quiet_ticks=5000,
@@ -1264,6 +1266,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     reporter["write_rows"](path, cores)
     tail, = reporter["combine_tails"](path)
     assert tail["active_qps"] == tail["return_qps"] == 1
+    assert cores[19]["expert_read_bytes"] == 0 and cores[33]["expert_read_bytes"] == 32768
+    assert (tail["fused_relay"], tail["fused_owner"], tail["fused_pairs"], tail["fused_resumed"]) == (1, 2, 2, 1)
     assert tail["last_return_us"] == 22 and tail["return_bytes"] == 14336
     assert tail["scatter_active_sqs"] == tail["scatter_drains"] == 1
     assert tail["scatter_last_so_us"] == 8 and tail["scatter_first_final_us"] == 10

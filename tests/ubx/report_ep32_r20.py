@@ -91,6 +91,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
     probes = row["same_host_peer_mte_bytes"] if not scatter else 0
     member_reads = row["last_wqe" if scatter else "raw_members"]
     progress = row["scatter_read_end_or_prefix_steps"] if not scatter else 0
+    folds = row["expert_read_bytes"] if qp else 0
     runs = row["helper_rows"] if qp else 0
     sizes = [(runs >> (16 * i)) & 65535 for i in range(3)]
     payload = row["push_begin"] if qp else 0
@@ -113,6 +114,8 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         prefix_consumed=row["first_wqe" if scatter else "packed_members"],
         frame_consumed=member_reads & 0xffffffff, ordered_dense_reads=member_reads >> 32,
         incremental_steps=progress & 65535,
+        fused_relay=folds & 65535, fused_owner=(folds >> 16) & 65535,
+        fused_pairs=(folds >> 32) & 65535, fused_resumed=(folds >> 48) & 65535,
         owner_prefetches=(progress >> 16) & 65535, relay_prefetches=(progress >> 32) & 65535,
         prefetch_ready=(progress >> 48) & 65535,
         early_local_inputs=(row["partial_tokens"] >> (0 if scatter else 16)) & 65535,
@@ -131,6 +134,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
     out["half_single"] = out["partial_tokens"] - out["half_packed"] - out["half_raw"]
     out["partial_first_token_us"] = out["partial_last_token_us"] = ""
     if qp:
+        out["expert_read_bytes"] = 0
         out["push_begin_us"] = out["push_end_us"] = ""
         out["udma_issue_ticks_us"] = out["reuse_ticks_us"] = out["helper_rows"] = 0
     if not scatter:
@@ -586,6 +590,8 @@ def combine_tails(path):
                        owner_prefetches=total(owners, "owner_prefetches"),
                        relay_prefetches=total(owners, "relay_prefetches"),
                        prefetch_ready=total(owners, "prefetch_ready"),
+                       fused_relay=total(owners, "fused_relay"), fused_owner=total(owners, "fused_owner"),
+                       fused_pairs=total(owners, "fused_pairs"), fused_resumed=total(owners, "fused_resumed"),
                        gather_member_poll_max_us=edge(owners, "member_poll_ticks_us"),
                        gather_half_tail_us=edge(owners, "half_sent7_us"),
                        last_member_helper_us=edge(rows, "helper_end_us"),
