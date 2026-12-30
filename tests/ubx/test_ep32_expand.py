@@ -78,6 +78,7 @@ constexpr auto compactData() {
 struct Sim {
     using layout_t=Sim;
     static constexpr bool kPairCount=true, kRecordCounts=RECORD_COUNTS, kStreamPaired=false;
+    static constexpr bool kShardPrefix=kRecordCounts;
     static constexpr unsigned kNumTopk=8;
     static constexpr bool DirectStripe(unsigned n) {return n<=128;}
     struct {uint32_t routes[512*8]; alignas(32) uint8_t phases[16384];} workspace;
@@ -85,10 +86,10 @@ struct Sim {
     struct CountLayout {unsigned cntOffset;};
     static constexpr CountLayout kCountLayout{0};
     static constexpr unsigned kEp32Qps=8, kNumMaxTokensPerRank=512, kNumLocalExperts=20;
-    static constexpr unsigned kSenderLanes=5, kNumVecCores=56;
+    static constexpr unsigned kSenderLanes=6, kNumVecCores=56;
     static constexpr auto kData=compactData();
     static constexpr auto kPrepack=ep32_roce::PlanPrepack(kData,512,48);
-    struct {struct {alignas(64) uint8_t wire[5*kData.tokenStride];} sender;} buffers;
+    struct {struct {alignas(64) uint8_t wire[6*kData.tokenStride];} sender;} buffers;
 };
 constexpr auto d=Sim::kData;
 constexpr auto plan=Sim::kPrepack;
@@ -107,7 +108,8 @@ void Store(uint8_t* dst,uint8_t* src,unsigned size,unsigned,unsigned,bool){std::
 }
 struct Profile {
     unsigned Clock(){return 1;}
-    void Detail(unsigned, unsigned){}
+    unsigned lane=0;
+    void Detail(unsigned word, unsigned value) {if(word==14) lane=value;}
     template<int> void Mark(){}
 };
 struct DispatchContext {
@@ -175,6 +177,10 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
     assert(off==DispatchServerDedupDispatchOffset(d,src,peer,e%20,t,32,20,512));
 }
 }
+void post_local_packet(DispatchContext& ctx, unsigned peer, uint64_t off, uint8_t* row, unsigned bytes) {
+    assert((ctx.view.rank >> 4) == (peer >> 4));
+    comm::Packet(ctx.view, peer, ctx.window_offset + off, row, bytes, 7U, false);
+}
 """ + function + r"""
 int main() {
     // Exercise the device mapper with empty runs and more rows per
@@ -238,7 +244,8 @@ int main() {
             assert(row[8]==0x00ff0000);
         }
     }
-    const unsigned batches[][4]={{1,1,1,1},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    const unsigned batches[][4]={{1,1,1,1},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16},
+        {8,9,15,16},{17,22,24,25},{30,31,32,33},{63,64,65,66},{120,126,127,128},{1,128,512,256}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -262,6 +269,11 @@ int main() {
             auto image=role&1 ? plan.mirror+(role/2)*512*pitch : role ? plan.rx : plan.tx;
             for(unsigned t=0;t<count;++t) {
                 auto row=local+image+t*pitch;
+                if(role==2 && Sim::DirectStripe(count)) {
+                    auto* tail=reinterpret_cast<unsigned*>(row+pitch-32);
+                    tail[2]=ep32_roce::GenerationWord(2);
+                    tail[4]=ep32_roce::GenerationWord(0);
+                }
                 auto h=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
                 auto idx=reinterpret_cast<unsigned*>(row+d.relayReadIndexWireOffset);
                 h[0]=src; h[1]=t; h[3]=1; h[4]=h[5]=h[6]=0;
@@ -292,11 +304,31 @@ int main() {
         }
         // Supply the other card's mirror image independently in the receive
         // phase. A send to another rank must not overwrite this rank's RX.
-        for(unsigned c=0;c<28;++c) {
+        unsigned forwarded[128]{}, owners=0;
+        for(unsigned c=0;c<56;++c) {
+            if(c>=28 && (!Sim::kShardPrefix || c<52)) continue;
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
+            profile.lane=0;
             expand_ep32_stripes(ctx,&sim);
+#ifdef DEEPEP_EP32_STAGES
+            if(profile.lane) {
+                ++owners;
+                const unsigned n=(profile.lane>>8)&15U;
+                assert(n && n<=5);
+                for(unsigned i=0;i<n;++i) {
+                    const unsigned t=(profile.lane&255U)+3*i;
+                    assert(t<remote && !forwarded[t]++);
+                }
+            }
+#endif
         }
+#ifdef DEEPEP_EP32_STAGES
+        if(Sim::kShardPrefix && remote<=128) {
+            for(unsigned t=0;t<remote;++t) assert(forwarded[t]==1);
+            assert(owners==std::min(remote,32U));
+        }
+#endif
         for(unsigned i=0;i<16;++i){
             auto* frame=reinterpret_cast<unsigned*>(counts[i]+(rank^16)*20*512);
             unsigned n=actual[(rank^16)>>3];

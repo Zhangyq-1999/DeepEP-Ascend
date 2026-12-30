@@ -1243,6 +1243,30 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         rows = list(reporter["core_rows"](trace, op, 512, 5))
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
 
+    # Paired row issue times must survive a receiver switching back to
+    # the expert-output path. The 8 RDMA lanes do not change ownership.
+    layout = layouts["dispatch"]
+    fields = layout["fields"]
+    records = [[0] * layout["words"] for _ in range(56)]
+    for core, rec in enumerate(records):
+        rec[fields.index("magic")] = layout["magic"]
+        rec[fields.index("kernel_entry")] = 1000
+        rec[fields.index("final_drain_end_PIPE_ALL")] = 51000
+        if core < 8:
+            rec[fields.index("rdma_wqes")] = 1
+    for core, first, seen, issue in ((53, 20, 22000, 24500), (13, 23, 26000, 28500)):
+        records[core][12:15] = [seen, issue, first | (1 << 8) | (2 << 12) | (4 << 18) | (1 << 24)]
+    trace = tmp_path / "rows.json"
+    trace.write_text(json.dumps(dict(layout=layout, rank=7, samples=[records])))
+    rows = list(reporter["core_rows"](trace, "dispatch", 32, 1))
+    assert rows[53]["remote_first_token"] == 20 and rows[53]["remote_self"] == 1
+    assert rows[53]["remote_fm"] == 2 and rows[53]["remote_clos"] == 4
+    csv_path = tmp_path / "lanes.csv"
+    reporter["write_rows"](csv_path, rows)
+    summary, = reporter["dispatch_tails"](csv_path)
+    assert summary["active_qps"] == 8 and summary["remote_lanes"] == summary["remote_tokens"] == 2
+    assert summary["remote_early_lanes"] == 1 and summary["remote_row_last_issue_us"] == 27.5
+
     layout = st.ep32_combine_stage_layout(layouts["combine"])
     assert layout.pop("wire_reference") and layout["single_returns"]
     layout.update(relay_pair_waves=True, prime_qps=8)

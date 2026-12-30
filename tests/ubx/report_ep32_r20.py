@@ -436,6 +436,16 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out[f"member_submit{i}_us"] = out[arrival] if role == "scatter" else ""
                     if role == "scatter":
                         out[arrival] = ""
+            if dispatch and "remote_row_work" in fields:
+                # Only the sharded prefix leaves words 12..14 free.
+                # A task owns first + 3*i before the stripe owner's tail row.
+                work = row["remote_row_work"]
+                n = (work >> 8) & 15 if work < (1 << 28) else 0
+                out.update(remote_first_token=work & 255 if n else "", remote_tokens=n,
+                           remote_fm=(work >> 12) & 63 if n else 0, remote_clos=(work >> 18) & 63 if n else 0,
+                           remote_self=(work >> 24) & 15 if n else 0,
+                           remote_row_seen_us=(row["remote_row_seen"] - origin) / cycles if n else "",
+                           remote_row_issue_us=(row["remote_row_issue"] - origin) / cycles if n else "")
             if dispatch and layout.get("direct_stripes"):
                 # Word 30 doubles as a mirror timestamp on non-receivers.
                 recv = role == "receive"
@@ -655,6 +665,16 @@ def dispatch_tails(path):
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
+            if "remote_tokens" in rows[0]:
+                lanes = [r for r in rows if int(r["remote_tokens"])]
+                first = [float(r["remote_row_seen_us"]) for r in lanes]
+                issued = [float(r["remote_row_issue_us"]) for r in lanes]
+                out.update(remote_lanes=len(lanes), remote_tokens=sum(int(r["remote_tokens"]) for r in lanes),
+                           remote_row_first_seen_us=min(first, default=""),
+                           remote_row_last_seen_us=max(first, default=""),
+                           remote_row_first_issue_us=min(issued, default=""),
+                           remote_row_last_issue_us=max(issued, default=""),
+                           remote_early_lanes=sum(t < max(first) for t in issued))
             if "paired_wire_bytes" in rows[0]:
                 out["paired_wire_bytes"] = sum(int(r["paired_wire_bytes"]) for r in paired_senders)
                 out["stripe_ticket_bytes"] = sum(int(r["stripe_ticket_bytes"]) for r in rows if int(r["core"]) < 8)

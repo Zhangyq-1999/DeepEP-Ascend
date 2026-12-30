@@ -2591,6 +2591,14 @@ __simd_vf__ inline void PairedCountRecords(__ubuf__ int32_t* ids, uint32_t entri
     }
 }
 
+// Direct expansion has already selected the receiving host. Both the
+// expert packet and the opposite half's ticket are local peer writes.
+__aicore__ inline void post_local_packet(DispatchContext& ctx, uint32_t peer, uint64_t offset,
+                                         __ubuf__ uint8_t* data, uint32_t bytes)
+{
+    count_ub::Store(ctx.view.peer_ptr(peer) + ctx.window_offset + offset, data, bytes, 1U, 0U, true);
+}
+
 // A stripe has four consumers. The two primary consumers (local TX and paired
 // RX) mirror a token at most once to the other eight-rank group on this host.
 // The valid bitmap covers holes and an entirely empty remote half.
@@ -2753,6 +2761,110 @@ __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub
     }
 }
 
+// The first hit on a destination owns its wire image. The receiver
+// expands any other slots from that same image, including masked routes.
+template <class Layout>
+__aicore__ inline void send_expert_row(DispatchContext& ctx, __ubuf__ uint8_t* row, uint32_t source,
+                                       uint32_t& fm, uint32_t& clos, uint32_t& self)
+{
+    using L = typename Layout::layout_t;
+    constexpr auto data = L::kData;
+    constexpr uint32_t stride = data.tokenStride, experts = L::kNumLocalExperts;
+    constexpr uint32_t header = data.headerWireOffset;
+    const uint32_t rank = ctx.view.rank;
+    auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(row + header);
+    auto* idx = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
+    uint32_t sent = 0U;
+    for (uint32_t j = 0U; j < hdr[5]; ++j) {
+        const uint32_t entry = idx[j * 2U], expert = ep32_roce::RouteExpert(entry), peer = expert / experts;
+        if (((peer ^ rank) & 16U) || (sent & (1U << peer))) continue;
+        sent |= 1U << peer;
+        const auto off = DispatchServerDedupDispatchOffset(data, source, peer, expert % experts,
+            ep32_roce::RouteOrdinal(entry), 32U, experts, Layout::kNumMaxTokensPerRank);
+        post_local_packet(ctx, peer, off, row, stride);
+#ifdef DEEPEP_EP32_STAGES
+        if (rank == peer) ++self;
+        else if ((rank ^ peer) < 4U) ++fm;
+        else ++clos;
+#endif
+    }
+}
+
+#ifdef DEEPEP_EP32_STAGES
+// The sharded prefix skips the old cum-sum stages (words 12..14).
+// A core may also forward its local stripe, so keep remote traffic separate.
+__aicore__ inline void record_remote_rows(DispatchContext& ctx, uint32_t first, uint32_t n,
+                                          uint32_t fm, uint32_t clos, uint32_t self)
+{
+    ctx.profile->Detail(13U, ctx.profile->Clock());
+    ctx.profile->Detail(14U, first | (n << 8U) | (fm << 12U) | (clos << 18U) | (self << 24U));
+}
+#endif
+
+// Read the paired source's count even on uneven batches. QP0 always
+// publishes a directory, independent of the local source and mirror.
+template <class Layout>
+__aicore__ inline void forward_remote_prefix(DispatchContext& ctx, __ubuf__ Layout* ub, uint32_t qp, uint32_t lane,
+                                             uint32_t& localFm, uint32_t& localClos, uint32_t& localSelf)
+{
+    using L = typename Layout::layout_t;
+    constexpr auto plan = Layout::kPrepack;
+    constexpr uint32_t stride = L::kData.tokenStride;
+    auto* local = ctx.view.local_ptr() + ctx.window_offset;
+    auto* wire = ub->buffers.sender.wire;
+    auto* probe = wire + (Layout::kSenderLanes - 1U) * stride;
+    auto* tag = reinterpret_cast<__ubuf__ uint32_t*>(probe);
+    do {
+        asc_copy_gm2ub_align(probe, local + plan.done, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        Sync<PIPE_MTE2, PIPE_S>();
+    } while (tag[0] != ctx.magic || tag[2] != ~ctx.magic);
+    const uint32_t count = tag[1];
+    if (!Layout::DirectStripe(count)) return;
+    const auto stripe = ep32_roce::Producer(count, qp, Layout::kEp32Qps);
+    const uint32_t first = stripe.begin + lane;
+    if (first + 1U >= stripe.end) return;
+
+    // Each of three helpers owns every third row before the last.
+    // At most five live rows (16 per stripe); no UB slot is recycled.
+    // Each record ends with its own epoch in the last 512 B packet.
+    auto* src = local + plan.rx + uint64_t(first) * stride;
+    uint32_t fm = 0U, clos = 0U, self = 0U, rows = 0U;
+    asc_copy_gm2ub_align(probe, src + stride - 32U, 1U, 32U, 0U, 0U, false,
+                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+    for (uint32_t t = first; t + 1U < stripe.end; t += 3U) {
+        for (;;) {
+            Sync<PIPE_MTE2, PIPE_S>();
+            if (ep32_roce::CurrentStripe(tag[2], tag[4], ctx.magic)) break;
+            asc_copy_gm2ub_align(probe, src + stride - 32U, 1U, 32U, 0U, 0U, false,
+                                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        }
+        auto* row = wire + rows * stride;
+        asc_copy_gm2ub_align(row, src, 1U, stride, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+#ifdef DEEPEP_EP32_STAGES
+        if (!rows) ctx.profile->Detail(12U, ctx.profile->Clock());
+#endif
+        Sync<PIPE_MTE2, PIPE_S>();
+        if (t + 4U < stripe.end) {
+            src += 3U * stride;
+            asc_copy_gm2ub_align(probe, src + stride - 32U, 1U, 32U, 0U, 0U, false,
+                                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        }
+        Sync<PIPE_S, PIPE_MTE3>();
+        send_expert_row<Layout>(ctx, row, ctx.view.rank ^ 16U, fm, clos, self);
+        ++rows;
+    }
+#ifdef DEEPEP_EP32_STAGES
+    record_remote_rows(ctx, first, rows, fm, clos, self);
+    localFm += fm;
+    localClos += clos;
+    localSelf += self;
+#endif
+    // Only mirror and receive owners reuse the wire area.
+    if (ctx.core.index < 24U || ctx.core.index >= 52U) Sync<PIPE_MTE3, PIPE_MTE2>();
+}
+
 // Direct fanout for a short source. Only the header and K directory
 // cross to the opposite local reducer. Expert packets never bounce there.
 // The receiver expands repeated destinations using the existing slot planes.
@@ -2764,13 +2876,16 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
 {
     using L = typename Layout::layout_t;
     constexpr auto data = L::kData;
-    constexpr uint32_t stride = uint32_t(data.tokenStride), experts = L::kNumLocalExperts;
+    constexpr uint32_t stride = uint32_t(data.tokenStride);
     constexpr uint32_t header = data.headerWireOffset;
     constexpr uint32_t meta = data.relayReadIndexWireOffset - header + 64U;
     const uint32_t rank = ctx.view.rank, other = rank ^ 8U, source = rank ^ (role << 3U);
     auto* src = ctx.view.local_ptr() + ctx.window_offset + input;
     auto* dst = ctx.view.peer_ptr(other) + ctx.window_offset;
     auto* wire = ub->buffers.sender.wire;
+    // Only the stripe owner sends the last row and publishes folds.
+    // Earlier rows are already assigned to independent remote readers.
+    const bool remoteOwner = Layout::kShardPrefix && role == 2U;
     uint64_t foldTicks = 0U;
     // Reserve a private ticket in the last wire lane. The mirror reads
     // headers only, so its completion does not depend on expert fanout.
@@ -2781,11 +2896,23 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         const uint32_t end = math::min<uint32_t>(first + window, stripe.end);
         const uint32_t rows = end - first;
         if (rows) {
-            const uint32_t bytes = rows * stride;
-            asc_copy_gm2ub_align(wire, src + uint64_t(first) * stride, 1U, bytes, 0U, 0U, false,
-                                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+            const uint32_t prefix = remoteOwner ? rows - uint32_t(end == stripe.end) : 0U;
+            if (prefix)
+                asc_copy_gm2ub_align(wire + header, src + uint64_t(first) * stride + header, prefix, meta,
+                                     0U, 0U, false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+            if (prefix < rows) {
+                const uint32_t bytes = (rows - prefix) * stride;
+                asc_copy_gm2ub_align(wire + prefix * stride, src + uint64_t(first + prefix) * stride,
+                                     1U, bytes, 0U, 0U, false, asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+            }
             Sync<PIPE_MTE2, PIPE_S>();
             Sync<PIPE_S, PIPE_MTE3>();
+            if (remoteOwner && end == stripe.end) {
+                send_expert_row<Layout>(ctx, wire + prefix * stride, source, fm, clos, self);
+#ifdef DEEPEP_EP32_STAGES
+                record_remote_rows(ctx, end - 1U, 1U, fm, clos, self);
+#endif
+            }
             asc_copy_ub2gm_align(dst + image + first * stride + header, wire + header, rows, meta,
                                  asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
         }
@@ -2796,31 +2923,16 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
             mark[1] = count;
             mark[2] = ~ctx.magic;
             Sync<PIPE_S, PIPE_MTE3>();
-            comm::Packet(ctx.view, other, ctx.window_offset + done, ticket, 32U, 7U, false);
+            post_local_packet(ctx, other, done, ticket, 32U);
         }
         // Empty stripes publish the length too, with no expert or fold rows.
         if (!rows) {
             Sync<PIPE_MTE3, PIPE_MTE2>();
             break;
         }
-        for (uint32_t i = first; i < end; ++i) {
-            auto* row = wire + (i - first) * stride;
-            auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(row + header);
-            auto* idx = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
-            uint32_t sent = 0U;
-            for (uint32_t j = 0U; j < hdr[5]; ++j) {
-                const uint32_t entry = idx[j * 2U], expert = ep32_roce::RouteExpert(entry), peer = expert / experts;
-                if (((peer ^ rank) & 16U) || (sent & (1U << peer))) continue;
-                sent |= 1U << peer;
-                const auto off = DispatchServerDedupDispatchOffset(data, source, peer, expert % experts,
-                    ep32_roce::RouteOrdinal(entry), 32U, experts, Layout::kNumMaxTokensPerRank);
-                comm::Packet(ctx.view, peer, ctx.window_offset + off, row, stride, 7U, false);
-#ifdef DEEPEP_EP32_STAGES
-                if (rank == peer) ++self;
-                else if ((rank ^ peer) < 4U) ++fm;
-                else ++clos;
-#endif
-            }
+        if (!remoteOwner) {
+            for (uint32_t i = first; i < end; ++i)
+                send_expert_row<Layout>(ctx, wire + (i - first) * stride, source, fm, clos, self);
         }
         // The fold's V -> MTE3 -> MTE2 chain also retires all outbound
         // packet reads before the next window can overwrite these lanes.
@@ -2854,11 +2966,21 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
     ep32_roce::Fanout<Layout, DispatchContext> fanout{ctx, ub};
     constexpr uint32_t workers = decltype(fanout)::supported
         ? math::min<uint32_t>(senders, Layout::kNumVecCores - 32U) : senders;
-    if (ctx.core.index >= workers) return;
 #else
-    constexpr uint32_t workers = senders;
+    constexpr uint32_t workers = Layout::kShardPrefix ? 24U : senders;
 #endif
-    for (uint32_t task = ctx.core.index; task < 4U * qps; task += workers) {
+    // QP owners 8..15 retain count, last row and fold publication.
+    // 24..27 and 52..55 cover the first row, 16..23 the second.
+    // 0..7 borrow their local fanout slots for the third. No helper posts RDMA.
+    const uint32_t core = ctx.core.index;
+    for (uint32_t task = core; ; task += workers) {
+        if constexpr (Layout::kShardPrefix) {
+            // Run in the gap before a mirror wait. The 0..7 senders
+            // complete their local stripe first, including on ragged ranks.
+            if ((task == core + workers && core < qps) || (task == core && core >= 16U))
+                forward_remote_prefix(ctx, ub, core & 7U, core < qps ? 2U : uint32_t(core < 24U), fm, clos, self);
+        }
+        if (core >= workers || task >= 4U * qps) break;
         const uint32_t qp = task % qps, role = ep32_roce::ExpandRole(task);
         const bool mirror = (role & 1U) != 0U;
         const uint32_t host = role >> 1U, source = rank ^ (role << 3U);
@@ -2921,6 +3043,10 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
         if (direct) {
+#ifdef DEEPEP_EP32_STAGES
+            if (Layout::kShardPrefix && role == 2U && stripe.begin != stripe.end)
+                ctx.profile->Detail(12U, ctx.profile->Clock());
+#endif
             if (mirror || stripe.begin == stripe.end)
                 save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
             if (!mirror) {
@@ -4209,31 +4335,35 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
         count_send<ub_layout_t>(context, ub, count_state);
         profile_state.Mark<7>();
     }
-    if (sender_core) {
-        if constexpr (ub_layout_t::kEp32RankPrepack) {
-            if (sender_state.use_ep32_relay) {
-                expand_ep32_stripes<ub_layout_t>(context, ub);
-                // Paired counts, routes and stripes use banked NBI sources.
-                // HNS polls for credits internally. Other layouts still
-                // need to retire their independent count/relay requests.
-                if constexpr (!ub_layout_t::kPairCount) {
-                    if (core.index < ub_layout_t::kEp32Qps) {
-                        const uint32_t peer = uint32_t(context.view.rank) ^ ub_layout_t::kRelayPeerStride;
+    if constexpr (ub_layout_t::kEp32RankPrepack) {
+        // The four borrowed receivers finish forwarding before the
+        // prefix scan reuses their sender buffers.
+        if (sender_state.use_ep32_relay && (sender_core || (ub_layout_t::kShardPrefix && core.index >= 52U))) {
+            expand_ep32_stripes<ub_layout_t>(context, ub);
+            // Paired counts, routes and stripes use banked NBI sources.
+            // HNS polls for credits internally. Other layouts still
+            // need to retire their independent count/relay requests.
+            if constexpr (!ub_layout_t::kPairCount) {
+                if (core.index < ub_layout_t::kEp32Qps) {
+                    const uint32_t peer = uint32_t(context.view.rank) ^ ub_layout_t::kRelayPeerStride;
 #ifdef DEEPEP_EP32_STAGES
-                        profile_state.Detail(107U, profile_state.Clock());
+                    profile_state.Detail(107U, profile_state.Clock());
 #endif
-                        comm::Quiet(peer, sender_state.rdma_workspace + (ub_layout_t::kStreamPaired ? 768U : 512U));
+                    comm::Quiet(peer, sender_state.rdma_workspace + (ub_layout_t::kStreamPaired ? 768U : 512U));
 #ifdef DEEPEP_EP32_STAGES
-                        profile_state.Detail(113U, profile_state.Clock());
+                    profile_state.Detail(113U, profile_state.Clock());
 #endif
-                        context.retirement.Completed(peer);
-                    }
+                    context.retirement.Completed(peer);
                 }
             }
-        } else if constexpr (ub_layout_t::kSameCardRelay && !ub_layout_t::kEp32TwoByEight) {
+        }
+    } else if constexpr (ub_layout_t::kSameCardRelay && !ub_layout_t::kEp32TwoByEight) {
+        if (sender_core) {
             same_card_send_done<ub_layout_t>(context, ub);
             same_card_relay<ub_layout_t>(context, ub);
         }
+    }
+    if (sender_core) {
         profile_state.Mark<9>();
     } else {
         profile_state.Mark<10>();
