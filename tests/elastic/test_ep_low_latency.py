@@ -2156,7 +2156,7 @@ def dispatch_stage_layout(native):
         "expanded_rows", "mirror_rows", "rx_last_ready", "quantized_rows"
     ]
     return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000, direct_stripes=True,
-                auto_roce=True, embedded_count=True)
+                auto_roce=True, embedded_count=True, shard_prefix=True)
 
 
 def ep32_combine_stage_layout(layout):
@@ -2172,7 +2172,7 @@ def ep32_combine_stage_layout(layout):
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
-                return_supply=True, ready_pairs=True, prime_qps=8, embedded_epoch=True, auto_roce=True,
+                return_supply=True, ready_pairs=True, prime_qps=8, embedded_epoch=True, auto_roce=True, short_probes=True,
                 fields=[names.get(key, key) for key in layout["fields"]])
 
 

@@ -351,7 +351,14 @@ struct ReduceLayout {
     // seven padding words per lane, and a private final ready record.
     static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
     static constexpr uint64_t soloTx = sharedIndex + 32ULL * shardStride;
-    static constexpr uint64_t end = soloTx + 16ULL * rows * txStride;
+    // Short half rows use their own generation-tagged slots. Never probe
+    // a trailer previously occupied by arbitrary unmarked BF16 payload.
+    static constexpr uint64_t shortHalf = soloTx + 16ULL * rows * txStride;
+    static constexpr uint64_t end = shortHalf + 2ULL * 32U * frameStride;
+    static constexpr __aicore__ __forceinline__ uint64_t HalfFrame(uint32_t role, uint32_t token)
+    {
+        return shortHalf + ((role >> 1U) * 32U + token) * frameStride;
+    }
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;

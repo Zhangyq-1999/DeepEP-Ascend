@@ -366,6 +366,18 @@ def core_rows(path, operation, batch, tail, posts=None):
             out = dict(bs=batch, rank=trace["rank"], iteration=iteration, core=core, role=role,
                        last_core=int(row[end] == last), entry_cycle=row[begin],
                        start_us=(row[begin] - origin) / cycles, end_us=(row[end] - origin) / cycles)
+            if not dispatch and layout.get("short_probes"):
+                # Only wave 0 can produce output for <=32 local tokens. In
+                # those launches the remaining seven words describe probes.
+                short = [0] * 7
+                if batch <= 32:
+                    for i in range(7):
+                        key = f"final_end{i + 1}"
+                        short[i], row[key] = row[key], 0
+                out.update(short_polls=short[0], short_inputs=short[1],
+                           short_forwarded=short[5], short_prefetches=short[6])
+                for key, value in zip(("short_first_probe", "short_owner_ready", "short_half_ready"), short[2:5]):
+                    out[key + "_us"] = (value - origin) / cycles if value else ""
             for key in marks:
                 out[key + "_us"] = (row[key] - origin) / cycles if row[key] else ""
             if not dispatch and "udma_quiet_begin" in fields:
@@ -681,6 +693,11 @@ def combine_tails(path):
                        final_first_us=edge(rows, "final_first_token_us", min),
                        final_last_us=edge(rows, "final_last_token_us"),
                        output_done_us=edge(rows, "output_done_us"))
+            if "short_polls" in rows[0]:
+                for field in ("short_polls", "short_inputs", "short_forwarded", "short_prefetches"):
+                    out[field] = total(rows, field)
+                for field in ("short_first_probe_us", "short_owner_ready_us", "short_half_ready_us"):
+                    out[field] = edge(owners, field, min)
             writers = [r for r in rows if int(r.get("final_tokens") or 0)]
             out["final_workers"] = len(writers)
             out["final_rows"] = total(writers, "final_tokens")
