@@ -1,0 +1,116 @@
+EP32 R59 (short-fanout) checks
+run=12301847_957lqk40 tag=ep32-short-fanout-r59-20261231T0210Z commit=71ee23184a8b6e4d714ab664ad1ba37a0d65cf96
+OK   JIT/launch headers equal on all 32 loaded_rank entries: 32
+OK   loaded library hashes equal on both nodes: {'_C.cpython-311-x86_64-linux-gnu.so': '80dff65e4d3ef663169331fe599a461daedde375ee95d262e53ba2ff444bea4d', 'libdeepep_kernels.so': '56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1', 'libshmem.so': 'cf5a6b4dd2696f1d71640c56a47e25094605fb1bf9c67835e617aff0d826c421', 'aclshmem_bootstrap_config_store.so': '057047dde0831eae8a1604109b8728085fce98398b14476f4aa6c07a9abe43e5'}
+OK   wheel sha differs per node as built: node0 92cb0516.. / node1 bec0e6cd..
+OK   workers import from isolated per-run temp dirs: 2 roots
+OK   node0 lock inode unchanged: 66309:173015098
+OK   node1 lock inode unchanged: 66307:159913091
+OK   both nodes launched simultaneously: gap <=10s (0 s at 2026-12-31T02:45:41+08:00)
+OK   summary.status completed: completed
+OK   summary world_size 32: 32
+OK   3 results for BS 1/32/512: 3
+OK   BS1 correctness passed: passed
+OK   BS1 combine_input=dispatch: dispatch
+OK   BS1 config H4096 E640 K8 M512 shared_smooth bf16: {"B": 1, "H": 4096, "M": 512, "do_cpu_sync": false, "dtype": "bf16", "fp8_scale_dtype": "int32", "num_experts": 640, "num_topk": 8, "smooth": "shared"}
+OK   BS1 route normal: normal
+OK   BS1 dispatch waits_verified=10: 10
+OK   BS1 dispatch profiled_replay=0: 0
+OK   BS1 combine waits_verified=10: 10
+OK   BS1 combine profiled_replay=0: 0
+OK   BS32 correctness passed: passed
+OK   BS32 combine_input=dispatch: dispatch
+OK   BS32 config H4096 E640 K8 M512 shared_smooth bf16: {"B": 32, "H": 4096, "M": 512, "do_cpu_sync": false, "dtype": "bf16", "fp8_scale_dtype": "int32", "num_experts": 640, "num_topk": 8, "smooth": "shared"}
+OK   BS32 route normal: normal
+OK   BS32 dispatch waits_verified=10: 10
+OK   BS32 dispatch profiled_replay=0: 0
+OK   BS32 combine waits_verified=10: 10
+OK   BS32 combine profiled_replay=0: 0
+OK   BS512 correctness passed: passed
+OK   BS512 combine_input=dispatch: dispatch
+OK   BS512 config H4096 E640 K8 M512 shared_smooth bf16: {"B": 512, "H": 4096, "M": 512, "do_cpu_sync": false, "dtype": "bf16", "fp8_scale_dtype": "int32", "num_experts": 640, "num_topk": 8, "smooth": "shared"}
+OK   BS512 route normal: normal
+OK   BS512 dispatch waits_verified=10: 10
+OK   BS512 dispatch profiled_replay=0: 0
+OK   BS512 combine waits_verified=10: 10
+OK   BS512 combine profiled_replay=0: 0
+OK   evidence cache.json count 384: 384
+OK   evidence clock_alignment.json count 384: 384
+OK   evidence replay_00.json count 384: 384
+OK   evidence stages_00.json count 192: 192
+OK   all stages_00.json valid JSON: 192
+OK   384/384 clock alignment records verified: verified 384 fail 0 model_valid_samples 189..192
+OK   cache mode full on 384/384: {'full': 384}
+OK   activation refill bytes BS1_dispatch_clean == 8192: min=8192 max=8192
+OK   activation refill bytes BS1_dispatch_stages == 8192: min=8192 max=8192
+OK   activation refill bytes BS1_combine_clean == 65536: min=65536 max=65536
+OK   activation refill bytes BS1_combine_stages == 65536: min=65536 max=65536
+OK   activation refill bytes BS32_dispatch_clean == 262144: min=262144 max=262144
+OK   activation refill bytes BS32_dispatch_stages == 262144: min=262144 max=262144
+OK   activation refill bytes BS32_combine_clean == 2097152: min=2097152 max=2097152
+OK   activation refill bytes BS32_combine_stages == 2097152: min=2097152 max=2097152
+OK   activation refill bytes BS512_dispatch_clean == 4194304: min=4194304 max=4194304
+OK   activation refill bytes BS512_dispatch_stages == 4194304: min=4194304 max=4194304
+OK   activation refill bytes BS512_combine_clean == 33554432: min=33554432 max=33554432
+OK   activation refill bytes BS512_combine_stages == 33554432: min=33554432 max=33554432
+OK   four-source fold checks 960: 3 BS x 32 ranks x 10 replay outputs; correctness passed and waits_verified=10
+OK   BS1 dispatch active_qps == 1 on 160/160: mean=1.000000 min=1.0 max=1.0
+OK   BS1 dispatch paired_wqes == 2 on 160/160: mean=2.000000 min=2.0 max=2.0
+OK   BS1 dispatch paired_wire_bytes == 5120 on 160/160: mean=5120.000000 min=5120.0 max=5120.0
+OK   BS1 dispatch local_route_bytes == 704 on 160/160: mean=704.000000 min=704.0 max=704.0
+OK   BS1 dispatch quantized_rows == 1 on 160/160: mean=1.000000 min=1.0 max=1.0
+OK   BS1 dispatch explicit_roce_quiets=0: 0
+OK   BS32 dispatch active_qps == 8 on 160/160: mean=8.000000 min=8.0 max=8.0
+OK   BS32 dispatch paired_wqes == 9 on 160/160: mean=9.000000 min=9.0 max=9.0
+OK   BS32 dispatch paired_wire_bytes == 148992 on 160/160: mean=148992.000000 min=148992.0 max=148992.0
+OK   BS32 dispatch local_route_bytes == 8192 on 160/160: mean=8192.000000 min=8192.0 max=8192.0
+OK   BS32 dispatch quantized_rows == 32 on 160/160: mean=32.000000 min=32.0 max=32.0
+OK   BS32 dispatch explicit_roce_quiets=0: 0
+OK   BS512 dispatch active_qps == 8 on 160/160: mean=8.000000 min=8.0 max=8.0
+OK   BS512 dispatch paired_wqes == 48 on 160/160: mean=48.000000 min=48.0 max=48.0
+OK   BS512 dispatch paired_wire_bytes == 2386176 on 160/160: mean=2386176.000000 min=2386176.0 max=2386176.0
+OK   BS512 dispatch local_route_bytes == 0 on 160/160: mean=0.000000 min=0.0 max=0.0
+OK   BS512 dispatch quantized_rows == 512 on 160/160: mean=512.000000 min=512.0 max=512.0
+OK   BS512 dispatch explicit_roce_quiets=0: 0
+OK   BS512 three-phase rdma_phase0_post_us present on 160/160: mean=14.6971 n=160
+OK   BS512 three-phase rdma_phase1_post_us present on 160/160: mean=17.5914 n=160
+OK   BS512 three-phase rdma_phase2_post_us present on 160/160: mean=19.6082 n=160
+OK   BS32 cores 16-23 each prefix_fanout_rows=2 on 1280 rows: 1280 rows
+OK   BS32 cores 8-15 prefix_fanout_rows=0 on 1280 rows: 1280 rows
+OK   BS1 no prefix fanout core rows nonzero: 0
+OK   BS512 no prefix fanout core rows nonzero: 0
+OK   BS32 tail prefix_fanout_lanes=8 prefix_fanout_rows=16 on 160/160: True
+OK   BS1 cores 8-23 FM/Clos/self rows+bytes equal to R58: {'fm_payload_bytes': 622080.0, 'clos_payload_bytes': 2188800.0, 'self_payload_bytes': 184320.0, 'udma_expert_rows': 0, 'mirror_rows': 0}
+OK   BS32 cores 8-23 FM/Clos/self rows+bytes equal to R58: {'fm_payload_bytes': 17925120.0, 'clos_payload_bytes': 70202880.0, 'self_payload_bytes': 6151680.0, 'udma_expert_rows': 0, 'mirror_rows': 0}
+OK   BS512 cores 8-23 FM/Clos/self rows+bytes equal to R58: {'fm_payload_bytes': 570631680.0, 'clos_payload_bytes': 753500160.0, 'self_payload_bytes': 186416640.0, 'udma_expert_rows': 287355.0, 'mirror_rows': 81920.0}
+OK   BS1 combine return_wqes_eq_single: True
+OK   BS1 combine return_wqes_eq_owner_rows: True
+OK   BS1 combine single_eq_owner_rows: True
+OK   BS1 combine pair_posts_all_zero: True
+OK   BS1 combine solo_rows_all_zero: True
+OK   BS1 combine explicit_roce_quiets_zero: True
+OK   BS32 combine return_wqes_eq_single: True
+OK   BS32 combine return_wqes_eq_owner_rows: True
+OK   BS32 combine single_eq_owner_rows: True
+OK   BS32 combine pair_posts_all_zero: True
+OK   BS32 combine solo_rows_all_zero: True
+OK   BS32 combine explicit_roce_quiets_zero: True
+OK   BS512 combine return_wqes_eq_single: True
+OK   BS512 combine return_wqes_eq_owner_rows: True
+OK   BS512 combine single_eq_owner_rows: True
+OK   BS512 combine pair_posts_all_zero: True
+OK   BS512 combine solo_rows_all_zero: True
+OK   BS512 combine explicit_roce_quiets_zero: True
+OK   roce_posts rows=1 for every request: all rows=1
+OK   roce_posts counts BS1/32/512 = 160/5115/81790: {"1": 160, "32": 5115, "512": 81790}
+OK   BS512 max 16 rows per QP per card-iter: {"1": 1, "32": 1, "512": 16}
+OK   roce_posts count == return_wqes on 160/160 each BS: {"1": "160/160", "32": "160/160", "512": "160/160"}
+OK   final_rows == valid length on 160/160 each BS: final_rows constant 1/32/512 for BS1/32/512
+FAIL acceptance BS1 dispatch fail: clean=32.2539 target=31.462 margin=+0.7919
+FAIL acceptance BS1 combine fail: clean=34.0932 target=30.324 margin=+3.7692
+FAIL acceptance BS32 dispatch fail: clean=41.5456 target=36.417 margin=+5.1286
+FAIL acceptance BS32 combine fail: clean=44.1428 target=39.341 margin=+4.8018
+OK   acceptance BS512 dispatch pass: clean=172.6480 target=203.713 margin=-31.0650
+OK   acceptance BS512 combine pass: clean=194.0531 target=200.0 margin=-5.9469
+
+SUMMARY 108/112 OK
