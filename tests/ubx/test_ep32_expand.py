@@ -261,7 +261,7 @@ int main() {
             assert(row[8]==0x00ff0000);
         }
     }
-    const unsigned batches[][4]={{1,1,1,1},{9,17,25,32},{24,18,15,6},{0,32,1,33},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    const unsigned batches[][4]={{1,1,1,1},{8,9,32,31},{9,17,25,32},{32,33,512,1},{32,17,0,31},{31,0,32,9},{24,18,15,6},{0,32,1,33},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -346,13 +346,19 @@ int main() {
         for(unsigned c=0;c<28;++c) {
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
+            profile.prefix=0;
             holdTail=(rank&1) && c>=8 && c<16 && Sim::DirectStripe(remote);
             expand_ep32_stripes(ctx,&sim);
 #ifdef DEEPEP_EP32_STAGES
             if(c>=8 && c<16){
                 auto stripe=ep32_roce::Producer(remote,c-8,8);
                 auto n=stripe.end-stripe.begin;
-                assert(profile.prefix==(holdTail && n<Sim::kSenderLanes ? n/2 : 0));
+                const unsigned delegated=ep32_roce::ShortPrefix(ctx.num_tokens,remote,n);
+                assert(profile.prefix==(!delegated && holdTail && n<Sim::kSenderLanes ? n/2 : 0));
+            }
+            if(c>=16 && c<24) {
+                auto stripe=ep32_roce::Producer(remote,c-16,8);
+                assert(profile.prefix==ep32_roce::ShortPrefix(ctx.num_tokens,remote,stripe.end-stripe.begin));
             }
 #endif
         }

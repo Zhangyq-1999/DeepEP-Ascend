@@ -2873,6 +2873,51 @@ __aicore__ inline void fanout_short_rows(DispatchContext& ctx, __ubuf__ uint8_t*
     }
 }
 
+// The remote mirror consumer is idle until the opposite half publishes
+// its fold. Use that interval to deliver the front of the incoming stripe.
+// The mirror's own source can have a different length, so use the paired
+// directory and the in-band generation of the last row in this prefix.
+template <class Layout>
+__aicore__ inline void forward_short_prefix(DispatchContext& ctx, __ubuf__ Layout* ub, uint32_t qp,
+                                            uint32_t& fm, uint32_t& clos, uint32_t& self)
+{
+    constexpr auto plan = Layout::kPrepack;
+    constexpr uint32_t stride = Layout::layout_t::kData.tokenStride;
+    auto* local = ctx.view.local_ptr() + ctx.window_offset;
+    auto* wire = ub->buffers.sender.wire;
+    auto* ticket = reinterpret_cast<__ubuf__ const uint32_t*>(wire);
+    do {
+        asc_copy_gm2ub_align(wire, local + plan.done, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        Sync<PIPE_MTE2, PIPE_S>();
+    } while (ticket[0] != ctx.magic || ticket[2] != ~ctx.magic);
+    const uint32_t source = ticket[1];
+    const auto stripe = ep32_roce::Producer(source, qp, Layout::kEp32Qps);
+    const uint32_t rows = ep32_roce::ShortPrefix(ctx.num_tokens, source, stripe.end - stripe.begin);
+    if (!rows) return;
+    auto* start = local + plan.rx + uint64_t(stripe.begin) * stride;
+    const uint32_t bytes = rows * stride;
+    do {
+        asc_copy_gm2ub_align(wire, start + bytes - 32U, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+        Sync<PIPE_MTE2, PIPE_S>();
+    } while (!ep32_roce::CurrentStripe(ticket[2], ticket[4], ctx.magic));
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Value<14>(rows);
+    ctx.profile->Mark<12>();
+#endif
+    // Keep lane zero available for the subsequent mirror ticket poll.
+    auto* packets = wire + stride;
+    asc_copy_gm2ub_align(packets, start, 1U, bytes, 0U, 0U, false,
+                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+    Sync<PIPE_MTE2, PIPE_S>();
+    Sync<PIPE_S, PIPE_MTE3>();
+    fanout_short_rows<Layout>(ctx, packets, uint32_t(ctx.view.rank) ^ 16U, rows, fm, clos, self);
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Mark<13>();
+#endif
+}
+
 // Direct fanout for a short source. Only the header and K directory
 // cross to the opposite local reducer. Expert packets never bounce there.
 // The receiver expands repeated destinations using the existing slot planes.
@@ -2880,7 +2925,7 @@ template <class Layout>
 __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         uint32_t role, uint32_t qp, uint32_t count, ep32_roce::Stripe stripe,
         uint64_t input, uint64_t image, uint64_t done,
-        uint32_t early, uint32_t& fm, uint32_t& clos, uint32_t& self)
+        uint32_t early, uint32_t delegated, uint32_t& fm, uint32_t& clos, uint32_t& self)
 {
     using L = typename Layout::layout_t;
     constexpr auto data = L::kData;
@@ -2927,6 +2972,13 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(117U, ctx.profile->Clock());
 #endif
+            }
+            if (delegated) {
+                // The other lane sends these activations. Only the K directory
+                // and header enter our full-stripe fold, at their original pitch.
+                asc_copy_gm2ub_align(wire + header, start + header, delegated, meta, 0U, 0U, false,
+                                     asc_load_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+                early = delegated;
             }
             const uint32_t bytes = (rows - early) * stride;
             asc_copy_gm2ub_align(wire + early * stride, start + early * stride, 1U, bytes, 0U, 0U, false,
@@ -3005,6 +3057,9 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         const uint64_t done = plan.mirrorDone + uint64_t(host * qps + qp) * 512U;
         const uint64_t image = plan.mirror + uint64_t(host) * capacity * stride;
         const uint64_t input = mirror ? image : (host ? plan.rx : plan.tx);
+        const bool assist = Layout::kPairCount && workers >= 3U * qps && Layout::kSenderLanes >= 5U &&
+                            ctx.num_tokens > qps && ctx.num_tokens <= 4U * qps;
+        if (assist && role == 3U) forward_short_prefix<Layout>(ctx, ub, qp, fm, clos, self);
         uint32_t count = ctx.num_tokens;
         uint64_t valid = 0U;
         if (role) {
@@ -3028,6 +3083,11 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         }
         const bool direct = Layout::DirectStripe(count);
         const auto stripe = direct ? ep32_roce::Producer(count, qp, qps) : ep32_roce::Partition(count, qp);
+        // A long mirror may reuse the prefix lanes. Short mirrors only
+        // touch lane zero and the disjoint fold workspace.
+        if (assist && role == 3U && count > 32U) Sync<PIPE_MTE3, PIPE_MTE2>();
+        const uint32_t delegated = assist && role == 2U ?
+            ep32_roce::ShortPrefix(ctx.num_tokens, count, stripe.end - stripe.begin) : 0U;
         uint32_t early = 0U;
         if constexpr (Layout::kPairCount) {
             if (role == 2U) {
@@ -3039,7 +3099,7 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
                 // a single-window stripe. A ready tail keeps the one-load path.
                 const uint32_t n = stripe.end - stripe.begin;
                 const bool probe = direct && n;
-                const uint32_t split = n < Layout::kSenderLanes ? n / 2U : 0U;
+                const uint32_t split = !delegated && n < Layout::kSenderLanes ? n / 2U : 0U;
                 const uint32_t pitch = split ? (n - split) * stride : 32U;
                 auto* at = local + input + uint64_t(split ? stripe.begin + split : stripe.end) * stride - 32U;
                 auto* sample = wire + Layout::kPairCountBytes;
@@ -3077,7 +3137,7 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
             } else if (mirror || stripe.begin == stripe.end)
                 save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
             if (!mirror) {
-                short_fanout<Layout>(ctx, ub, role, qp, count, stripe, input, image, done, early, fm, clos, self);
+                short_fanout<Layout>(ctx, ub, role, qp, count, stripe, input, image, done, early, delegated, fm, clos, self);
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(94U, ctx.profile->Clock());
                 constexpr uint32_t headerBytes = data.relayReadIndexWireOffset - data.headerWireOffset + 64U;
@@ -3568,6 +3628,12 @@ __aicore__ inline void receiver_issue_load(DispatchContext& ctx, __ubuf__ Layout
             asc_sync_wait(PIPE_MTE2, PIPE_MTE3, event_t(lane));
             asc_copy_ub2gm_align(ctx.expand_x + uint64_t(row) * bytes, wire, 1U, bytes,
                                  asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, bytes, math::align(bytes, 32U));
+            // The scale has exactly the same readiness and destination
+            // index as the activation. Do not wait for alias resolution.
+            constexpr uint32_t scale = uint32_t(data_.scaleBytes);
+            asc_copy_ub2gm_align(ctx.dynamic_scales + uint64_t(row) * scale, wire + data_.quantCount,
+                                 1U, scale, asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM,
+                                 scale, math::align(scale, 32U));
         }
     }
 }
@@ -3740,7 +3806,7 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
                                  reinterpret_cast<__ubuf__ uint8_t*>(wire), 1U, hiddenBytes_,
                                  asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, hiddenBytes_,
                                  math::align(hiddenBytes_, 32U));
-        if (wireFp8_)
+        if (wireFp8_ && !earlyActivation)
             asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(dynamicScales_ + uint64_t(row) * data_.scaleBytes),
                                  reinterpret_cast<__ubuf__ uint8_t*>(wire + data_.quantCount), 1U,
                                  uint32_t(data_.scaleBytes), asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM,

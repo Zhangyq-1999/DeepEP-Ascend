@@ -446,8 +446,9 @@ def core_rows(path, operation, batch, tail, posts=None):
             if dispatch and layout.get("inline_prefix"):
                 out["inline_prefix_rows"] = int(role == "receive" and row[fields[12]] == 1)
             if dispatch and layout.get("stripe_prefix"):
-                # Only the paired stripe owners use 12..14 as prefix records.
-                n = row[fields[14]] if 8 <= core < 16 else 0
+                # Short stripes can delegate their prefix to mirror lanes.
+                limit = 24 if layout.get("mirror_prefix") else 16
+                n = row[fields[14]] if 8 <= core < limit else 0
                 out.update(prefix_fanout_rows=n,
                            prefix_fanout_seen_us=(row[fields[12]] - origin) / cycles if n else "",
                            prefix_fanout_issue_us=(row[fields[13]] - origin) / cycles if n else "")
@@ -692,7 +693,7 @@ def dispatch_tails(path):
             if "inline_prefix_rows" in rows[0]:
                 out["inline_prefix_rows"] = sum(int(r["inline_prefix_rows"]) for r in receivers)
             if "prefix_fanout_rows" in rows[0]:
-                early = [r for r in paired if int(r["prefix_fanout_rows"])]
+                early = [r for r in rows if int(r["prefix_fanout_rows"])]
                 out.update(prefix_fanout_lanes=len(early),
                            prefix_fanout_rows=sum(int(r["prefix_fanout_rows"]) for r in early),
                            prefix_fanout_first_us=min((float(r["prefix_fanout_seen_us"]) for r in early), default=""),

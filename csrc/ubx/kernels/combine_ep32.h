@@ -3524,7 +3524,10 @@ class PairedReduce {
                 const float w2 = WireGate(row, map, role, k2);
                 auto* next = Ptr(WireSlot(s2));
                 WaitFlag<HardEvent::MTE2_V>(s2);
-                if (n == rawFrames) {
+                if (raw && done && !bits && n == rawFrames) {
+                    if (fresh) WaveCodec::FinishShortPacket<true, true>(input, next, sum, weight, w2, Ptr(result), epoch_);
+                    else WaveCodec::FinishShortPacket<false, true>(input, next, sum, weight, w2, Ptr(result), epoch_);
+                } else if (n == rawFrames) {
                     // The raw layout is fixed. Restore both trailers and
                     // consume the pair inside one VF, with no pipe barrier.
                     if (done && !bits) {
@@ -3553,7 +3556,10 @@ class PairedReduce {
                 }
                 p_->Add(prof::route_wait_ticks);
             } else {
-                if (done && !bits) {
+                if (raw && done && !bits && n == rawFrames) {
+                    // A single initial contribution was forwarded above.
+                    WaveCodec::FinishShortPacket<false, false>(input, input, sum, weight, 0.0f, Ptr(result), epoch_);
+                } else if (done && !bits) {
                     if (fresh) WaveCodec::ConsumeWire<true, true>(input, sum, weight, n, out);
                     else WaveCodec::ConsumeWire<false, true>(input, sum, weight, n, out);
                 } else {
@@ -3563,12 +3569,16 @@ class PairedReduce {
                 SetFlag<HardEvent::V_MTE2>(s);
                 p_->Add(prof::route_wait_ticks, 1U << 16U);
             }
+            // Mixed lengths can supply a compressed last input even for
+            // a short result. Keep its original decode and framing order.
+            if (raw && done && !bits && n != rawFrames) {
+                PipeBarrier<PIPE_V>();
+                WaveCodec::StampRaw(Ptr(result), epoch_);
+            }
             fresh = false;
         }
         if (!done) return;
         if (raw) {
-            PipeBarrier<PIPE_V>();
-            WaveCodec::StampRaw(Ptr(result), epoch_);
             Fence<HardEvent::V_MTE3>();
             Deliver(role, t, rawFrames);
         } else if (role) {
