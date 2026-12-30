@@ -2186,11 +2186,10 @@ class PairedReduce {
     {
         return role >= 2U && h >= 1024U && DirectTeam() && !lane_.step;
     }
-    __aicore__ __attribute__((noinline)) void RelayRow(uint32_t j)
+    __aicore__ __attribute__((noinline)) void RelayRow(uint32_t j, uint32_t slot)
     {
         const uint32_t mask = Mask(j, 3U);
-        ReleaseHalf();
-        auto row = RunRaw(1U);
+        auto row = RunRaw(slot);
         uint32_t count = rawFrames;
         bool forward = false;
         if (Single(mask)) {
@@ -2204,16 +2203,16 @@ class PairedReduce {
                 Fence<HardEvent::MTE2_V>();
             }
         } else {
-            Resume(3U, j, mask, 1U);
+            Resume(3U, j, mask, slot);
             PipeBarrier<PIPE_V>();
             if (activeBs_ < 256U || j >= 8U) {
-                WaveCodec::Encode<false, true>(Ptr(row), Ptr(RunPacket(1U)),
-                    reinterpret_cast<__ubuf__ uint32_t*>(Format(1U).GetPhyAddr()), epoch_);
+                WaveCodec::Encode<false, true>(Ptr(row), Ptr(RunPacket(slot)),
+                    reinterpret_cast<__ubuf__ uint32_t*>(Format(slot).GetPhyAddr()), epoch_);
                 const uint64_t start = p_->Clock();
                 Fence<HardEvent::V_S>();
-                count = WaveCodec::FrameLength(WaveCodec::body + Format(1U).GetValue(0));
+                count = WaveCodec::FrameLength(WaveCodec::body + Format(slot).GetValue(0));
                 p_->Elapsed(prof::encode_ticks, start);
-                if (count != rawFrames) row = RunPacket(1U);
+                if (count != rawFrames) row = RunPacket(slot);
             }
         }
         if (!forward) {
@@ -2224,8 +2223,6 @@ class PairedReduce {
         const uint32_t bytes = count * 512U;
         DataCopy(Gm(rank_ ^ 8U, L::RelayFrame(lane_.token(j))), row, bytes);
         p_->Add(trace::frame_rows, 1ULL << 48U);
-        SetFlag<HardEvent::MTE3_S>(2U);
-        halfLive_ = true;
         if constexpr (Profile) {
             if (!Single(mask)) {
                 p_->Add(count == rawFrames ? trace::half_raw : trace::half_packed);
@@ -2484,8 +2481,22 @@ class PairedReduce {
             return;
         }
         if (FramedRelay(role)) {
-            RelayRow(j);
-            work.Finish(j & ~7U, 1U << (j & 7U));
+            // Keep an already-ready pair on the same turn. The owner
+            // can then combine both returns without waiting for a sibling.
+            const uint32_t first = j & ~7U;
+            const bool pair = activeBs_ >= 256U && L::CanPair(j, work.Rows(first) & completeRows_);
+            ReleaseHalf();
+            if (pair) {
+                RelayRow(j, 0U);
+                SetFlag<HardEvent::MTE3_S>(2U);
+            }
+            RelayRow(j + uint32_t(pair), 1U);
+            // Retire slot zero only after preparing slot one. The owner
+            // can immediately reuse zero while the second write is live.
+            if (pair) WaitFlag<HardEvent::MTE3_S>(2U);
+            SetFlag<HardEvent::MTE3_S>(2U);
+            halfLive_ = true;
+            work.Finish(first, (pair ? 3U : 1U) << (j & 7U));
             return;
         }
         const uint32_t key = HalfKey(role, j), offset = key * L::raw, first = j & ~7U;
