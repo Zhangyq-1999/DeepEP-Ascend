@@ -507,9 +507,9 @@ __simd_vf__ inline void count_init_records_vf(__ubuf__ uint32_t* records, uint32
     }
 }
 
-template <bool Floating>
+template <bool Floating, bool KeepCounts = false>
 __simd_vf__ inline void count_gather_sum_vf(__ubuf__ uint32_t* out, __ubuf__ uint32_t* records, uint32_t count,
-                                            int32_t word) {
+                                            int32_t word, __ubuf__ uint32_t* counts = nullptr) {
     const auto all = asc_create_mask_b32(PAT_ALL);
     uint32_t one_word = 1U;
     const auto one = asc_update_mask_b32(one_word);
@@ -522,6 +522,12 @@ __simd_vf__ inline void count_gather_sum_vf(__ubuf__ uint32_t* out, __ubuf__ uin
         const auto active = asc_update_mask_b32(remaining);
         vector_uint32_t input = asc_gather(records + offset * 8U, reinterpret_cast<vector_uint32_t&>(index), active),
                         part;
+        if constexpr (KeepCounts) {
+            vector_int32_t next;
+            asc_add_scalar(next, index, 1, all);
+            const auto values = asc_gather(records + offset * 8U, reinterpret_cast<vector_uint32_t&>(next), active);
+            asc_storealign(counts + offset, values, active);
+        }
         if constexpr (Floating) {
             asc_reduce_sum(reinterpret_cast<vector_float&>(part), reinterpret_cast<vector_float&>(input), active);
             asc_add(reinterpret_cast<vector_float&>(total), reinterpret_cast<vector_float&>(total),
@@ -812,6 +818,9 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
         kPairCountBytes + 256U <= layout_t::kNumCountWorkBytes &&
         kPairCountBytes + 32U <= kSenderLanes * kTokenStride &&
         kPrepack.end + 2U * kEp32Qps * kPairCountBytes <= kRelayData.relayOffset + kRelayData.relayBytes;
+    // Both local counts and paired fanout arrive as aligned 32 B MTE
+    // records. Each record carries its own valid word beside the count.
+    static constexpr bool kRecordCounts = kPairCount && kLocalPrefix;
     static constexpr __aicore__ inline bool DirectStripe(uint32_t n) {
         return kPairCount && n <= 128U;
     }
@@ -1001,6 +1010,7 @@ __aicore__ inline void count_slots(DispatchContext& ctx, __ubuf__ Layout* ub, Co
     (void)st;
 }
 
+template <bool WithCommit>
 __aicore__ inline void count_pack_local_wire(DispatchContext& ctx, __ubuf__ uint32_t* records, uint32_t count) {
     constexpr uint32_t UB_ALIGN_DATA_COUNT = 8U;
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
@@ -1017,9 +1027,11 @@ __aicore__ inline void count_pack_local_wire(DispatchContext& ctx, __ubuf__ uint
         records[target] = 0x3f800000U;
         records[target + 1U] = value;
     }
-    for (uint32_t block = 0; block < CountWireBytes(count); block += kLlCountWireBlockBytes)
-        for (uint32_t word = 0; word < UB_ALIGN_DATA_COUNT; ++word)
-            records[(block + kLlCountWireFlagOffset) / sizeof(int32_t) + word] = 0x3f800000U;
+    if constexpr (WithCommit) {
+        for (uint32_t block = 0; block < CountWireBytes(count); block += kLlCountWireBlockBytes)
+            for (uint32_t word = 0; word < UB_ALIGN_DATA_COUNT; ++word)
+                records[(block + kLlCountWireFlagOffset) / sizeof(int32_t) + word] = 0x3f800000U;
+    }
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
     if (profile_) {
         profile_->CountBoundary<16, true>();
@@ -1278,7 +1290,7 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
 #endif
     if (count) {
         count_slots(ctx, ub, st, records_, start, count, packedFrames_, false);
-        if (packedFrames_) count_pack_local_wire(ctx, records_, count);
+        if (packedFrames_) count_pack_local_wire<!Layout::kRecordCounts>(ctx, records_, count);
     }
 
     // 5. Scalar 填好的记录通过 MTE3 写到目标专家所属 rank。
@@ -1510,7 +1522,7 @@ __aicore__ inline void count_wait_dispatch(DispatchContext& ctx, __ubuf__ Layout
         trap();
         return;
     }
-    if (packedFrames_) {
+    if (packedFrames_ && !Layout::kRecordCounts) {
         compareTarget = static_cast<float>(readPlan.expectedFlagSum);
     }
 
@@ -1521,12 +1533,17 @@ __aicore__ inline void count_wait_dispatch(DispatchContext& ctx, __ubuf__ Layout
 #endif
     while (sumOfFlag != compareTarget) {
         if (packedFrames_) {
-            ReadCountFrames(snapshot_, stateGM_, readPlan, false);
+            ReadCountFrames(snapshot_, stateGM_, readPlan, Layout::kRecordCounts);
         } else
             Load(snapshot_, stateGM_ + startStatusIndex_ * kEpServerDedupCountGmStride, UB_ALIGN, recStatusNumPerCore_,
                  kEpServerDedupCountGmStride - UB_ALIGN);
         Sync<PIPE_MTE2, PIPE_V>();
-        if (packedFrames_) {
+        if constexpr (Layout::kRecordCounts) {
+            // Word 0 is exactly 1.0f even for an empty expert. Word 1 is
+            // the integer count from that same record, never part of the sum.
+            count_gather_sum_vf<true, true>(scalar_ + 8U, snapshot_, recStatusNumPerCore_, 0,
+                                            ub->workspace.phases.count.dense);
+        } else if (packedFrames_) {
             Sum<true>(scalar_ + 8U, snapshot_, recStatusNumPerCore_ * UB_ALIGN_DATA_COUNT);
         } else {
             count_gather_sum_vf<true>(scalar_ + 8U, snapshot_, recStatusNumPerCore_, 0);
@@ -1550,6 +1567,12 @@ __aicore__ inline void count_wait_dispatch(DispatchContext& ctx, __ubuf__ Layout
     }
     if (profile_) profile_->Mark<25>();  // w25: count_ready_poll_end_after_V_S
 
+    if constexpr (Layout::kRecordCounts) {
+        Sync<PIPE_V, PIPE_MTE3>();
+        Store(st.recv_cnt_workspace_gm + startStatusIndex_ * sizeof(uint32_t),
+              ub->workspace.phases.count.dense, recStatusNumPerCore_ * sizeof(uint32_t));
+        return;
+    }
     if (packedFrames_) {
         // Commit acquired: load the actual dense records, preserving the old
         // logical expert/source ordering for prefix sums and Receiver metadata.
@@ -2570,8 +2593,8 @@ __simd_vf__ inline void PairedCountRecords(__ubuf__ int32_t* ids, uint32_t entri
 // RX) mirror a token at most once to the other eight-rank group on this host.
 // The valid bitmap covers holes and an entirely empty remote half.
 // The source posted both counts on this stripe's SQ before its ordered
-// directory (or short-stripe) ticket. Publish the legacy local commit only
-// after both MTE3 bodies are visible, without waiting on another rank.
+// directory (or short-stripe) ticket. Paired readers consume the same
+// 32 B record for readiness and data, without a second remote commit.
 template <class Layout>
 __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layout* ub, uint32_t qp, uint32_t count) {
     auto* wire = ub->buffers.sender.wire;
@@ -2613,11 +2636,12 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
     }
     count_ub::Store(a, wire, half, 1U, 0U, true);
     count_ub::Store(b, wire + half, half, 1U, 0U, true);
-    Sync<PIPE_MTE3, PIPE_S>();
-    Sync<PIPE_S, PIPE_MTE3>();
-    // Each first record carries the identical ready word as a commit.
-    count_ub::Store(a + half, wire, 32U, 1U, 0U, true);
-    count_ub::Store(b + half, wire + half, 32U, 1U, 0U, true);
+    if constexpr (!Layout::kRecordCounts) {
+        Sync<PIPE_MTE3, PIPE_S>();
+        Sync<PIPE_S, PIPE_MTE3>();
+        count_ub::Store(a + half, wire, 32U, 1U, 0U, true);
+        count_ub::Store(b + half, wire + half, 32U, 1U, 0U, true);
+    }
     Sync<PIPE_MTE3, PIPE_MTE2>();
 #ifdef DEEPEP_EP32_STAGES
     ctx.profile->Detail(83U, ctx.profile->Clock());

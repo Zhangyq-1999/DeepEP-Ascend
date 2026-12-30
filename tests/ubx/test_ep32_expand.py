@@ -8,7 +8,8 @@ import pytest
 
 
 @pytest.mark.parametrize("stages", [False, True])
-def test_expansion(tmp_path, stages):
+@pytest.mark.parametrize("record_counts", [False, True])
+def test_expansion(tmp_path, stages, record_counts):
     compiler = shutil.which("c++")
     if not compiler:
         pytest.skip("Requires C++17")
@@ -76,7 +77,7 @@ constexpr auto compactData() {
 }
 struct Sim {
     using layout_t=Sim;
-    static constexpr bool kPairCount=true;
+    static constexpr bool kPairCount=true, kRecordCounts=RECORD_COUNTS;
     static constexpr unsigned kNumTopk=8;
     static constexpr bool DirectStripe(unsigned n) {return n<=128;}
     struct {uint32_t routes[512*8]; alignas(32) uint8_t phases[16384];} workspace;
@@ -302,7 +303,7 @@ int main() {
                 assert(frame[8*j]==0x3f800000);
                 assert(frame[8*j+1]==(Sim::DirectStripe(n)?frequency:20*i+j));
             }
-            assert(frame[8*20]==0x3f800000);
+            assert(frame[8*20]==(Sim::kRecordCounts ? 0U : 0x3f800000U));
         }
         for(unsigned role=0;role<4;++role) {
             unsigned src=rank^(role*8);
@@ -351,5 +352,5 @@ int main() {
     source.write_text(test)
     exe = tmp_path / "expand"
     subprocess.run([compiler, "-std=c++17", "-O2", *(["-DDEEPEP_EP32_STAGES"] if stages else []),
-                    "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
+                    f"-DRECORD_COUNTS={int(record_counts)}", "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True, timeout=10)
