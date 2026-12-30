@@ -346,6 +346,20 @@ __simt_vf__ __launch_bounds__(32) inline void FrameMask(__ubuf__ uint32_t* flags
         (flags[8U * i + 6U] != epoch || flags[8U * i + 7U] != flags[7]));
     if (!i) flags[0] = legal && !misses ? n : 0U;
 }
+// One warp per short row validates every 512 B generation, including
+// the last frame holding the displaced bytes. No last-frame-only test.
+__simt_vf__ __launch_bounds__(128) inline void CheckReturnFrames(__ubuf__ uint32_t* flags,
+                                                              uint32_t rows, uint32_t epoch)
+{
+    const uint32_t row = threadIdx.x >> 5U, lane = threadIdx.x & 31U;
+    if (row >= rows) return;
+    auto* group = flags + row * 17U * 8U;
+    const uint32_t last = group[7], n = last ^ ~epoch;
+    const bool legal = (n >= 12U && n <= 15U) || n == 17U;
+    const uint32_t misses = asc_ballot(legal && lane < n &&
+        (group[lane * 8U + 6U] != epoch || group[lane * 8U + 7U] != last));
+    if (!lane) flags[544U + row] = legal && !misses ? (n == 17U ? 1U : n) : 0U;
+}
 __simt_vf__ __launch_bounds__(32) inline void UnstampFrames(__ubuf__ uint32_t* data,
         __ubuf__ const uint32_t* last, uint32_t n)
 {
@@ -2006,6 +2020,57 @@ class PairedReduce {
     // The 56-AIV shape has one physical QP per block. Each of the
     // four teams owns disjoint rows in a common eight-token window.
     __aicore__ inline bool DirectTeam() { return GetBlockNum() == 56U; }
+    __aicore__ inline bool FramedReturn() {
+        return h == 4096U && DirectTeam() && lane_.step == lanes;
+    }
+    // Each short QP owns at most one token. Keep its packet in the
+    // symmetric TX bank until the ordinary per-SQ Quiet at kernel exit.
+    __aicore__ inline void PostFramed(uint32_t j)
+    {
+        const uint32_t peer = rank_ ^ 16U;
+        const uint32_t off = lane_.ReturnSlot(j) * L::frameStride;
+        auto data = RunRaw(0U);
+        uint32_t n = rawFrames;
+        if (PrepareReturn(j, 0U) == UINT32_MAX) {
+            const uint64_t wait = p_->Clock();
+            WaitFlag<HardEvent::V_S>(4U);
+            n = WaveCodec::FrameLength(WaveCodec::body + Format(0U).GetValue(0));
+            if constexpr (Profile) {
+                returnWait_ = p_->Clock() - wait;
+                p_->Add(prof::encode_ticks, returnWait_);
+            }
+            WaitFlag<HardEvent::V_MTE3>(4U);
+            if (n != rawFrames) data = RunPacket(0U);
+            PipeBarrier<PIPE_V>();
+        } else {
+            // All short remote members enter the owner uncompressed.
+            Fence<HardEvent::MTE2_V>();
+        }
+        asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data)), n, epoch_);
+        Fence<HardEvent::V_MTE3>();
+        const uint32_t bytes = n * 512U;
+        DataCopy(Payload(rank_, L::shortTx + off), data, bytes);
+        const uint64_t begin = p_->Clock();
+        auto* target = UbxTransport::RemoteAddress(args_, peer, bank_ + L::shortRx + off);
+        auto* src = args_->peerMems[rank_] + bank_ + L::shortTx + off;
+        Fence<HardEvent::MTE3_S>();
+        p_->Elapsed(trace::stage_fence_ticks, begin);
+        aclshmemx_roce_qp_put_nbi(target, src, Ptr(scratch_[issued_]), bytes, peer, GetBlockIdx(), 7U);
+        issued_ += 320U;
+        p_->Elapsed(trace::udma_issue_ticks, begin);
+        p_->First(prof::first_wqe);
+        p_->Last(prof::last_wqe);
+        p_->Add(prof::cross_host_rdma_bytes, bytes);
+        p_->Add(prof::rdma_packets);
+        p_->Add(n == rawFrames ? prof::raw_returns : prof::packed_returns);
+        if constexpr (Profile) {
+            TracePost(begin, p_->Clock(), bytes, 1U);
+            p_->Add(trace::returns_bytes, bytes);
+            p_->Add(trace::return_runs, 1U);
+            p_->First(prof::partial_send_first);
+            p_->Last(prof::partial_send_last);
+        }
+    }
     __aicore__ inline void ProduceRun(Pending& work, uint64_t original, uint32_t j, uint32_t limit,
                                       RouteSet& relay)
     {
@@ -2019,6 +2084,13 @@ class PairedReduce {
         if constexpr (Profile) {
             supplyBegin_ = p_->Clock();
             returnWait_ = 0U;
+        }
+        if (FramedReturn()) {
+            work.Finish(first, 1U << (j & 7U));
+            PostFramed(j);
+            PrefetchOther(relay, 3U);
+            WaveEnd(prof::subtotal_post0, first / 8U);
+            return;
         }
         do {
             const uint32_t bit = 1U << (r & 7U);
@@ -2137,6 +2209,33 @@ class PairedReduce {
     __aicore__ inline void ObserveRuns(Returns& runs, uint32_t first, uint32_t count)
     {
         const uint64_t start = p_->Clock();
+        if (FramedReturn()) {
+            // A short lane has at most four rows. The prior StartWave VF
+            // has already handed the decoded member state to LocalRows.
+            static_assert(snapshotUb + 544U * 4U + 32U <= 160U * 1024U);
+            auto snapshot = ub_[snapshotUb];
+            const uint32_t base = lane_.ReturnSlot(first) * L::frameStride;
+            Fence<HardEvent::S_MTE2>();
+            DataCopy(snapshot, Gm(rank_, L::shortRx + base + 480U),
+                     DataCopyParams{uint16_t(count * 17U), 1U, 15U, 0U});
+            Fence<HardEvent::MTE2_V>();
+            asc_vf_call<CheckReturnFrames>(dim3(count * 32U),
+                reinterpret_cast<__ubuf__ uint32_t*>(Ptr(snapshot)), count, epoch_);
+            Fence<HardEvent::V_S>();
+            auto decoded = snapshot.template ReinterpretCast<uint32_t>();
+            for (uint32_t i = 0; i < count; ++i) {
+                if (wire::RunFormat(runs.formats, i)) continue;
+                const uint32_t f = decoded.GetValue(544U + i);
+                if (!f) continue;
+                runs.formats |= f << (4U * i);
+                runs.offset[i] = base + i * L::frameStride;
+                WaveEnd(prof::subtotal_seen0, first / 8U);
+                p_->First(prof::remote_ready_first);
+                p_->Last(prof::remote_ready_last);
+            }
+            p_->Elapsed(prof::final_poll_ticks, start);
+            return;
+        }
         auto record = ub_[flagScratch].template ReinterpretCast<uint32_t>();
         Fence<HardEvent::S_MTE2>();
         DataCopy(ub_[flagScratch], Gm(rank_, L::rxFlag + lane_.ReturnSlot(first) * 32U), count * 32U);
@@ -2232,7 +2331,14 @@ class PairedReduce {
         }
         if (remote) {
             if (!format) return false;
-            DataCopy(a_, Payload(rank_, L::rx + runs.offset[i]), wire::RowBytes(format, width_));
+            if (FramedReturn()) {
+                const uint32_t n = format == 1U ? rawFrames : format;
+                DataCopy(a_, Payload(rank_, L::shortRx + runs.offset[i]), n * 512U);
+                Fence<HardEvent::MTE2_V>();
+                asc_vf_call<UnstampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(a_)),
+                    reinterpret_cast<__ubuf__ const uint32_t*>(Ptr(a_[(n - 1U) * 512U])), n);
+                PipeBarrier<PIPE_V>();
+            } else DataCopy(a_, Payload(rank_, L::rx + runs.offset[i]), wire::RowBytes(format, width_));
         }
         if (remote || lastHalf) Fence<HardEvent::MTE2_V>();
         if (busy & (1U << (slot & 1U))) WaitFlag<HardEvent::MTE3_V>(slot & 1U);

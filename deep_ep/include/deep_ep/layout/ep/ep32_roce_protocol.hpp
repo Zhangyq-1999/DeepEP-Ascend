@@ -273,7 +273,11 @@ struct ReduceLayout {
     // Per shard: 4096 jobs, two directory words per lane, up to
     // seven padding words per lane, and a private final ready record.
     static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
-    static constexpr uint64_t end = sharedIndex + 32ULL * shardStride;
+    // Framed short returns never alias a previous long raw row. Each
+    // bank retains its own immutable sender and receiver slots.
+    static constexpr uint64_t shortTx = sharedIndex + 32ULL * shardStride;
+    static constexpr uint64_t shortRx = shortTx + 32ULL * frameStride;
+    static constexpr uint64_t end = shortRx + 32ULL * frameStride;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;
