@@ -37,11 +37,18 @@ struct EpServerDedupCountLayout {
     // 完成标记必须保持“写列、读行、清本行”的转置结构：每个核只读自己那一行，
     // 清理对其它核不可见。合并成共享槽位会让清理影响他核读取，需要额外的 epoch。
     uint64_t cumsumFlagOffset;
-    uint64_t prefixOffset;  // One shared, read-only prefix begins here.
-    uint64_t prefixStride;  // Retained replica reservation: keep control offsets/capacity unchanged.
+    uint64_t prefixOffset;   // One shared, read-only prefix begins here.
+    uint64_t prefixStride;   // Retained replica reservation: keep control offsets/capacity unchanged.
     uint64_t counterOffset;  // Retired counter: preserve its reserved layout, never read/write it.
     uint64_t stateBytes;
 };
+
+// Keep advancing the epoch when alternating between legacy and tagged kernels.
+// Zero is the unwritten value. Wrap to an even epoch to preserve bank parity.
+constexpr __aicore__ __forceinline__ uint32_t NextServerDedupEpoch(uint32_t last)
+{
+    return last == ~0U ? 2U : last + 1U;
+}
 
 // Keep each rank's core split fixed for the communicator lifetime: prefix storage is not
 // cleared and can overlap another split's control flags. All ranks must use the
@@ -54,7 +61,7 @@ constexpr __aicore__ __forceinline__ uint64_t DispatchServerDedupWindowOffset(in
 
 // Pure shape formula: usable in host and device static_assert and constexpr.
 constexpr __aicore__ __forceinline__ EpServerDedupCountLayout DispatchServerDedupCountLayout(uint32_t experts,
-                                                                                            uint32_t coreNum)
+                                                                                             uint32_t coreNum)
 {
     EpServerDedupCountLayout layout{};
     const uint32_t recvCores = coreNum / 2U;
@@ -80,9 +87,9 @@ constexpr __aicore__ __forceinline__ EpServerDedupCountLayout DispatchServerDedu
 // Sender/receive scratch overlays those four buffers and the histogram after
 // filtering; the records remain reserved until the asynchronous writes retire.
 __aicore__ __forceinline__ uint64_t DispatchServerDedupCountSendUbBytes(uint64_t routes, uint32_t experts,
-                                                                            uint32_t countCores,
-                                                                            uint32_t remoteRecords = 0U,
-                                                                            bool packedFrames = false)
+                                                                        uint32_t countCores,
+                                                                        uint32_t remoteRecords = 0U,
+                                                                        bool packedFrames = false)
 {
     const uint64_t routeBytes = (routes * sizeof(int32_t) + 255U) / 256U * 256U;
     const uint32_t records = (experts + countCores - 1U) / countCores;

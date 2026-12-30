@@ -100,8 +100,10 @@ def combine(
                 if ep16:
                     tensors["raw_ids"] = handle.topk_idx
                     tensors["num_tokens_per_rank"] = handle.num_tokens_per_rank
+                elif runtime.world_size == 32 and getattr(handle, "smooth_int8", False):
+                    # The paired kernel reads the four source folds written by Dispatch.
+                    tensors["ep32_folds"] = handle.relay_read_index
                 else:
-                    # Only the multi-host kernel accepts a tiling tensor.
                     key = (runtime.world_size, b, h, k, e, dtype, handle.num_max_tokens_per_rank, cores)
                     cached = getattr(handle, "_ubx_combine_tiling", None)
                     if cached is None or cached[0] != key:
@@ -118,8 +120,15 @@ def combine(
                         raise ValueError("LL handle is missing a required tensor")
                     value.record_stream(runtime.stream)
                 native.combine_low_latency(
-                    runtime.native, tensors, b, h, k, e, handle.num_max_tokens_per_rank, dtype,
-                    runtime.stream.npu_stream
+                    runtime.native,
+                    tensors,
+                    b,
+                    h,
+                    k,
+                    e,
+                    handle.num_max_tokens_per_rank,
+                    dtype,
+                    runtime.stream.npu_stream,
                 )
                 for value in biases:
                     output.add_(value)

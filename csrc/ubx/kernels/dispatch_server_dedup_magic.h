@@ -11,9 +11,10 @@ namespace UbxDispatch {
 
 // 每核独占本地对称内存中的512B槽，不能作为一个可省略的全局共享计数器处理。
 // All launched AIVs call exactly once per launch, including cores with no count work.
-// The initial Host clear seeds 0; launches use 1, 0, 1, 0, ... without overflow.
+// Legacy callers consume the bank bit. Tagged packets need the full epoch.
 // Each core owns a 512-byte slot in the LOCAL symmetric allocation's fixed
 // prefix. No other core/rank writes it. Both accesses use DataCopy.
+template <bool Epoch = false>
 __aicore__ inline uint32_t RotateDispatchServerDedupMagic(const __gm__ CommArgs* args, uint32_t core,
                                                           AscendC::TPipe* pipe)
 {
@@ -29,8 +30,8 @@ __aicore__ inline uint32_t RotateDispatchServerDedupMagic(const __gm__ CommArgs*
     const auto readEvent = pipe->FetchEventID(HardEvent::MTE2_S);
     SetFlag<HardEvent::MTE2_S>(readEvent);
     WaitFlag<HardEvent::MTE2_S>(readEvent);
-    const uint32_t magic = state.GetValue(0) == 0U ? 1U : 0U;
-    state.SetValue(0, magic);
+    const uint32_t epoch = deep_ep::NextServerDedupEpoch(state.GetValue(0));
+    state.SetValue(0, epoch);
     const auto scalarEvent = pipe->FetchEventID(HardEvent::S_MTE3);
     SetFlag<HardEvent::S_MTE3>(scalarEvent);
     WaitFlag<HardEvent::S_MTE3>(scalarEvent);
@@ -40,7 +41,7 @@ __aicore__ inline uint32_t RotateDispatchServerDedupMagic(const __gm__ CommArgs*
     WaitFlag<HardEvent::MTE3_S>(writeEvent);
     // Retire the write before releasing scratch. Counts gets its full UB budget.
     pipe->Reset();
-    return magic;
+    return Epoch ? epoch : (epoch & 1U);
 }
 }  // namespace UbxDispatch
 #endif
