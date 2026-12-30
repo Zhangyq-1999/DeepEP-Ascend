@@ -3202,7 +3202,9 @@ class PairedReduce {
             }
             if (n > 8U) {
                 const uint32_t shift = (n * ((worker + rank_) & 7U)) >> 3U;
-                Fence<HardEvent::MTE2_V>();
+                // Page changes can leave one expert DMA pending on events 0..slots-1.
+                // Give the routing page its own event without draining the encoder.
+                UbxTransport::Sync<HardEvent::MTE2_V>(slots);
                 asc_vf_call<MteJobs<true>>(dim3(tileRows), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
                     reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), n, rank_, shift);
             } else Fence<HardEvent::MTE2_S>();

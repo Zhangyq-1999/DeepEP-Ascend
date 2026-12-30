@@ -1243,10 +1243,10 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         rows = list(reporter["core_rows"](trace, op, 512, 5))
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
 
-    # Paired row issue times must survive a receiver switching back to
-    # the expert-output path. The 8 RDMA lanes do not change ownership.
-    layout = layouts["dispatch"]
+    # Keep archived R53 data decodable after restoring the R52 dispatch plan.
+    layout = dict(layouts["dispatch"], fields=list(layouts["dispatch"]["fields"]))
     fields = layout["fields"]
+    fields[12:15] = ["remote_row_seen", "remote_row_issue", "remote_row_work"]
     records = [[0] * layout["words"] for _ in range(56)]
     for core, rec in enumerate(records):
         rec[fields.index("magic")] = layout["magic"]

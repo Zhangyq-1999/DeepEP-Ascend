@@ -2128,7 +2128,6 @@ def probe_capture_records(clear, replay, rows, *, iterations, cores, words, stri
 def dispatch_stage_layout(native):
     reference = native.low_latency_reference_profile_layout()
     fields = list(reference["words"])
-    fields[12:15] = ["remote_row_seen", "remote_row_issue", "remote_row_work"]
     fields[22:24] = ["stripe_poll_begin", "stripe_probes"]
     fields[30] = "receive_prefix_or_local_mirror_post"
     fields[37] = "receive_tasks_or_udma_requests"

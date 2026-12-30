@@ -1,15 +1,17 @@
-# Round 53 · EP32 Dispatch 按行展开与 Combine 并行规约
+# Round 53 修复复测 · EP32 Dispatch 目录轮询与 Combine 翻页事件
 
-本轮基于 R52 独立参考版 `fade436`。两版 R52 均已归档。Combine 保留独立参考版的三项无损编码、按 K 顺序消费和逐 token 回传，调整分核、发送与规约流水。只测 R53 的分支最新提交，不要使用仅改 Dispatch 的中间提交 1b8f0f4。
+**请从本分支最新提交重新构建两机 wheel，复测 BS1、32、512。** [首次结果](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/83308a2df212e908802f6d56df3f215624a763a4/tests/ubx/RESULT_EP32_DISPATCH_STREAM_R53.md)对应 `a2223f1`。该提交和仅改目标的 `56b75da` 都未包含本次修复。请在原结果分支追加新报告段和新 SHA 目录，保留首次失败的归档。
+
+Dispatch 恢复 `fade436` 的调度。Combine 保留 R53 的单行发送、分核、双页预取、双行规约和跨机回传，只给路由页单独分配 MTE2→V 事件。先验证 BS512 第一次 Combine 能否返回并通过数值检查，再用长短路径打点确认收发流水。
 
 本轮只测 [公开仓的 agent1/ep32-dispatch-stream-r53](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-dispatch-stream-r53)。两机同时拉起，一次初始化，顺序跑 BS **1、32、512**，各测 Dispatch 和 Combine 的 clean、stages。只跑冷缓存加激活回填，不加热测、单刷或其他 BS。完成后直接回传，无需等待。
 
 - 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。联合验收使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。仅当 Dispatch 精度失败时允许下文的独立 Combine 诊断。
-- 在公开仓新建或续写结果分支 `agent1/ep32-dispatch-stream-r53-results`，保留原始记录，不要强推。报告放在 `tests/ubx/RESULT_EP32_DISPATCH_STREAM_R53.md`，归档放在 `tests/ubx/results/ep32-dispatch-stream-r53/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
+- 在公开仓续写结果分支 `agent1/ep32-dispatch-stream-r53-results`，保留原始记录，不要强推。报告放在 `tests/ubx/RESULT_EP32_DISPATCH_STREAM_R53.md`，归档放在 `tests/ubx/results/ep32-dispatch-stream-r53/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
 
 ## 验收目标
 
-同一版本、真实串联且精度通过的 clean 全卡均值必须逐项严格低于目标。每项报告实测、实测减目标和最快最慢卡差，单位 µs。六项都通过才算达标。D+C 是同档两项真实串联且精度均通过时的 clean 均值之和，不含专家运算，不能用合计抵消单项退化。独立构造的 Combine 和打点耗时不参与达标判定。BS512 Combine 的新目标为严格低于 200 µs，其余五项目标沿用原参考表。使用未舍入的均值判定。已按 `a2223f1` 开测或完成的结果继续有效，按实际 SHA 回传并按新目标计算差距，无需重跑。
+同一版本、真实串联且精度通过的 clean 全卡均值必须逐项严格低于目标。每项报告实测、实测减目标和最快最慢卡差，单位 µs。六项都通过才算达标。D+C 是同档两项真实串联且精度均通过时的 clean 均值之和，不含专家运算，不能用合计抵消单项退化。独立构造的 Combine 和打点耗时不参与达标判定。BS512 Combine 的新目标为严格低于 200 µs，其余五项目标沿用原参考表。使用未舍入的均值判定。首次结果仅作对照，不与本次测量拼接。
 
 | BS | Dispatch 目标 | Combine 目标 |
 |---:|---:|---:|
@@ -22,9 +24,9 @@
 
 沿用 H4096、E640、K8、容量 512、双机 32 卡。两端实际使用的分支、完整 SHA、wheel 和 JIT 头文件均须可追溯。只测 BS1、32、512。
 
-- BS32 仍按 8 条 RoCE 数据 QP 发送，每条连续写 4 行。接收端将每条带的前 3 行分别交给不同的核。每核只在自己负责的行的最后一个 512 B 包中检查两个轮次字，到齐即可向机内专家卡转发。最后一行由原有 8–15 核转发，独占 Count 和该条带的 fold，其他核无需向它上报进度。每条带的半区元数据只发布一次。
-- 24–27 和 52–55 核负责首行，16–23 核负责第二行，0–7 核在本地展开之后、等待另一半区之前负责第三行。52–55 核继续执行专家输出，检查这四个核是否拖慢输出。32 个转发核不改变 QP 映射。
-- BS1 仅一个有效远端 token，由原核直接转发。BS512 保留原来的三阶段预量化与 URMA 转发，额外关注新增的目录读取和指令占用是否影响性能。结合参考版归档对照 Combine 的消耗，勿将七项版差异归因于 Dispatch。
+- 旧版 BS512 在第一次 `combine.check.0` 发生 507034。路由页与 3 个输入槽共用的事件 0 存在重入风险。按旧版路径重建路由，BS512 有 1,629 处潜在冲突，BS1 和 BS32 为零。复测前不认定根因已证实。确认下发的 Combine 头文件使用事件 3 同步路由页，保留专家行事件 0–2。没有增加同步次数。
+- 如果仍超时，回传首错、各 rank 的 progress 记录、对应的 Combine JIT kernel.o、构建参数、kernel 起始地址及各异常核 PC，尽量附带同 SHA 的行号反汇编。仅提供本次故障定位所需、可公开的脱敏文件。先停止故障进程组，不用旧算子成绩填补缺项。
+- 短路径由原有的跨机条带核直接展开。每个核根据对端目录的真实长度处理本条带，先发布半区元数据再发专家数据。大 BS 沿用分阶段预量化和 URMA。
 - 依赖当前 HNS 1825 单次连续 WRITE 内的有序可见性。不同 QP 独立探测。任何一行对应的最后一个 512 B 包必须在该行全部数据可读后才可见。此条件无法满足时请回报环境差异。
 
 ## 逐项对照和回传
@@ -39,15 +41,15 @@
 
 ### Dispatch
 
-| BS | 激活 QP | 目录 QP | 每卡跨机 WRITE | 跨机字节 | 短路径展开核 | 短路径 token |
+| BS | 激活 QP | 目录 QP | 每卡跨机 WRITE | 跨机字节 | 首次 R53 Dispatch µs | 首次 R53 Combine µs |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1 | 1 | 2 | 5120 | 1 | 1 |
-| 32 | 8 | 1 | 9 | 148992 | 32 | 32 |
-| 512 | 8 | 0 | 48 | 2386176 | 0 | 0 |
+| 1 | 1 | 1 | 2 | 5120 | 39.3197 | 34.2468 |
+| 32 | 8 | 1 | 9 | 148992 | 44.4266 | 44.3604 |
+| 512 | 8 | 0 | 48 | 2386176 | 171.9859 | 首次检查超时 |
 
-- 用 `dispatch_cores.csv` 中的 `remote_first_token`、`remote_tokens` 还原每个核负责的行，行号为首行加 3 倍序号。对每个 rank、轮次，BS32 应恰好覆盖 0–31 各一次。核对 `remote_fm`、`remote_clos`、`remote_self`，它们已计入总展开量。打点中的跨机行就绪是接收核观测时刻，机内发出是 MTE3 提交时刻。
-- 用 `dispatch_tail.csv` 的 `remote_lanes`、`remote_tokens` 核对表格，记录 `remote_row_first_seen_us`、`remote_row_last_seen_us`、`remote_row_first_issue_us`、`remote_row_last_issue_us`。在 BS32，`remote_early_lanes` 表示最后一行被观测前已完成机内提交的核数。`direct_fanout_end_us` 仍含原核发布元数据和 fold 指令的时间，不能代表所有借核的提交时刻。BS512 使用原有大包打点。
-- 每卡每轮选取 `rx_last_output_us` 最晚的接收核，报告该核的 `receive_buffers_ready_us`、`first_packet_ready_us`、`rx_last_ready_us`、轮询与消费累计时间，并分别统计 52–55 核成为最晚核的次数。R52 七项版 BS32 最晚输出均值 41.20 µs，其中轮询累计约 6.95 µs。检验早发是否减少后段等待。
+- 对比 `route_first_post_us`、`paired_route_seen_us`、`pair_count_forward_us`、`receive_count_end_us`、`prefix_ready_us`、`rx_last_output_us` 和收尾核。按每轮每卡先取该阶段最晚观测，再平均。首次 BS1 目录最晚观测和前缀最晚就绪分别为 24.92 和 33.51 µs，R52 为 18.67 和 26.42 µs。BS32 同样关注计数就绪及此后到最后输出的间隔。
+- 复测已撤回 24 个辅助核的并行目录探测，不再产生旧版 `remote_row_*` 字段。按真实四来源 fold、专家行和 8 个原生条带核的打点核对覆盖。
+- 每卡每轮选取 `rx_last_output_us` 最晚的接收核，报告该核的 `receive_buffers_ready_us`、`first_packet_ready_us`、`rx_last_ready_us`、轮询与消费累计时间，并分别统计 52–55 核成为最晚核的次数。R52 七项版 BS32 最晚输出均值 41.20 µs，其中轮询累计约 6.95 µs。核对前缀恢复后是否仍有尾部等待。
 
 ### Combine
 
