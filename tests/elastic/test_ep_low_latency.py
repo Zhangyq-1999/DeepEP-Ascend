@@ -173,6 +173,7 @@ def comparison_metadata(args, world, m):
         perf_enabled=not args.skip_perf_test,
         cold_cache=bool(ep32_cache_path(args, world)),
         ep32_udma=world == 32 and os.getenv("DEEPEP_EP32_UDMA") == "1",
+        split_retirement=world == 32 and os.getenv("DEEPEP_EP32_SPLIT_RETIRE") == "1",
         world_size=world,
         local_world_size=int(os.environ.get("LOCAL_WORLD_SIZE", args.num_processes)),
         case=case_config(args, m),
@@ -1987,14 +1988,29 @@ def graph_replay_perf(root, iterations, operation):
     """Extract only the target kernel and check the one-to-one clock waits."""
     kernel = graph_target_name(operation)
     entries = DISPATCH_PROFILER_ENTRIES if operation == "dispatch" else (kernel,)
-    rows = profiler_kernel_records(root, (WAIT_PROFILER_ENTRY, *entries))
+    split = os.getenv("DEEPEP_EP32_SPLIT_RETIRE") == "1" and operation in ("dispatch", "combine")
+    cleanup = "ep32_retire_jit"
+    rows = profiler_kernel_records(root, (WAIT_PROFILER_ENTRY, *entries, cleanup))
     waits = [row for row in rows if row["logical"] == WAIT_PROFILER_ENTRY]
     tasks = [row for row in rows if row["logical"] == kernel]
     if len(waits) != iterations or len(tasks) != iterations:
         raise ValueError(f"Graph replay profiler saw {len(waits)} waits and {len(tasks)} {operation} tasks, "
                          f"expected {iterations} each in {root}")
-    if [row["logical"] for row in rows] != [WAIT_PROFILER_ENTRY, kernel] * iterations:
-        raise ValueError(f"Graph replay did not alternate wait -> {operation.title()} in {root}")
+    sequence = [WAIT_PROFILER_ENTRY, kernel] + ([cleanup] if split else [])
+    if [row["logical"] for row in rows] != sequence * iterations:
+        raise ValueError(f"Graph replay did not alternate wait -> {operation.title()} (split={split}) in {root}")
+    if split:
+        # Do not hide work moved across the target boundary. The next
+        # iteration cannot start until the cleanup kernel has returned.
+        costs = []
+        for target, retire in zip(tasks, rows[2::3]):
+            if target["start"] is None or retire["start"] is None:
+                raise ValueError("Missing target or retirement timestamp")
+            span = retire["start"] + retire["duration"] - target["start"]
+            if span + 0.01 < target["duration"] + retire["duration"]:
+                raise ValueError("Concurrent retirement is not a valid ordered sample")
+            costs.append(dict(target_us=target["duration"], retirement_us=retire["duration"], span_us=span))
+        (Path(root).parent / "retirement.json").write_text(json.dumps(costs))
     return [row["duration"] for row in tasks]
 
 
@@ -2142,7 +2158,8 @@ def ep32_combine_stage_layout(layout):
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
-    path.write_text(json.dumps(dict(layout=layout, rank=rank, samples=rows)))
+    split = os.getenv("DEEPEP_EP32_SPLIT_RETIRE") == "1"
+    path.write_text(json.dumps(dict(layout=layout, rank=rank, samples=rows, split_retirement=split)))
     fields = layout["fields"]
     magic = fields.index("magic")
     if any(row[magic] != layout["magic"] for batch in rows for row in batch):
@@ -2153,11 +2170,11 @@ def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
             owners = [i for i, row in enumerate(batch) if row[quiet]]
             if dispatch and layout.get("direct_stripes"):
                 posted = [i for i, row in enumerate(batch[:8]) if row[fields.index("rdma_wqes")]]
-                if owners != posted or not posted:
+                if owners != ([] if split else posted) or not posted or (split and any(i > 1 for i in posted)):
                     raise AssertionError(f"Dispatch RoCE send/Quiet mismatch: post={posted}, quiet={owners}")
             elif not dispatch and layout.get("overlap_returns"):
                 posted = [i for i, row in enumerate(batch) if row[fields.index("rdma_packets")]]
-                if owners != posted or any(i >= 32 for i in posted):
+                if owners != ([] if split else posted) or any(i >= 32 for i in posted):
                     raise AssertionError(f"RoCE send/Quiet mismatch on rank {rank}: post={posted}, quiet={owners}")
             elif owners != list(range(8)):
                 raise AssertionError(f"Expected eight paired RoCE owners, got {owners}")

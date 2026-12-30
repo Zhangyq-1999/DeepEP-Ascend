@@ -64,6 +64,9 @@ static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
     options.extra_bisheng_flags = dispatch_flags();
     options.extra_bisheng_flags.emplace_back("-ffp-contract=off");
     options.extra_bisheng_flags.emplace_back("-I" + jit->backend.toolkit.asc_devkit_include.parent_path().string());
+    const bool split = ep32Udma && world == 32U && cores == 56U && h == 4096 &&
+        k == 8 && e == 640 && bf16 && ep32_split_retirement();
+    if (split) source.insert(0, "#define DEEPEP_EP32_SPLIT_RETIRE 1\n");
     const auto kernel = jit->compile("combine_put", source, options);
     auto launch = jit->default_launch_options;
     launch.stream = static_cast<aclrtStream>(stream);
@@ -75,5 +78,6 @@ static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
     }
     jit->launch(kernel, launch, comm, expert, destination, counts, weights, types, relay, mask, output, tiling,
                 plan.capacityRows, profile, sourceIds);
+    if (split) launch_ep32_retirement(stream, comm, -1, 32, ub_bytes);
 }
 }  // namespace deep_ep

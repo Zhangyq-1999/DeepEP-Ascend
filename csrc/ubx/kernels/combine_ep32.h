@@ -2820,7 +2820,9 @@ class PairedReduce {
             for (; busy; busy &= busy - 1U) WaitFlag<HardEvent::MTE3_V>(__builtin_ctz(busy));
             p_->Mark(prof::output_done);
         }
+#ifndef DEEPEP_EP32_SPLIT_RETIRE
         if (core < groupCores) Retire();
+#endif
     }
 
 public:

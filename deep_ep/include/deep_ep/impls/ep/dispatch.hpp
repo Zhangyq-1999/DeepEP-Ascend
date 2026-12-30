@@ -1178,6 +1178,11 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
             const uint32_t peer = epRankId_ ^ 16U, bytes = ctx.num_tokens * 32U;
             auto* base = view_.local_ptr() + countWindow_;
             auto* scratch = reinterpret_cast<__ubuf__ uint8_t*>(histogram_);
+#ifdef DEEPEP_EP32_SPLIT_RETIRE
+            // Keep aggregate scratch disjoint from all receiver overlays.
+            static_assert(sizeof(Layout) + 1024U <= Layout::kNumUbBytes);
+            scratch = reinterpret_cast<__ubuf__ uint8_t*>(uint64_t(Layout::kNumUbBytes - 1024U));
+#endif
             work_[0] = ctx.magic;
             work_[1] = ctx.num_tokens;
             work_[2] = ~ctx.magic;
@@ -3745,15 +3750,19 @@ __aicore__ inline void post_route_stripes(DispatchContext& ctx, __ubuf__ Layout*
     ctx.profile->Detail(112U, ctx.profile->Clock());
     ctx.profile->Detail(114U, bytes);
     ctx.profile->Detail(115U, issued + (core ? 0U : 2U));
+#endif
+#ifndef DEEPEP_EP32_SPLIT_RETIRE
+#ifdef DEEPEP_EP32_STAGES
     ctx.profile->Detail(107U, ctx.profile->Clock());
 #endif
     // The public SHMEM API requires completion before bank reuse.
     for (uint32_t i = 0; i < issued; ++i)
         aclshmemx_roce_qp_quiet(peer, core + 2U * i, work + (4U + i) * workspace, 7U);
-    ctx.retirement.Completed(peer);
 #ifdef DEEPEP_EP32_STAGES
     ctx.profile->Detail(113U, ctx.profile->Clock());
 #endif
+#endif
+    ctx.retirement.Completed(peer);
 }
 
 // Alternating local and remote inputs have separate packet storage.

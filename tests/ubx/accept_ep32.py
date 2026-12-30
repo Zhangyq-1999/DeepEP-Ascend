@@ -93,7 +93,38 @@ def main():
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     root = args.root
-    print("Revision", check_run(json.loads((root / "summary.json").read_text())))
+    data = json.loads((root / "summary.json").read_text())
+    print("Revision", check_run(data))
+    split = [r["comparison"].get("split_retirement", False) for r in data["results"]]
+    if any(split):
+        if not all(split):
+            raise ValueError("Mixed kernel boundaries")
+        print("Target-only comparison. Retirement runs as a separate kernel on the same stream.")
+        import statistics
+        costs = []
+        for item in data["results"]:
+            for op in ("dispatch", "combine"):
+                for mode in ("clean", "stages"):
+                    samples = []
+                    for rank in range(32):
+                        path = root / f"case_{item['case_id']:05d}" / item["route"] / "clock_graph" / op / f"rank_{rank:03d}"
+                        if mode == "stages":
+                            path /= mode
+                        rows = json.loads((path / "retirement.json").read_text())
+                        raw = item[op + ("_stages" if mode == "stages" else "")]["ranks"][rank]["kernel_us"]
+                        if [r["target_us"] for r in rows] != raw or len(rows) != 10:
+                            raise ValueError(f"Retirement evidence does not match target in {path}")
+                        samples.extend(rows[-5:])
+                    cost = dict(bs=item["config"]["B"], operation=op, mode=mode,
+                                **{key: statistics.mean(r[key] for r in samples)
+                                   for key in ("target_us","retirement_us","span_us")})
+                    costs.append(cost)
+                    if mode == "clean":
+                        print(cost)
+        with (root / "retirement.csv").open("w", newline="") as f:
+            w = csv.DictWriter(f, list(costs[0]))
+            w.writeheader()
+            w.writerows(costs)
     report(root, "clean.csv")
     for op in ("dispatch", "combine"):
         check_cores(root / f"{op}_cores.csv")

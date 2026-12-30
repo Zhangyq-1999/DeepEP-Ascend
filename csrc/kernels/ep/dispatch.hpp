@@ -2,6 +2,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdlib>
+#include <string_view>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -84,6 +86,47 @@ static std::vector<std::string> dispatch_flags()
     return flags;
 }
 
+// Benchmark-only split. The caller's stream still owns the complete
+// operation. No later launch can recycle a source before the cleanup.
+inline bool ep32_split_retirement()
+{
+    const char* option = std::getenv("DEEPEP_EP32_SPLIT_RETIRE");
+    return option && std::string_view(option) == "1";
+}
+
+inline void launch_ep32_retirement(void* stream, void* comm, int rank, int queues, int ub_bytes)
+{
+    const std::string source = R"(
+#include <kernel_operator.h>
+#include <shmem.h>
+#include <ubx/kernels/ll_transport.h>
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void ep32_retire_jit(
+    GM_ADDR comm, int32_t localRank, uint32_t queues)
+{
+    const uint32_t qp = AscendC::GetBlockIdx();
+    if (qp >= queues) return;
+    uint32_t rank = uint32_t(localRank);
+    if (localRank < 0) {
+        const auto* args = reinterpret_cast<const __gm__ UbxTransport::Args*>(comm);
+        rank = args->rank;
+    }
+    // The producer has stopped posting and the next producer is ordered
+    // after this kernel. Each queue has exactly one completion owner.
+    auto* scratch = reinterpret_cast<__ubuf__ uint8_t*>(uint64_t(1024U));
+    aclshmemx_roce_qp_quiet(rank ^ 16U, qp, scratch, 7U);
+}
+static void __instantiate_kernel() { (void)&ep32_retire_jit; }
+)";
+    deep_jit::ascend::CompilerOptions options;
+    options.extra_bisheng_flags = dispatch_flags();
+    const auto kernel = jit->compile("ep32_retire", source, options);
+    auto launch = jit->default_launch_options;
+    launch.stream = static_cast<aclrtStream>(stream);
+    launch.num_blocks = queues;
+    launch.num_ubuf_bytes = ub_bytes;
+    jit->launch(kernel, launch, comm, rank, queues);
+}
+
 static void launch_dispatch(void* x, void* expert_ids, void* expert_scales, void* expand_x_out,
                             void* dynamic_scales_out, void* expert_token_nums_out, void* send_counts_out,
                             void* token_type_out, void* destination_index_out, void* relay_read_index_out,
@@ -164,6 +207,10 @@ static void __instantiate_kernel() {{
     // Every EP16 Dispatch uses the Pair8 handle ABI, independently of H/K.
     if (rdma && num_ranks == 16)
         source += std::format("\nstatic_assert(deep_ep::kPair8HandleTag == {}U);\n", kPair8HandleTag);
+    const bool split = ep32Udma && rdma && smooth_int8 && dedup && num_ranks == 32 &&
+        num_ranks_per_group == 8 && num_topk == 8 && num_experts == 640 && num_hidden_bytes == 8192 &&
+        num_max_tokens_per_rank == 512 && num_vec_cores == 56 && ep32_split_retirement();
+    if (split) source.insert(0, "#define DEEPEP_EP32_SPLIT_RETIRE 1\n");
     const auto kernel = jit->compile("dispatch", source, options);
 
     // Launch. One explicit parameter per kernel argument.
@@ -175,6 +222,7 @@ static void __instantiate_kernel() {{
                 expert_token_nums_out, send_counts_out, token_type_out, destination_index_out, relay_read_index_out,
                 source_mask_out, source_weights_out, input_scales, peer_ptrs, rdma_remote_base, rdma_stage_base,
                 profile_out, rank_idx, num_tokens, physical_ranks_per_host, backend, stage_block_num, peer_mem_bytes);
+    if (split) launch_ep32_retirement(stream, peer_ptrs, rank_idx, 8, num_ub_bytes);
 }
 
 }  // namespace deep_ep

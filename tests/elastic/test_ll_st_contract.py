@@ -1264,3 +1264,22 @@ def test_ep32_dc_and_short_stripes(tmp_path):
         records[0][1] = 0
         with pytest.raises(AssertionError, match="send/Quiet"):
             st.save_ep32_stages(tmp_path / "d.json", schema, 0, [records], dispatch=True, expect_paired=True)
+
+
+@pytest.mark.parametrize("op,name", [("dispatch","dispatch_jit"),("combine","combine_put_jit")])
+def test_separate_retirement_is_visible(tmp_path, monkeypatch, op, name):
+    monkeypatch.setenv("DEEPEP_EP32_SPLIT_RETIRE", "1")
+    root = tmp_path / "replay_00"
+    root.mkdir()
+    path = root / "kernel_details.csv"
+    rows = ["clock_wait_table,10,1", f"{name},32,11", "ep32_retire_jit,8,44",
+            "clock_wait_table,80,53", f"{name},29,133", "ep32_retire_jit,6,163"]
+    _profiler_csv(path, rows)
+    assert st.graph_replay_perf(root, 2, op) == [32,29]
+    assert json.loads((tmp_path / "retirement.json").read_text()) == [
+        dict(target_us=32, retirement_us=8, span_us=41),
+        dict(target_us=29, retirement_us=6, span_us=36)]
+    for bad in (rows[:-1], rows + rows[-1:], rows[:2]+["ep32_retire_jit,8,40"]+rows[3:]):
+        _profiler_csv(path, bad)
+        with pytest.raises(ValueError):
+            st.graph_replay_perf(root, 2, op)
