@@ -1,0 +1,256 @@
+# EP32 Short Receive R57 analysis (R57 vs R56 same methodology)
+
+Source commit: agent1/ep32-short-receive-r57 @ 60dc31e6ac2d54d132e0c52b9975327906fa825f
+Run tag: ep32-short-receive-r57-20261230T1600Z, run id 12301558_pni6ktbo
+Config: H4096 E640 topk8 cap512 normal seed0, BS 1/32/512, Dispatch BF16->Shared Smooth INT8, Combine BF16, combine_input=dispatch, UDMA=1.
+All values are clean means unless stated otherwise; baseline R56 values are same-methodology re-aggregation of R56 raw results.
+
+## 1. Clean / stages summary and target acceptance
+
+| BS | op | R57 clean us | target < | margin | result | fastest | slowest | spread | R56 clean | delta vs R56 | R57 stages | R56 stages | delta stages |
+|---:|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | Dispatch | 32.9116 | 31.462 | +1.4496 | FAIL | 31.7942 | 34.1794 | 2.3852 | 32.1136 | +0.7980 | 34.7649 | 34.7276 | +0.0373 |
+| 1 | Combine | 34.3963 | 30.324 | +4.0723 | FAIL | 32.0080 | 36.4656 | 4.4576 | 33.9525 | +0.4438 | 40.5398 | 41.1814 | -0.6416 |
+| 32 | Dispatch | 41.7183 | 36.417 | +5.3013 | FAIL | 40.5766 | 43.4940 | 2.9174 | 41.9773 | -0.2590 | 44.0714 | 44.9085 | -0.8371 |
+| 32 | Combine | 44.4375 | 39.341 | +5.0965 | FAIL | 42.8276 | 46.0268 | 3.1992 | 43.9301 | +0.5074 | 51.7399 | 51.2099 | +0.5300 |
+| 512 | Dispatch | 172.7388 | 203.713 | -30.9742 | PASS | 170.0944 | 177.4882 | 7.3938 | 172.6108 | +0.1280 | 182.3732 | 181.9270 | +0.4462 |
+| 512 | Combine | 198.5162 | 200.000 | -1.4838 | PASS | 192.0070 | 208.3040 | 16.2970 | 193.9191 | +4.5971 | 208.8952 | 204.8637 | +4.0316 |
+
+Targets hit: 2/6 (BS512 Dispatch, BS512 Combine only).
+D+C clean sums:
+- BS1: 67.3079 us (R56 66.0661, +1.2417); fastest/slowest card sums 64.0368 / 70.4304.
+- BS32: 86.1558 us (R56 85.9073, +0.2484); fastest/slowest card sums 84.2078 / 88.7488.
+- BS512: 371.2549 us (R56 366.5299, +4.7251); fastest/slowest card sums 363.0568 / 380.8592.
+
+## 2. Per-round clean stats (selected iterations 5..9, 32-card distribution)
+
+Format: mean[min..max, range] us.
+
+Dispatch BS1 R57:
+5: 32.9644[30.7730..35.0890, 4.3160]; 6: 32.6755[30.7350..34.2850, 3.5500]; 7: 32.7915[31.5670..35.0760, 3.5090]; 8: 33.4704[31.0680..35.6500, 4.5820]; 9: 32.6563[31.7070..34.4680, 2.7610].
+Round-range mean=3.7436 min=2.7610 max=4.5820.
+Dispatch BS1 R56:
+5: 31.7942[30.3330..33.6800, 3.3470]; 6: 32.3977[29.8700..34.8860, 5.0160]; 7: 31.5873[30.3490..33.0520, 2.7030]; 8: 32.3379[30.8000..34.5380, 3.7380]; 9: 32.4510[30.8120..34.1490, 3.3370].
+
+Dispatch BS32 R57:
+5: 41.9956[39.6600..44.4690, 4.8090]; 6: 41.5760[39.7230..43.8980, 4.1750]; 7: 41.6478[40.3040..43.9610, 3.6570]; 8: 41.8095[39.9130..43.6570, 3.7440]; 9: 41.5626[39.9830..44.1670, 4.1840].
+Round-range mean=4.1138 min=3.6570 max=4.8090.
+Dispatch BS32 R56:
+5: 41.8661[40.1320..44.1850, 4.0530]; 6: 42.0359[40.2900..45.8270, 5.5370]; 7: 42.2677[39.9490..45.1930, 5.2440]; 8: 41.7473[40.2400..43.5490, 3.3090]; 9: 41.9694[39.8950..44.1360, 4.2410].
+
+Dispatch BS512 R57:
+5: 173.0531[167.9070..179.4970, 11.5900]; 6: 171.8839[166.7860..179.1760, 12.3900]; 7: 172.8037[168.4760..180.1900, 11.7140]; 8: 174.3183[169.5520..179.1280, 9.5760]; 9: 171.6348[166.1980..179.5040, 13.3060].
+Round-range mean=11.7152 min=9.5760 max=13.3060.
+Dispatch BS512 R56:
+5: 172.7107[167.6950..178.0960, 10.4010]; 6: 173.0257[165.8500..180.4680, 14.6180]; 7: 172.0577[165.9800..177.1140, 11.1340]; 8: 173.3404[166.6120..183.5990, 16.9870]; 9: 171.9193[165.8860..183.6570, 17.7710].
+
+Combine BS1 R57:
+5: 34.1103[31.5570..36.0840, 4.5270]; 6: 34.2351[31.9080..36.7530, 4.8450]; 7: 34.4494[32.3850..36.7770, 4.3920]; 8: 34.6508[32.2740..36.8370, 4.5630]; 9: 34.5357[31.8460..37.1680, 5.3220].
+Round-range mean=4.7298 min=4.3920 max=5.3220.
+Combine BS1 R56:
+5: 33.7700[31.5030..36.0350, 4.5320]; 6: 33.8778[31.5380..35.9490, 4.4110]; 7: 33.9275[31.8240..36.6830, 4.8590]; 8: 34.0511[31.9130..36.2910, 4.3780]; 9: 34.1361[32.0620..38.1670, 6.1050].
+
+Combine BS32 R57:
+5: 44.3574[42.6090..46.2550, 3.6460]; 6: 44.6222[42.9780..46.9370, 3.9590]; 7: 44.3780[41.8680..45.5880, 3.7200]; 8: 44.5797[43.2120..46.7490, 3.5370]; 9: 44.2500[41.5440..46.1390, 4.5950].
+Round-range mean=3.8914 min=3.5370 max=4.5950.
+Combine BS32 R56:
+5: 43.8545[42.4050..46.0620, 3.6570]; 6: 44.1323[42.5530..46.5970, 4.0440]; 7: 43.9750[42.7550..46.6800, 3.9250]; 8: 43.7657[42.6890..45.8500, 3.1610]; 9: 43.9228[42.3790..46.0430, 3.6640].
+
+Combine BS512 R57:
+5: 198.7119[189.1370..209.0860, 19.9490]; 6: 198.1100[191.6110..215.9990, 24.3880]; 7: 198.9403[191.6670..212.8090, 21.1420]; 8: 198.4348[191.9030..209.3600, 17.4570]; 9: 198.3838[192.0320..210.1890, 18.1570].
+Round-range mean=20.2186 min=17.4570 max=24.3880.
+Combine BS512 R56:
+5: 194.1371[189.4760..198.5250, 9.0490]; 6: 193.9478[189.1190..200.2100, 11.0910]; 7: 194.2390[188.1730..202.2570, 14.0840]; 8: 193.9000[187.7780..202.1260, 14.3480]; 9: 193.3716[189.3820..200.0680, 10.6860].
+
+## 3. Dispatch construction and stages (per card-iteration, full 32-card mean)
+
+Construction identical to R56 (explicit_roce_quiets=0 everywhere):
+- BS1: active_qps 1, directory_qps 1, paired_wqes 2, paired_wire_bytes 5120, stripe_ticket_bytes 0, local_route_bytes 704, quantized_rows 1.
+- BS32: active_qps 8, directory_qps 1, paired_wqes 9, paired_wire_bytes 148992, stripe_ticket_bytes 0, local_route_bytes 6656, quantized_rows 32.
+- BS512: active_qps 8, directory_qps 0, paired_wqes 48, paired_wire_bytes 2386176, stripe_ticket_bytes 256, local_route_bytes 0, quantized_rows 512.
+
+Stage means (tail max over cores, us), R57 / R56 / delta:
+BS1:
+route_first_post 4.8149 / 4.6555 (+0.1594)
+paired_route_seen 18.8790 / 18.7404 (+0.1387)
+pair_count_forward 19.1196 / 19.0481 (+0.0715)
+receive_count_end 24.3129 / 24.3270 (-0.0140)
+prefix_join_end 24.3190 / 24.3331 (-0.0140)
+prefix_loaded 27.4920 / 27.5411 (-0.0491)
+tasks_built 27.7778 / 27.8697 (-0.0920)
+prefix_ready 26.7269 / 26.8697 (-0.1429)
+direct_fanout_end 24.4091 / 24.5509 (-0.1418)
+rx_last_output 30.8829 / 31.0523 (-0.1694)
+end 31.8483 / 31.8020 (+0.0463)
+fold_issue_max 1.2682 / 1.0700 (+0.1981)
+mirror_end 30.6013 / 28.4711 (+2.1301)
+stripe_ready 6.2583 / 6.4195 (-0.1612)
+prepack_end 5.3895 / 5.5969 (-0.2074)
+BS32:
+route_first_post 5.0983 / 4.9573 (+0.1410)
+paired_route_seen 19.7103 / 19.6953 (+0.0150)
+pair_count_forward 19.9506 / 19.9624 (-0.0118)
+receive_count_end 24.7275 / 24.8508 (-0.1233)
+prefix_join_end 24.7335 / 24.8571 (-0.1235)
+prefix_loaded 28.4933 / 28.5190 (-0.0257)
+tasks_built 29.2273 / 29.4149 (-0.1876)
+prefix_ready 27.5161 / 27.6586 (-0.1425)
+direct_fanout_end 31.2360 / 32.5926 (-1.3566)
+rx_last_output 38.2242 / 41.1737 (-2.9496)
+end 41.0876 / 41.9849 (-0.8973)
+fold_issue_max 1.3292 / 2.3633 (-1.0342)
+mirror_end 40.8336 / 38.5323 (+2.3013)
+stripe_ready 7.0699 / 7.1275 (-0.0576)
+prepack_end 6.3177 / 6.1863 (+0.1314)
+BS512:
+route_first_post 11.8207 / 11.3534 (+0.4673)
+paired_route_seen 28.1845 / 28.7379 (-0.5534)
+pair_count_forward 28.4041 / 28.9620 (-0.5579)
+receive_count_end 34.5817 / 34.5204 (+0.0613)
+prefix_join_end 34.5878 / 34.5266 (+0.0612)
+prefix_loaded 38.0353 / 38.1584 (-0.1231)
+tasks_built 39.0846 / 39.4050 (-0.3203)
+prefix_ready 37.0299 / 37.2911 (-0.2611)
+rx_last_output 164.5593 / 164.1447 (+0.4146)
+end 179.4272 / 178.9441 (+0.4831)
+fold_issue_max 0.8953 / 0.9227 (-0.0273)
+paired_first_arrive 33.2610 / 32.9764 (+0.2846)
+paired_last_arrive 137.4940 / 137.6998 (-0.2058)
+rdma_phase0_post 14.6898 / 14.7349 (-0.0450)
+rdma_phase1_post 18.0101 / 17.6458 (+0.3643)
+rdma_phase2_post 20.0254 / 19.6230 (+0.4023)
+mirror_first_arrive 46.7575 / 46.1086 (+0.6489)
+mirror_last_arrive 149.2046 / 149.5711 (-0.3665)
+mirror_end 175.3175 / 175.7085 (-0.3910)
+stripe_ready 13.0445 / 13.1707 (-0.1262)
+prepack_end 16.3470 / 16.5841 (-0.2371)
+after_submit_exposed 0.5036 / 0.8393 (-0.3357)
+
+## 4. Dispatch latest receiver core (max rx_last_output, n=160 card-iter)
+
+BS1 R57/R56/delta:
+prefix_ready 26.3837/26.5405 (-0.1568); prefix_loaded 27.0981/27.0466 (+0.0515); tasks_built 27.5500/27.4160 (+0.1341);
+first_packet_ready 28.7726/29.1183 (-0.3457); rx_last_ready 28.7726/29.1183 (-0.3457); rx_last_output 30.8829/31.0523 (-0.1694);
+receive_buffers_ready 27.5737/27.4410 (+0.1327); receive_packet_poll_accum 0.8571/1.3214 (-0.4644); receive_load_consume_submit_accum 1.9941/1.9073 (+0.0868).
+Latest receive core hist (32 ranks x 5 iters=160): 28:16 29:22 30:17 31:13 32:15 33:26 34:22 35:29; only cores 28-35.
+Last finisher role hist: (16,'expand'):48, (35,'receive'):25, (33,'receive'):23, (34,'receive'):16, (32,'receive'):15, (28,'receive'):10, (29,'receive'):10, (30,'receive'):5, (31,'receive'):4, (8,'expand'):4.
+Inline prefix rows: 160/160 card-iters nonzero, all exactly 8 rows/card-iter (1280 total), landing on cores 28-35, one row per receive core per iteration; 160/160 latest-output receive cores hit inline prefix. Inline rows overlap on latest receiver, but BS1 latest receive timestamps only improved 0.17 us while clean Dispatch regressed +0.7980 us and stages +0.0373 us; regression cannot be attributed solely to receive/inline path.
+
+BS32 R57/R56/delta:
+prefix_ready 27.1824/27.2969 (-0.1145); prefix_loaded 28.0637/28.1566 (-0.0929); tasks_built 28.8301/29.0603 (-0.2302);
+first_packet_ready 30.2895/30.5139 (-0.2244); rx_last_ready 37.1971/40.4775 (-3.2805); rx_last_output 38.2242/41.1737 (-2.9496);
+receive_buffers_ready 28.8710/29.0952 (-0.2242); receive_packet_poll_accum 3.6458/6.3328 (-2.6871); receive_load_consume_submit_accum 5.3134/5.3464 (-0.0330).
+Latest receive core hist: 28:9 29:7 30:10 31:12 32:3 33:7 34:6 35:5 36:4 37:6 38:3 39:8 40:5 41:1 42:8 43:4 44:4 45:4 46:7 47:5 48:9 49:5 50:3 51:2 52:8 53:2 54:8 55:5.
+Last finisher role hist: expand dominant ((21):32, (19):25, (16):20, (23):17, (8):10, (18):10, (11):10, (10):8, (20):7, (13):7, (22):2, (12):2, (15):2, (17):1); receive only 6/160 ((30):3, (54):1, (45):1, (32):1, (31):1).
+Prefix fanout: 160/160 card-iters nonzero, rows mean 8.6125 (min 2 max 14; dist 2:1 4:14 6:29 8:39 10:50 12:22 14:5), lanes mean 4.3063 (1:1 2:14 3:29 4:39 5:50 6:22 7:5), total early lanes 689/1280 (R56 704/1280), all on cores 8-15, each early event 2 rows. Per-core early R57 8:85 9:68 10:91 11:106 12:92 13:91 14:68 15:88 (R56 98/60/102/112/83/105/64/80). Early cores paired_stripe_arrive 27.7840, direct_fanout_end 29.0237, end 37.3052, pf_seen 26.4560, pf_issue 27.7405; late paired_stripe_arrive 26.3823, direct_fanout_end 28.4567, end 37.0894. Tail prefix_fanout_first/last 24.5811/29.4721 us (R56 24.5359/29.5669). early endpoints compared with R56: direct_fanout_end 29.2837->29.0237 (-0.26), end 38.0109->37.3052 (-0.71); late direct_fanout_end 29.9647->28.4567 (-1.51), end 36.8745->37.0894 (+0.21). Note expanded_rows by role etc below.
+Expanded rows/mirror rows (per card-iter sum): BS1 expanded mean 8.0000 (min 5 max 11; role totals stripe 630, expand 650, receive 0), mirror mean 0. BS32 expanded mean 256 (min 228 max 284; stripe 20500, expand 20460, receive 0), mirror mean 0. BS512 expanded mean 4096 (min 3968 max 4240; stripe 327550, expand 327810, receive 0), mirror mean 1024 (R56 same categories).
+
+BS512 R57/R56/delta:
+prefix_ready 36.6898/36.9134 (-0.2235); prefix_loaded 37.5337/37.7557 (-0.2219); tasks_built 38.6581/38.9931 (-0.3350);
+first_packet_ready 42.0164/42.5215 (-0.5051); rx_last_ready 162.7533/162.4167 (+0.3366); rx_last_output 164.5593/164.1447 (+0.4146);
+receive_buffers_ready 38.6977/39.0297 (-0.3321); receive_packet_poll_accum 69.8226/69.1728 (+0.6498); receive_load_consume_submit_accum 54.9576/54.8613 (+0.0962).
+Latest receive core hist uniform across 28-55 (min 1 max 13). Last finisher role hist: stripe dominated (0:37 7:25 1:18 3:15 6:13 4:12 5:7 2:1) plus expand (23:19 22:4 19:3 20:2 17:1 16:1 21:1 18:1); no receive role at latest finish.
+
+## 5. Combine tail comparison (us)
+
+| metric | BS1 R57 | BS1 R56 | d | BS32 R57 | BS32 R56 | d | BS512 R57 | BS512 R56 | d |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| first_local_fold | 8.8506 | 8.8733 | -0.0228 | 20.9532 | 20.4829 | +0.4704 | 144.1198 | 147.7459 | -3.6261 |
+| local_first_submit | 6.0367 | 6.4007 | -0.3640 | 7.7173 | 7.4329 | +0.2844 | 65.0281 | 64.5286 | +0.4995 |
+| remote_last_submit | 6.0782 | 6.4762 | -0.3980 | 8.6175 | 8.3293 | +0.2883 | 80.8875 | 79.3888 | +1.4987 |
+| first_return | 18.5686 | 19.0022 | -0.4336 | 19.8582 | 19.2293 | +0.6289 | 30.6557 | 30.4532 | +0.2025 |
+| last_return | 18.5788 | 19.0107 | -0.4319 | 25.9192 | 24.7256 | +1.1935 | 137.0851 | 145.8280 | -8.7429 |
+| last_observed | 31.5379 | 32.1851 | -0.6472 | 42.5536 | 42.1181 | +0.4355 | 196.2968 | 193.6070 | +2.6898 |
+| final_first | 32.2999 | 32.9482 | -0.6482 | 33.7803 | 33.1951 | +0.5852 | 150.0066 | 151.1156 | -1.1091 |
+| final_last | 32.3084 | 32.9578 | -0.6494 | 43.2978 | 42.8179 | +0.4798 | 197.1672 | 194.4039 | +2.7633 |
+| output_done | 32.6740 | 33.3548 | -0.6808 | 43.5579 | 43.0231 | +0.5348 | 197.6169 | 194.6591 | +2.9579 |
+| end | 32.8230 | 33.5134 | -0.6904 | 43.8050 | 43.3345 | +0.4705 | 200.9455 | 197.0163 | +3.9291 |
+| gather_member_poll_max | 2.0447 | 1.7481 | +0.2966 | 9.1191 | 7.6612 | +1.4579 | 28.6008 | 21.3893 | +7.2115 |
+| local_half_begin | 5.0432 | 5.1554 | -0.1122 | 15.7740 | 15.7526 | +0.0214 | 119.3653 | 125.1445 | -5.7792 |
+| local_half_end | 12.6634 | 12.3189 | +0.3445 | 24.8697 | 24.8859 | -0.0162 | 180.1867 | 171.5964 | +8.5903 |
+| return_wqes | 1.0000 | 1.0000 | 0 | 31.9688 | 31.9688 | 0 | 511.1875 | 511.1875 | 0 |
+| active_qps | 1.0000 | 1.0000 | 0 | 31.9688 | 31.9688 | 0 | 32.0000 | 32.0000 | 0 |
+| return_bytes | 8704 | 8704 | 0 | 202576 | 202576 | 0 | 3140736 | 3140736 | 0 |
+| member_rows | 8.0000 | 8.0000 | 0 | 256.0000 | 256.0000 | 0 | 4096.0000 | 4096.0000 | 0 |
+| fused_pairs | 2.3625 | 2.5063 | -0.1438 | 93.9500 | 94.5687 | -0.6187 | 2111.4875 | 2123.1813 | -11.6937 |
+| single_inputs | 5.2750 | 4.9875 | +0.2875 | 140.6312 | 139.3938 | +1.2375 | 1027.7750 | 1004.3875 | +23.3875 |
+| posts_after_prefetch | 0 | 0 | 0 | 0 | 0 | 0 | 388.2937 | 387.0625 | +1.2312 |
+| half_single | 0.9375 | 0.9375 | 0 | 16.7500 | 16.7500 | 0 | 268.5312 | 268.5312 | 0 |
+
+Short path counters (per card-iter mean, n=160 unless noted):
+- BS1: short_polls 6.4813 (R56 5.3563, +1.1250); short_inputs 11.4750 (R56 11.3375, +0.1375); short_forwarded 0.0312 (R56 0; total 5, nonzero on 5/160, each =1); short_prefetches 3.7313 (R56 0, +3.7313); short_first_probe 6.4040 (R56 5.9707, +0.4333); short_owner_ready 14.0598 (R56 14.2271, -0.1673); short_half_ready 13.9705 (R56 14.1048, -0.1343, n=155).
+  Missing timestamps: short_half_ready absent on 5/160 card-iters, exactly rank 6 iterations 5,6,7,8,9; these are unrecorded (not zero), short_forwarded=0 on those entries.
+- BS32: short_polls 352.9125 (R56 276.2063, +76.7063); short_inputs 651.2250 (R56 538.7750, +112.4500); short_forwarded 2.4062 (R56 0; total 385, nonzero on 155/160); short_prefetches 89.4375 (R56 0, +89.4375); short_first_probe 6.3605 (R56 5.9012, +0.4592); short_owner_ready 14.2945 (R56 14.0459, +0.2486); short_half_ready 16.7791 (R56 16.0619, +0.7173).
+- BS512: short_polls/inputs/forwarded/prefetches all 0 and timestamp fields empty; BS512 does not exercise short path; empty means not recorded, not zero cost.
+- Per protocol wording, R57 short_forwarded is 0.0312 (BS1) and 2.4062 (BS32), does not unconditionally forward all short inputs; prefetch is 3.7313 (BS1) / 89.4375 (BS32).
+
+BS32 latest remote-return sender core (max short_owner_ready), us (R57 | R56):
+short_owner_ready 22.6274 | 21.3974 (+1.2300)
+short_half_ready 22.3937 | 21.0973 (+1.2964)
+short_first_probe 7.0282 | 6.6574 (+0.3708)
+partial_begin 4.6646 | 4.9388 (-0.2742)
+partial_end 26.1075 | 24.9832 (+1.1243)
+first_wqe 25.6457 | 24.3486 (+1.2971)
+last_wqe 25.6729 | 24.3571 (+1.3158)
+partial_send_first 25.8039 | 24.4892 (+1.3147)
+partial_send_last 25.8131 | 24.5008 (+1.3123)
+subtotal_post0 25.8326 | 24.6037 (+1.2289)
+Observation: dependencies become ready ~+1.2-1.3 us later (owner/half_ready, partial_end, wqe first/last, subtotal_post0), early waits do not shrink (first_probe later, partial_begin slightly earlier), consistent with BS32 Combine clean regression +0.5074 us and stages +0.5300 us.
+
+## 6. Return / pairing / QP structure invariants
+
+- All BS: return_wqes == single_posts == owner_rows per card-iter; pair_posts=0, solo_rows=0, explicit_roce_quiets=0 (160/160).
+- BS1 return_qps=1 (==return_wqes), BS32 return_qps==return_wqes (31 or 32), BS512 return_qps=32 on 160/160 while return_wqes 508/510/511/512; each QP merges at most 16 rows (return_wqes/32 ceiling <=16).
+- roce_posts CSV: 87065 rows total (BS1 160, BS32 5115, BS512 81790), every row has rows=1; per card-iter row count equals return_wqes; BS512 every QP has <=16 rows.
+- Return payload bytes: BS1 8704/card-iter, BS32 202576, BS512 3140736 (combined_payload_bytes identical in all BS).
+- BS32 raw_members=40960, packed_members=0; raw_returns=385 all in raw rows and equal to short_forwarded (per-card-iter equality on 160/160), remaining 4730 returns are packed_returns (not mixed with raw_returns). BS1 raw_members=1280, raw_returns=160, packed_members=0, packed_returns=0 (all raw). BS512 raw_members=0, raw_returns=0, packed_members=655360, packed_returns=81790 (all packed; no raw).
+- Short metrics: short_forwarded<=single_posts and <=member_rows on all entries (BS1/BS32); BS1 short_forwarded total 5, BS32 total 385. BS512 short counters/timestamps empty.
+
+## 7. Combine supply / pairing (us, per card-iter mean unless noted)
+
+| metric | BS1 R57 | BS1 R56 | BS32 R57 | BS32 R56 | BS512 R57 | BS512 R56 |
+|---|---:|---:|---:|---:|---:|---:|
+| first_post (first_return) | 18.0904 | 18.6576 | 19.3684 | 18.86 | 30.1469 | 30.06 |
+| rows25_post | 18.0904 | 18.6576 | 21.6589 | 21.19 | 64.2873 | 68.89 |
+| rows50_post | 18.0904 | 18.6576 | 22.6366 | 22.08 | 90.7563 | 95.19 |
+| rows75_post | 18.0904 | 18.6576 | 23.4595 | 22.87 | 111.3810 | 117.84 |
+| last_post (last_return) | 18.0904 | 18.6576 | 25.7883 | 24.60 | 136.9749 | 145.75 |
+| peer last_observed | 31.5379 | 32.1851 | 42.5536 | 42.12 | 196.2968 | 193.61 |
+| peer output_done | 32.6740 | 33.3548 | 43.5579 | 43.02 | 197.6169 | 194.66 |
+| prep_core | 1.0105 | (see env) | 40.8950 | -- | 1215.6557 | 1382.7368 |
+| codec_stall_core | 0 | 0 | 14.4411 | -- | 428.0767 | 367.7842 |
+| issue_core | 3.4038 | -- | 76.7674 | -- | 555.3409 | 581.3895 |
+
+Note R56 values for BS1/B32 supply rows from same-methodology calculations; R56 BS512 prep/issue/codec from R56 report: prep 1382.7368, issue 581.3895, codec 367.7842. R57 BS512 prep improved 1215.6557 (-167.08) but issue 555.3409 (-26.05), codec stall rose 428.0767 (+60.29), and last_post dropped 145.75->136.97 (-8.78); nevertheless peer last_observed/output_done later by +2.69/+2.96 due to gather/wait after supply (gather_member_poll_max 28.60 vs 21.39, +7.21), driving Combine BS512 to 198.5162 (+4.5971) with narrow margin 1.4838.
+
+Per-return-row costs (us/row) and supply model:
+- BS1: prep 1.0105, issue 3.4038, codec 0; model_idle mean 0.
+- BS32: prep 1.279218, issue 2.401326, codec 0.451726; model_idle mean 1.1888 (R56 1.2142).
+- BS512: prep 2.378101, issue 1.086374, codec 0.837416 (per member row: prep 0.296791, issue 0.135581, codec 0.104511); model_idle mean 12.0261 (R56 13.4034), clipped_runs=0 for all BS.
+BS512 rows25 bucket grouping (4 groups of 25% rows, mean post time):
+R57 groups 0-3 = 64.1971 / 64.8564 / 63.7190 / 64.3768, max group diff 1.1374; R56 = 69.09 / 69.00 / 68.39 / 69.06, diff 0.7063.
+model_idle_to_rows25: BS32 1.1399 us, BS512 12.0261 us; model_idle_after_rows25 BS32 0.0490, BS512 0.0.
+
+Worst supply card-iter:
+- BS1: no supply gap; by_idle rank0 iter5 idle 0.0, first/last_post 17.301.
+- BS32: by_idle rank26 iter5 first_post 16.138, last_post 27.809, model_service 8.069, model_idle 5.3283, maxgap 2.864; by_gap rank16 iter6 maxgap 5.445, idle 5.0968.
+- BS512: by_idle and by_gap rank31 iter7 first_post 17.734, last_post 138.768, maxgap 12.158, model_service 125.3376, model_idle 25.2837.
+Worst combine end card-iter:
+- BS1 rank2 iter9 end 35.801 (last_return 18.714, last_observed 34.275, return_wqes 1, return_qps 1; R56 worst rank2 iter7 end 36.468).
+- BS32 rank29 iter9 end 45.401 (last_return 28.85, last_observed 44.256, wqes 32, qps 32; R56 worst rank13 iter8 end 46.293).
+- BS512 rank16 iter5 end 216.888 (last_return 135.976, last_observed 211.328, wqes 512, qps 32; R56 worst rank26 iter7 end 207.273).
+BS512 busiest core means (R57 | R56): end 200.9455 | 197.0163, push_end 154.5661 | 149.5662, final_last_token 196.9654 | 194.1998, output_done 197.4641 | 194.4820.
+BS512 bandwidth estimate: return_bytes 3,140,736 over interval 165.6411 us -> 19.0 GB/s per card, 606.8 GB/s for 32 cards (R56 19.3 GB/s, 616.0 GB/s). This is an internal return-payload/window estimate, not a NIC line-rate measurement.
+
+## 8. Evidence verification summary
+
+- 3 BS cases all correctness passed (3/3); combine_input == dispatch; operator_status ok, errors empty.
+- 192 stages JSON, 384 cache JSON, 384 clock JSON, 384 replay JSON; cache/clock/replay verification 384/384 passed; each replay count_outputs_checked=10 (dispatch 10 + combine 10 per case file), all 32 ranks imported from independent temp package dirs.
+- 32 loaded_rank JSONs: unique SPOT_CACHE_LIB sha, per-node wheel sha and libdeepep/._C/libshmem sha consistent; 9 JIT headers identical across 32 ranks and match result comparison.
+- Build: SRC_HEAD=60dc31e6ac2d54d132e0c52b9975327906fa825f, SHMEM=b41a8fa560b03ddfd9001052cd6002c6a28de809, patch sha 2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289, libshmem sha 254c87d15da09bc288f91fc7689d81e6d282d5c0a098da652c5797c6813496fe (32 ranks loaded same), wheel sha node0 7d26ba3cb9f0ce2a1689cda3a4a2b5a528b41993652ef2c690da1665d4aa436b / node1 70afb0b1f05e7fd6983977d5fb5db06e3dd0f57e233e08e95d8758a86b556f38.
+- Lock: shared /data01/tiger/ep32.device.lock inode 66309:173015098 (node0) / 66307:159913091 (node1), ino_changed=no; LOCKED 23:57:39 both; LAUNCH 23:57:51/23:57:52 (gap 1s); NODE_DONE rc=0 00:08:00/00:08:01; RELEASE 00:08:07/00:08:09; both runner exit=0, no failure snapshot.
+- checks_r57.txt: 165 OK / 0 FAIL.
+
+## 9. Conclusion
+
+R57 completed all three BS normally (correctness 3/3, evidence verified); performance target hit 2/6 (BS512 Dispatch 172.7388 < 203.713, margin -30.9742 us; BS512 Combine 198.5162 < 200.000, margin -1.4838 us). BS1 and BS32 Dispatch/Combine failed strict targets with margins +1.4496 / +4.0723 and +5.3013 / +5.0965 us respectively. Compared to R56: BS1 D +0.7980/C +0.4438; BS32 D -0.2590/C +0.5074; BS512 D +0.1280/C +4.5971. BS32 Dispatch stages improved -0.8371 (direct_fanout/fold_issue/rx_last_output earlier), yet clean Dispatch only -0.2590 and still fails; BS32 Combine regressed both clean +0.5074 and stages +0.5300 with latest-sender dependencies +1.2-1.3 us later. BS512 remains D/C pass but Combine margin narrowed to 1.48 us; overall R57 is a partial hit (2/6 targets) with complete and archived measurements.
