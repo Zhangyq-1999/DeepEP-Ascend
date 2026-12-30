@@ -17,16 +17,25 @@ using namespace deep_ep::ep32_roce;
 
 // Scalar model of the EP16 palette + low-byte + three bitplanes + literal
 // residual contract; not a substitute for testing the device codec.
-static void codecModel(const std::vector<uint16_t>& raw, unsigned base, bool expectPacked) {
+static void codecModel(const std::vector<uint16_t>& raw, bool expectPacked) {
     constexpr unsigned n=bf16Hidden, groups=n/256, plane=groups*32, palette=n+plane*3, body=palette+8+groups*4;
     std::vector<uint8_t> packed(body+n+256, 0), decoded;
     auto setbit = [&](unsigned p,unsigned i,bool v) { if(v) packed[n+p*plane+i/8]|=uint8_t(1u<<(i%8)); };
+    std::array<unsigned,128> hist{};
+    hist.fill(1);
+    for(unsigned i=0;i<512;++i) ++hist[(raw[i]>>8)&127];
+    for(unsigned i=0;i<3;++i) {
+        unsigned mode=0;
+        for(unsigned j=1;j<128;++j) if(hist[j]>hist[mode]) mode=j;
+        packed[palette+i]=mode;
+        hist[mode]=0;
+    }
     unsigned literals=0;
     for(unsigned i=0;i<n;++i) {
-        auto high=unsigned(raw[i]>>8), sign=high>>7, mag=high&127, delta=(mag+128-base)&127;
-        bool miss=delta>=3 && high!=((base+127)&127);
-        unsigned lo=(delta==1 || delta>=3), hi=delta>=2;
-        if(!miss && delta>=3) {lo=1;hi=1;}
+        auto high=unsigned(raw[i]>>8), sign=high>>7, mag=high&127;
+        bool lo=mag!=packed[palette] && mag!=packed[palette+2];
+        bool hi=mag!=packed[palette] && mag!=packed[palette+1];
+        bool miss=lo && hi;
         packed[i]=uint8_t(raw[i]);
         setbit(0,i,sign||miss);setbit(1,i,lo);setbit(2,i,hi);
         if(miss) packed[body+literals++]=uint8_t(high);
@@ -38,7 +47,7 @@ static void codecModel(const std::vector<uint16_t>& raw, unsigned base, bool exp
     unsigned r=0;
     for(unsigned i=0;i<n;++i) {
         unsigned neg=bit(0,i), l=bit(1,i), h=bit(2,i);
-        unsigned high=(neg&&l&&h)?packed[body+r++]:(((l&&h)?((base+127)&127):(base+(h?2:l))&127)|(neg<<7));
+        unsigned high=(neg&&l&&h)?packed[body+r++]:(packed[palette+l+2*h]|(neg<<7));
         assert(uint16_t(packed[i] | high<<8)==raw[i]);
     }
     assert(r==literals);
@@ -625,15 +634,25 @@ int main() {
     assert(UbxCombine::CombineRelayProducerCount(32,8,56)==56-UbxCombine::EpCombineRecvCoreCount(56)+partial);
     std::mt19937 rng(12345);
     std::vector<uint16_t> raw(bf16Hidden);
+    for(unsigned b=0;b<=512;++b) {
+        const auto dir=DirectoryOwner(b,48);
+        if(dir) {
+            assert(dir>=8 && dir<56);
+            const auto s=Producer(b,PrepackWorker(dir,48),48);
+            assert(s.begin==s.end);
+        }
+        if(b<=32) assert(dir==15);
+    }
+    codecModel(raw,true);
     for(unsigned base: {0U,1U,63U,126U,127U}) {
-        for(auto& x:raw) {unsigned hi=((base+rng()%3)&127)|(rng()%2*128);x=uint16_t(hi*256+(rng()%256));}
-        // 440 exceptions is exactly the 6144-byte capacity boundary.
-        for(unsigned i=0;i<440;++i) raw[i]=uint16_t((((base+17)&127)|128)*256+i%256);
-        codecModel(raw,base,true);
-        raw[440]=uint16_t((((base+17)&127)|128)*256);
-        codecModel(raw,base,false);
+        for(auto& x:raw) {unsigned hi=((base+37*(rng()%3))&127)|(rng()%2*128);x=uint16_t(hi*256+(rng()%256));}
+        // Keep the sample intact while exercising the 12-frame edge.
+        for(unsigned i=0;i<440;++i) raw[512+i]=uint16_t((((base+17)&127)|128)*256+i%256);
+        codecModel(raw,true);
+        raw[952]=uint16_t((((base+17)&127)|128)*256);
+        codecModel(raw,false);
     }
     for(auto& x:raw) x=uint16_t(rng());
-    codecModel(raw,63,false);
+    codecModel(raw,false);
     std::cout << "EP32 RoCE host protocol checks passed\n";
 }

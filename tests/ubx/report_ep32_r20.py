@@ -618,17 +618,22 @@ def dispatch_tails(path):
                                           ("ready_to_scan_max_us", "prefix_ready_us", "prefix_loaded_us")):
                     out[label] = max((float(r[end]) - float(r[begin]) for r in receivers
                                       if r.get(begin) and r.get(end)), default="")
+            # Small sources can post their directory from a non-stripe QP.
+            # Count its traffic once and keep the activation QP count separate.
+            directory = [r for r in rows if int(r["core"]) >= 8 and int(r.get("route_directory_bytes") or 0)]
+            paired_senders = [r for r in rows if int(r["core"]) < 8] + directory
             if "paired_route_seen_us" in rows[0]:
                 out.update(paired_route_seen_us=latest(paired, "paired_route_seen_us"),
                            direct_fanout_end_us=latest(rows, "direct_fanout_end_us"),
                            active_qps=sum(int(r["rdma_wqes"]) > 0 for r in rows if int(r["core"]) < 8),
-                           paired_wqes=sum(int(r["rdma_wqes"]) for r in rows if int(r["core"]) < 8),
+                           directory_qps=sum(int(r["rdma_wqes"]) > 0 for r in directory),
+                           paired_wqes=sum(int(r["rdma_wqes"]) for r in paired_senders),
                            explicit_roce_quiets=sum(bool(r["rdma_quiet_end_us"]) for r in rows),
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
             if "paired_wire_bytes" in rows[0]:
-                out["paired_wire_bytes"] = sum(int(r["paired_wire_bytes"]) for r in rows if int(r["core"]) < 8)
+                out["paired_wire_bytes"] = sum(int(r["paired_wire_bytes"]) for r in paired_senders)
                 out["stripe_ticket_bytes"] = sum(int(r["stripe_ticket_bytes"]) for r in rows if int(r["core"]) < 8)
             if "pair_count_post_us" in rows[0]:
                 out.update(pair_count_post_us=latest(rows, "pair_count_post_us"),

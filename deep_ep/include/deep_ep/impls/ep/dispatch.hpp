@@ -1146,7 +1146,10 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
         CountAssignment(epRankId_, epWorldSize_, rscvStatusNum_, coreNum_, aivId_, useAllCoreCount_, directRanks_);
     const uint32_t start = assignment.first, end = assignment.end, count = end - start;
     const bool paired = Layout::kPairCount && view_.ranks_per_host == kNumRanksPerHost;
-    const bool remoteOwner = paired ? aivId_ < Layout::kEp32Qps : assignment.remoteRank < epWorldSize_;
+    const bool shortDirectory = paired && Layout::DirectStripe(ctx.num_tokens);
+    const bool remoteOwner = shortDirectory ?
+        aivId_ == ep32_roce::DirectoryOwner(ctx.num_tokens, Layout::kPrepackWorkers) :
+        (paired ? aivId_ < Layout::kEp32Qps : assignment.remoteRank < epWorldSize_);
     // Only local records stay reserved into payload. MTE3_S retires the remote
     // UB frame copy; its isolated GM source survives independently until CQ retirement.
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
@@ -1165,34 +1168,33 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
     // Short sources send their complete K directory once, independently
     // of the quantizers. Its ordered length record releases all eight
     // destination-side histogram workers, including empty stripes.
-    if (remoteOwner && paired && Layout::DirectStripe(ctx.num_tokens)) {
+    if (remoteOwner && shortDirectory) {
 #ifdef DEEPEP_LL_RDMA
-        if (!aivId_) {
-            constexpr auto plan = Layout::kPrepack;
-            const uint32_t peer = epRankId_ ^ 16U, bytes = ctx.num_tokens * 32U;
-            auto* base = view_.local_ptr() + countWindow_;
-            auto* scratch = reinterpret_cast<__ubuf__ uint8_t*>(histogram_);
-            work_[0] = ctx.magic;
-            work_[1] = ctx.num_tokens;
-            work_[2] = ~ctx.magic;
-            Sync<PIPE_S, PIPE_MTE3>();
-            Sync<PIPE_MTE2, PIPE_MTE3>();
-            // One aligned WRITE. As on the return path, the last 512 B
-            // packet publishes the ticket after all preceding packets.
-            const uint32_t wireBytes = (bytes + 32U + 511U) & ~511U;
-            auto* end = base + plan.routeMirror;
-            count_ub::Store(end - 32U, reinterpret_cast<__ubuf__ uint8_t*>(work_), 32U, 1U, 0U, true);
-            if (bytes) count_ub::Store(end - 32U - bytes, reinterpret_cast<__ubuf__ uint8_t*>(routes_),
-                                       bytes, 1U, 0U, true);
-            auto* dst = comm::RemoteAddress(view_, peer, countWindow_ + plan.done + 32U - wireBytes);
-            Sync<PIPE_MTE3, PIPE_S>();
-            comm::Put(view_, peer, dst, end - wireBytes, wireBytes, scratch);
+        constexpr auto plan = Layout::kPrepack;
+        const uint32_t peer = epRankId_ ^ 16U, bytes = ctx.num_tokens * 32U;
+        auto* base = view_.local_ptr() + countWindow_;
+        auto* scratch = reinterpret_cast<__ubuf__ uint8_t*>(histogram_);
+        work_[0] = ctx.magic;
+        work_[1] = ctx.num_tokens;
+        work_[2] = ~ctx.magic;
+        Sync<PIPE_S, PIPE_MTE3>();
+        Sync<PIPE_MTE2, PIPE_MTE3>();
+        // One aligned WRITE. As on the return path, the last 512 B
+        // packet publishes the ticket after all preceding packets.
+        const uint32_t wireBytes = (bytes + 32U + 511U) & ~511U;
+        auto* end = base + plan.routeMirror;
+        count_ub::Store(end - 32U, reinterpret_cast<__ubuf__ uint8_t*>(work_), 32U, 1U, 0U, true);
+        if (bytes) count_ub::Store(end - 32U - bytes, reinterpret_cast<__ubuf__ uint8_t*>(routes_),
+                                   bytes, 1U, 0U, true);
+        auto* dst = comm::RemoteAddress(view_, peer, countWindow_ + plan.done + 32U - wireBytes);
+        Sync<PIPE_MTE3, PIPE_S>();
+        comm::Put(view_, peer, dst, end - wireBytes, wireBytes, scratch);
 #ifdef DEEPEP_EP32_STAGES
-            ctx.profile->Detail(64U, ctx.profile->Clock());
-            ctx.profile->Detail(65U, wireBytes);
+        ctx.profile->Detail(64U, ctx.profile->Clock());
+        ctx.profile->Detail(65U, wireBytes);
+        if (aivId_) ctx.profile->Detail(115U, 1U);
 #endif
-            Sync<PIPE_S, PIPE_V>();
-        }
+        Sync<PIPE_S, PIPE_V>();
 #endif
     } else if (remoteOwner && paired) {
         const uint32_t peer = epRankId_ ^ 16U;
@@ -2240,7 +2242,7 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
                                : ep32_roce::Partition(ctx.num_tokens, qp);
     if (direct && stripe.begin == stripe.end) {
 #ifdef DEEPEP_EP32_STAGES
-        if (!qp) ctx.profile->Detail(115U, 1U);
+        if (!qp && !ep32_roce::DirectoryOwner(ctx.num_tokens, Layout::kPrepackWorkers)) ctx.profile->Detail(115U, 1U);
 #endif
         return;
     }
@@ -2367,7 +2369,8 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
     if (!stream) ctx.profile->Detail(112U, ctx.profile->Clock());
     ctx.profile->Detail(114U, bytes);
     // Include the independent directory or paired histogram PUT.
-    const uint32_t countPosts = direct ? uint32_t(!qp) : uint32_t(Layout::kPairCount);
+    const uint32_t countPosts = direct ?
+        uint32_t(qp == ep32_roce::DirectoryOwner(ctx.num_tokens, Layout::kPrepackWorkers)) : uint32_t(Layout::kPairCount);
     ctx.profile->Detail(106U, direct ? 0U : 32U);
     ctx.profile->Detail(115U, countPosts + (stream ? 2U + ep32_roce::phases : uint32_t(bytes != 0U) + !direct));
 #endif
@@ -2890,18 +2893,26 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(93U, ctx.profile->Clock());
 #endif
+#ifdef DEEPEP_EP32_UDMA
+                // Begin the first tail probe before the remote histogram.
+                // The two count records occupy only the front of wire.
+                const bool probe = direct && stripe.begin != stripe.end;
+                auto* tail = local + input + uint64_t(stripe.end) * stride - 32U;
+                auto* sample = wire + Layout::kPairCountBytes;
+                if (probe)
+                    asc_copy_gm2ub_align(sample, tail, 1U, 32U, 0U, 0U, false,
+                                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+#endif
                 expand_paired_counts<Layout>(ctx, ub, qp, count);
 #ifdef DEEPEP_EP32_UDMA
-                if (direct && stripe.begin != stripe.end) {
-                    // One aligned, ordered HNS WRITE per short stripe. Its
-                    // tail covers only this QP. Expert MTE and long fanout
-                    // still check every frame independently.
-                    auto* tail = local + input + uint64_t(stripe.end) * stride - 32U;
-                    do {
-                        asc_copy_gm2ub_align(wire, tail, 1U, 32U, 0U, 0U, false,
-                                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+                if (probe) {
+                    const auto* tag = reinterpret_cast<__ubuf__ uint32_t*>(sample);
+                    for (;;) {
                         Sync<PIPE_MTE2, PIPE_S>();
-                    } while (!ep32_roce::CurrentStripe(words[2], words[4], ctx.magic));
+                        if (ep32_roce::CurrentStripe(tag[2], tag[4], ctx.magic)) break;
+                        asc_copy_gm2ub_align(sample, tail, 1U, 32U, 0U, 0U, false,
+                                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+                    }
                 }
 #endif
             }
@@ -4161,11 +4172,14 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
     const uint32_t send_cores = core.count / 2U;
     profile_state.Mark<5>();
 
-    // The eight network workers post the paired histograms while all
-    // quantizers start. Local producers reuse the resident IDs after their
+    // A spare producer posts the short directory independently of data
+    // QP0. Long stripes keep their original paired histograms. All other
+    // quantizers start immediately and reuse the resident IDs after their
     // last release. Count scratch and quantizer scratch overlap in UB.
+    const bool directory = ub_layout_t::DirectStripe(context.num_tokens) &&
+        core.index == ep32_roce::DirectoryOwner(context.num_tokens, ub_layout_t::kPrepackWorkers);
     const bool localCountsLater = ub_layout_t::kPairCount && context.view.ranks_per_host == kNumRanksPerHost &&
-                                  core.index >= ub_layout_t::kEp32Qps;
+                                  core.index >= ub_layout_t::kEp32Qps && !directory;
     if (!localCountsLater) {
         profile_state.Mark<6>();
         count_send<ub_layout_t>(context, ub, count_state);

@@ -79,6 +79,12 @@ constexpr __aicore__ __forceinline__ uint32_t PrepackWorker(uint32_t core, uint3
     const uint32_t i = core - qps;
     return Producer(workers, i % qps, qps).end - 1U - i / qps;
 }
+// The first row of senders after the eight data QPs runs the last
+// quantizer of each stripe. Borrow the last one only if it has no input.
+constexpr __aicore__ __forceinline__ uint32_t DirectoryOwner(uint32_t tokens, uint32_t workers)
+{
+    return workers >= qps && tokens < workers ? 2U * qps - 1U : 0U;
+}
 struct PrepackLayout {
     uint64_t rx, done, tx, ready, mirror, mirrorDone, routeReady, routeTx, routeRx, routeMirror, end;
 };
@@ -359,20 +365,8 @@ struct ReduceLayout {
     // seven padding words per lane, and a private final ready record.
     static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
     static constexpr uint64_t soloTx = sharedIndex + 32ULL * shardStride;
-    // Keep zero-witness mailboxes separate from epoch-tagged slots.
-    // No trailer overlaps an unmarked payload, even on mixed-size replays.
-    static constexpr uint64_t witnessBase = soloTx + 16ULL * rows * txStride;
-    static constexpr uint64_t witnessHalf = witnessBase + 4ULL * 32U * slots * frameStride;
-    static constexpr uint64_t relayFrames = witnessHalf + 2ULL * 32U * frameStride;
+    static constexpr uint64_t relayFrames = soloTx + 16ULL * rows * txStride;
     static constexpr uint64_t shortHalf = relayFrames + rows * frameStride;
-    static constexpr __aicore__ __forceinline__ uint64_t Witness(uint32_t key)
-    {
-        return witnessBase + ((key / (rows * slots)) * 32U * slots + key % (rows * slots)) * frameStride;
-    }
-    static constexpr __aicore__ __forceinline__ uint64_t WitnessHalf(uint32_t role, uint32_t token)
-    {
-        return witnessHalf + ((role >> 1U) * 32U + token) * frameStride;
-    }
     static constexpr __aicore__ __forceinline__ uint64_t RelayFrame(uint32_t token)
     {
         return relayFrames + token * frameStride;

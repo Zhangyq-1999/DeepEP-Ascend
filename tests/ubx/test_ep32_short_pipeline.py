@@ -60,10 +60,7 @@ constexpr uint32_t FrameLength(uint32_t bytes) { return FrameCount(bytes); }
     source += function(combine, "StampFrames") + function(combine, "UnstampFrames")
     source += function(combine, "DescribeBatch") + function(combine, "RestorePair")
     source += "constexpr uint32_t probeWords = WaveCodec::rawFrames * 8U;\n"
-    source += "constexpr uint32_t escapeBit = 1U << 16U;\n"
-    for name in ("MarkWitness", "RestoreWitness", "WitnessMask", "FrameMask"):
-        source += function(combine, name)
-    source += "template<bool Witness>\n" + function(combine, "ShortMask")
+    source += function(combine, "FrameMask") + function(combine, "ShortMask")
     # Use the previous pass for warp-wide results. The longest dependence
     # is the frame ballot followed by three index shuffles.
     source += r"""
@@ -186,8 +183,7 @@ int main() {
         }
     }
 
-    static_assert(L::Witness(L::Slot(3,31,7))+L::frameStride == L::witnessHalf);
-    static_assert(L::WitnessHalf(3,31)+L::frameStride == L::relayFrames);
+    static_assert(L::soloTx + 16ULL * L::rows * L::txStride == L::relayFrames);
     static_assert(L::RelayFrame(511)+L::frameStride == L::shortHalf);
     static_assert(L::end <= kEpServerDedupWindowUsableBytes);
     static_assert(L::HalfFrame(0,0)==L::HalfFrame(1,0));
@@ -295,7 +291,7 @@ int main() {
         }
         for (threadIdx.x=32;threadIdx.x--;) {
             seq=0;
-            ShortMask<false>(probes,formats,mask,local,generation);
+            ShortMask(probes,formats,mask,local,generation);
         }
         assert(probes[9*probeWords+64U]==ready);
         for (unsigned k=0;k<8;++k) if (ready&(1U<<k)) {
@@ -303,54 +299,26 @@ int main() {
             assert(formats[k]==((local&(1U<<k)) ? 99+k : (commit?0U:17U)));
         }
     }
-    // Run actual SIMT logic over two banks. A missing block or a delayed
-    // bitmap can never release a row. Include true ones and BF16 NaNs.
-    uint32_t bank[2][17*128]{};
-    for (unsigned pass=0;pass<2048;++pass) {
-        const unsigned blocks=4+pass%13;
-        auto* dst=bank[pass%2];
-        uint32_t src[17*128]{}, saved[17*128]{}, marks[17*8]{};
-        for(unsigned j=0;j<blocks*128;++j) src[j]=rng();
-        for(unsigned j=0;j<blocks;++j) {
-            unsigned special[]={0,1,0x7fc07fc0U,0x80000000U,0xff800000U,unsigned(rng())};
-            if (pass%4) src[128*j+120]=special[(pass+j)%6];
-        }
-        std::copy_n(src,blocks*128,saved);
-        for(threadIdx.x=32;threadIdx.x--;) {seq=0;MarkWitness(src,blocks);}
-        const auto record=src[blocks*128];
-        auto test=[&](bool expected) {
-            for (unsigned j=0;j<=blocks;++j) marks[8*j]=dst[128*j+120];
-            for(threadIdx.x=32;threadIdx.x--;) {seq=0;WitnessMask(marks,blocks);}
-            assert((marks[0]!=0)==expected);
-            if (expected) assert(marks[0]==((blocks+1)|(record<<8)));
-        };
-        test(false);
-        if(record && pass%2) dst[128*blocks+120]=record;
-        for(unsigned j=blocks;j--;) {
-            std::copy_n(src+j*128,128,dst+j*128);
-            test(!j && (!record || pass%2));
-        }
-        if(record) dst[128*blocks+120]=record;
-        test(true);
-        for(threadIdx.x=0;threadIdx.x<32;++threadIdx.x) RestoreWitness(dst,record&65535U);
-        assert(std::equal(saved,saved+128*blocks,dst));
-        for(unsigned j=0;j<=blocks;++j) std::fill_n(dst+j*128+120,8,0);
-        test(false);
-    }
-    for (unsigned r=0;r<9;++r) for(unsigned missing=0;missing<18;++missing) {
+    // Mix raw and compressed rows in one snapshot. Check all missing
+    // positions including the half, stale padding and malformed counts.
+    for (unsigned r=0;r<9;++r) for(unsigned missing=0;missing<=17;++missing)
+    for(unsigned n: {0U,1U,11U,12U,13U,14U,15U,16U,17U,18U,255U}) {
         uint32_t probes[9*probeWords+80]{}, formats[8]{};
         for(unsigned k=0;k<9;++k) {
+            const unsigned f=k==r ? n : 12U+k%4;
             auto* block=probes+k*probeWords;
-            for(unsigned i=0;i<16;++i) block[8*i]=(i==k ? 1U : 42U);
-            block[16*8]=escapeBit|(1U<<k);
-            if(k==r && missing<17) block[8*missing]=0;
+            for(unsigned i=0;i<17;++i) {
+                block[8*i+6]=generation-(i>=f || (i==missing && k==r));
+                block[8*i+7]=~generation^f;
+            }
         }
-        for(threadIdx.x=32;threadIdx.x--;) {seq=0;ShortMask<true>(probes,formats,511U,0U,generation);}
+        for(threadIdx.x=32;threadIdx.x--;) {seq=0;ShortMask(probes,formats,511U,0U,generation);}
         const auto ready=probes[9*probeWords+64U];
-        assert(ready==(missing<17 ? 511U^(1U<<r) : 511U));
+        const bool arrived=((n>=12 && n<=15) || n==17) && missing>=n;
+        assert(ready==(arrived ? 511U : 511U^(1U<<r)));
         for(unsigned k=0;k<9;++k) if(ready&(1U<<k)) {
-            auto bits=k==8 ? probes[9*probeWords+65U] : formats[k]>>8U;
-            assert(bits==(escapeBit|(1U<<k)));
+            auto bits=k==8 ? probes[9*probeWords+65U] : formats[k];
+            assert(bits==(k==r ? n : 12U+k%4));
         }
     }
     // Every fragment is independently visible. Unsent padding from the
@@ -372,4 +340,107 @@ int main() {
     exe = tmp_path / "short"
     subprocess.run([cxx, "-std=c++17", "-O2", "-I", str(root / "deep_ep/include"),
                     str(path), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
+def test_stream_gather(tmp_path):
+    """Drive the device scheduler with two independent delayed completion queues."""
+    cxx = shutil.which("c++")
+    if not cxx:
+        pytest.skip("Requires C++17")
+    root = Path(__file__).resolve().parents[2]
+    kernel = (root / "csrc/ubx/kernels/combine_ep32.h").read_text()
+    start = kernel.index("    struct Pending {")
+    pending = kernel[start:kernel.index("\n    };", start) + 7]
+    start = kernel.index("    __aicore__ inline void StreamGather(")
+    schedule = kernel[start:kernel.index("\n    }", start) + 6]
+    model = r"""
+#include <deep_ep/layout/ep/ep32_roce_protocol.hpp>
+#include <cassert>
+#include <random>
+namespace wire = deep_ep::ep32_roce;
+namespace trace { constexpr unsigned prefix_used = 1, incremental = 2; }
+struct Harness {
+    static constexpr bool Profile = false;
+    static constexpr unsigned halfRoutesUb = 1, hostRoutesUb = 0;
+    Harness* p_ = this;
+    void Add(unsigned, uint64_t) {}
+    bool queuedWindow_ = false;
+    struct {unsigned count = 64;} lane_;
+    std::mt19937_64 rng{51};
+    unsigned calls = 0, role_ = 0, first_ = 0;
+    uint64_t sent[2]{};
+    unsigned mode = 0;
+"""
+    model += pending + r"""
+    struct RouteSet {
+        Pending work{};
+        unsigned first = 0;
+        bool second = false, live = false;
+    };
+    void QueueWindow(RouteSet& set, unsigned) {
+        assert(!set.live && ++calls < 10000);
+        if (!set.work.todo) return;
+        set.first = set.work.Next();
+        set.second = !set.second;
+        set.live = true;
+    }
+    unsigned TakeWindow(RouteSet& set, unsigned role) {
+        assert(set.live);
+        set.live = false;
+        unsigned pending = set.work.Rows(set.first);
+        assert(pending);
+        if (mode == 0) return 0;
+        if (mode == role) return pending;
+        return pending & rng();
+    }
+    void SelectSet(RouteSet& set, unsigned offset) {
+        assert(!set.live);
+        first_ = set.first;
+        role_ = offset + 2;
+    }
+    void StartWave(unsigned first, unsigned, unsigned role, bool, bool) {
+        assert(queuedWindow_ && role == role_ && first == first_);
+    }
+    unsigned ProbePending(Pending& work, unsigned, unsigned first, unsigned mask, bool) {
+        assert(mask);
+        if (rng() & 1) { work.Miss(first); return UINT32_MAX; }
+        return first + __builtin_ctz(mask);
+    }
+    void consume(unsigned role, unsigned j) {
+        assert(role == role_ && j / 8 == first_ / 8 && j < 64);
+        auto& mask = sent[role - 2];
+        assert(!(mask & (1ULL << j)));
+        mask |= 1ULL << j;
+    }
+    void SendFramed(unsigned role, unsigned j, unsigned) { consume(role, j); }
+    void ReturnReady(unsigned j) { consume(2, j); }
+"""
+    model += schedule + r"""
+    void check(unsigned a, unsigned b) {
+        sent[0] = sent[1] = calls = 0;
+        RouteSet host, relay;
+        auto rows = [&](unsigned n) {
+            uint64_t valid = n == 64 ? ~0ULL : (1ULL << n) - 1;
+            return wire::ReturnRows(n, rng() % 4) & valid & rng();
+        };
+        auto x = host.work.todo = rows(a);
+        auto y = relay.work.todo = rows(b);
+        StreamGather(host, relay);
+        assert(!host.live && !relay.live && sent[0] == x && sent[1] == y);
+    }
+};
+int main() {
+    Harness m;
+    for (; m.mode < 4; ++m.mode)
+        for (unsigned n = 0; n <= 64; ++n)
+            for (unsigned other = 0; other <= 64; ++other)
+                m.check(n, other);
+}
+"""
+    src = tmp_path / "stream.cpp"
+    src.write_text(model.replace("__aicore__", ""))
+    exe = tmp_path / "stream"
+    subprocess.run([cxx, "-std=c++17", "-O2", "-I", str(root / "deep_ep/include"),
+                    str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

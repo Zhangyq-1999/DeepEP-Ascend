@@ -1244,8 +1244,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
 
     layout = st.ep32_combine_stage_layout(layouts["combine"])
-    assert layout.pop("ready_pairs")
-    layout["single_returns"] = True  # R43/R44 archive compatibility
+    assert layout["single_returns"]
     fields = layout["fields"]
     records = [[0] * 128 for _ in range(56)]
     def put(i, **values):
@@ -1374,6 +1373,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert tail["explicit_roce_quiets"] == 0 and tail["last_quiet_us"] == ""
     layout.pop("single_returns")
     layout["ready_pairs"] = True
+    layout["prime_qps"] = 8
     # One single row, then two packed rows with one common trailer.
     pair = 1250 | (384 << 17) | (220 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
     put(19, helper_end=pair - (1 << 64), merged_returns=0, helper_rows=65537, push_begin=18432,
