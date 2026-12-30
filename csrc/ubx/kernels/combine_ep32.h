@@ -1011,7 +1011,9 @@ class PairedReduce {
             if (g & 2U) p_->First(trace::local_first);
             else p_->Last(trace::remote_last);
         }
-        WaveEnd(prof::member_seen0, g >> 2U);
+        // Scatter has one per-wave series. Only record data feeding
+        // cross-host Gather here. Local traffic used to overwrite it.
+        if constexpr (Profile) if (!(g & 2U)) WaveEnd(prof::member_seen0, g >> 2U);
     }
 
     __aicore__ inline void Drain(uint32_t peer)
@@ -1070,6 +1072,8 @@ class PairedReduce {
                 SendGroup(peer, g, n, team && wire::OrderedDense(g));
                 posted = true;
             }
+            if constexpr (Profile)
+                if (team && g == 3U && peer != rank_) p_->Mark(prof::half_sent7);
         }
         FlushDirect();
         ReleaseSlots();
@@ -1620,12 +1624,12 @@ class PairedReduce {
     // Slots 0 and 1 stay live across the next reduction. Slot 2 aliases
     // the input arena and is only used last. One BF16 rounding precedes
     // lossless coding at every batch size. The fallback uses that same row.
-    __aicore__ inline uint32_t IssueSum(uint32_t pos)
+    __aicore__ inline uint32_t IssueSum(uint32_t pos, bool startRaw = false)
     {
         auto data = RunRaw(pos);
         PipeBarrier<PIPE_V>();
         Cast(data.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, width_);
-        if constexpr (h < 1024U) {
+        if (h < 1024U || startRaw) {
             Fence<HardEvent::V_MTE3>();
             return 0U;
         }
@@ -1662,7 +1666,7 @@ class PairedReduce {
             return frames;
         }
         Resume(role, j, mask);
-        return IssueSum(pos);
+        return IssueSum(pos, role == 3U && activeBs_ >= 256U && j < 8U);
     }
     uint32_t halfFormat_ = 0U;
     __aicore__ inline uint32_t StoreHalf(uint32_t role, uint32_t j, uint32_t pos, uint32_t offset,
@@ -1877,24 +1881,6 @@ class PairedReduce {
         } else if (first) WaveCodec::FoldRow<true, true>(Ptr(a_), Accum(), 1.0f, packed);
         else WaveCodec::FoldRow<false, true>(Ptr(a_), Accum(), 1.0f, packed);
     }
-    uint32_t joinRow_ = UINT32_MAX;
-    __aicore__ inline void FindReturn(uint32_t candidates)
-    {
-        // Never poll up to seven cold rows just to extend an already
-        // sendable packet. A cached sibling needs no additional GM access.
-        if (candidates & completeRows_) {
-            joinRow_ = wave_ * 8U + uint32_t(__builtin_ctz(candidates & completeRows_));
-            return;
-        }
-        if (activeBs_ >= 256U) candidates &= 0U - candidates;
-        for (; candidates; candidates &= candidates - 1U) {
-            const uint32_t j = wave_ * 8U + uint32_t(__builtin_ctz(candidates));
-            if (Ready(2U, j)) {
-                joinRow_ = j;
-                break;
-            }
-        }
-    }
     __aicore__ inline uint32_t PrepareReturn(uint32_t j, uint32_t pos)
     {
         const uint32_t own = Mask(j, 2U), other = Mask(j, 3U);
@@ -1906,7 +1892,9 @@ class PairedReduce {
             return frames;
         }
         Resume(2U, j, own, other);
-        return IssueSum(pos);
+        // The first return per QP is a single row. Start the link
+        // without a codec round trip, then resume normal compression.
+        return IssueSum(pos, !issued_ && activeBs_ >= 256U);
     }
     __aicore__ inline uint32_t StoreReturn(uint32_t j, uint32_t pos, uint64_t dst, uint32_t& formats, uint32_t packed)
     {
@@ -2005,6 +1993,8 @@ class PairedReduce {
         uint32_t formats = 0U, bytes = 0U, r = j, rows = 0U;
         uint32_t previous = 0U, prior = 0U;
         if constexpr (Profile) {
+            if (planned_ && DirectTeam())
+                p_->Add(prof::push_end, uint64_t(1U + (first >> 3U)) << (traceRun_ * 4U));
             supplyBegin_ = p_->Clock();
             returnWait_ = 0U;
         }
@@ -2018,9 +2008,10 @@ class PairedReduce {
             previous = current;
             prior = r;
             const uint32_t candidates = ++rows < limit ? work.Rows(first) & ~(bit - 1U) : 0U;
-            joinRow_ = UINT32_MAX;
-            if (candidates) FindReturn(candidates);
-            r = joinRow_;
+            // Merge only an already observed sibling. A cold GM probe
+            // must not sit between a complete subtotal and its doorbell.
+            const uint32_t cached = candidates & completeRows_;
+            r = cached ? first + uint32_t(__builtin_ctz(cached)) : UINT32_MAX;
         } while (r != UINT32_MAX);
         PrefetchOther(relay, 3U);
         bytes += StoreReturn(prior, rows - 1U, L::tx + off + bytes, formats, previous);
@@ -2089,10 +2080,19 @@ class PairedReduce {
                 auto& set = other ? relay : host;
                 if (!set.work.todo) continue;
                 SelectSet(set, other ? halfRoutesUb : hostRoutesUb);
+                // Isolate the repeated gap between the third and fourth
+                // posts. These two profile slots are unused on Gather.
+                const uint64_t begin = p_->Clock();
                 const uint32_t j = Choose(set.work, other ? 3U : 2U);
+                if constexpr (Profile)
+                    if (traceRun_ == 3U) p_->Elapsed(prof::partial_plan_done, begin);
                 if (j == UINT32_MAX) continue;
-                if (other) SendHalf(3U, set.work, j, posted, &host);
-                else {
+                if (other) {
+                    const uint64_t send = p_->Clock();
+                    SendHalf(3U, set.work, j, posted, &host);
+                    if constexpr (Profile)
+                        if (traceRun_ == 3U) p_->Elapsed(prof::source_end, send);
+                } else {
                     ProduceRun(set.work, original, j, limit, relay);
                     limit = parallel ? 2U : 3U;
                 }

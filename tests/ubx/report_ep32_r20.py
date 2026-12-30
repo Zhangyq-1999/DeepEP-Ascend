@@ -110,6 +110,9 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         remote_helper_late=row["half_sent6"] if sender else 0,
         remote_member_last_submit_us=stamp("half_sent4") if sender else "",
         local_member_first_submit_us=stamp("half_sent5") if sender else "",
+        local_w0_scatter_end_us=stamp("half_sent7") if sender else "",
+        gap34_choose_us=row["udma_first_submit"] / cycles if qp and sum(sizes) >= 4 else "",
+        gap34_relay_us=row["udma_last_submit"] / cycles if qp and sum(sizes) >= 4 else "",
         final_half_seen7_us=stamp("half_seen7" if scatter else "expert_first_read"),
         prefix_consumed=row["first_wqe" if scatter else "packed_members"],
         frame_consumed=member_reads & 0xffffffff, ordered_dense_reads=member_reads >> 32,
@@ -135,6 +138,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
     out["partial_first_token_us"] = out["partial_last_token_us"] = ""
     if qp:
         out["expert_read_bytes"] = 0
+        out["udma_first_submit_us"] = out["udma_last_submit_us"] = ""
         out["push_begin_us"] = out["push_end_us"] = ""
         out["udma_issue_ticks_us"] = out["reuse_ticks_us"] = out["helper_rows"] = 0
     if not scatter:
@@ -175,6 +179,7 @@ def decode_posts(row, cycles, origin, bs, rank, iteration, qp):
         prepare, wait, issue = (word >> 27) & 8191, (word >> 40) & 2047, (word >> 51) & 2047
         post = base + at * unit
         yield dict(bs=bs, rank=rank, iteration=iteration, qp=qp, seq=seq,
+                   wave=((row.get("push_end", 0) >> (4 * seq)) & 15) - 1 if not row.get("route_post") else -1,
                    rows=word >> 62, payload_bytes=payload, post_us=post,
                    prepare_begin_us=post - (prepare + issue) * unit, issue_begin_us=post - issue * unit,
                    prepare_us=prepare * unit, codec_stall_us=wait * unit, issue_us=issue * unit,

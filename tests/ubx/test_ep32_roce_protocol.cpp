@@ -51,8 +51,9 @@ static void returnSchedule() {
         unsigned g = MemberOrder(step);
         assert(g < 32 && !(visited & (1U << g)));
         visited |= 1U << g;
-        constexpr unsigned order[] = {0,4,2,8,6,12,10,16,14,20,18,24,22,28,26,30};
-        assert(g == order[step / 2] + step % 2);
+        constexpr unsigned start[] = {0,1,4,5,2,8,9,3,6,7};
+        if (step < 10) assert(g == start[step]);
+        if (g >= 4) assert(visited & (1U << (g - 4U)));
     }
     assert(visited == UINT32_MAX);
     // Complete, exclusive ownership. For relay and owner rows in

@@ -136,11 +136,12 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
-// Two remote waves prime the inter-host path. Interleave a local wave
-// before the next remote wave so neither local half starves behind W7.
+// Give the local relay an early start but put remote W2 ahead of the
+// per-row local W0 direct sends. Then interleave the two streams.
 // Both the compressor and the SQ owner visit buckets in this order.
 constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
 {
+    if (g >= 5U && g <= 7U) return g == 7U ? 3U : g + 3U;
     const uint32_t pair = g >> 1U;
     const uint32_t bucket = pair == 0U || pair == 15U ? pair :
                             (pair & 1U) ? pair + 1U : pair - 1U;
