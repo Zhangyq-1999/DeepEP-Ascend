@@ -430,6 +430,11 @@ def core_rows(path, operation, batch, tail, posts=None):
                 out.update(short_polls=short[0], short_inputs=short[1])
                 labels = ("short_first_probe", "short_owner_ready", "short_half_ready")
                 if layout.get("split_member_posts"):
+                    if layout.get("relay_priority"):
+                        held = short[5] if role == "remote_reduce" else 0
+                        out["short_owner_held_us"] = (held - origin) / cycles if held else ""
+                        if held:
+                            short[5] = 0
                     labels += ("relay_member_post", "direct_member_post")
                 else:
                     out.update(short_forwarded=short[5], short_prefetches=short[6])

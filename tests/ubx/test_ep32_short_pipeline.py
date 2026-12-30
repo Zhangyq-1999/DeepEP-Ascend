@@ -584,7 +584,9 @@ struct Schedule {
         if(role==2) assert(core==t%32 && j<16);
         ++count;
     }
-    void ProgressWire(unsigned){}
+    void ProgressWire(unsigned n,bool paired=false){
+        if(paired) assert(n==2 && loads[core][2]==1 && loads[core][3]==1);
+    }
 """
     model += method("QueuePlan")
     schedule = method("PairSchedule")
@@ -666,9 +668,6 @@ int main() {
             triples[3*i+2]=i%8;
         }
         for (unsigned mode=0;mode<3;++mode) {
-            // Raw workers need their original row relative to a nonzero
-            // contiguous DMA base, even after the SIMT token rotation.
-            desc[0]=mode ? n : ((phase*73u)<<8)|n;
             const unsigned strips=mode==2 ? 4 : 1;
             const unsigned rank=phase*4, bins=mode==0 ? 3 : strips==1 ? 2 : 9;
             for (auto& v:jobs) v=~0u;
@@ -704,5 +703,95 @@ int main() {
 """
     src, exe = tmp_path / "scatter.cpp", tmp_path / "scatter"
     src.write_text(model)
+    subprocess.run([cxx, "-std=c++17", "-O2", str(src), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
+def test_relay_and_owner_progress(tmp_path):
+    """Exercise the device loop with delayed frames and immutable per-page snapshots."""
+    cxx = shutil.which("c++")
+    if not cxx:
+        pytest.skip("Requires C++17")
+    source = (Path(__file__).resolve().parents[2] / "csrc/ubx/kernels/combine_ep32.h").read_text()
+    start = source.index("void ProgressWire(")
+    method = source[start:source.index("\n    }", start) + 6]
+    model = r"""
+#include <cassert>
+#include <cstdint>
+#include <random>
+enum class HardEvent { S_MTE2 };
+template<HardEvent> void Fence() {}
+namespace prof { enum tag {final_end6}; }
+struct Loop {
+    static constexpr bool Profile=true;
+    static constexpr uint32_t kept=5;
+    uint32_t bs_=32, pendingReturn_=0, count, seed, pages[2]{}, q[32]{};
+    uint32_t remaining[32]{}, delay[32]{}, role[32]{}, polls[32]{};
+    bool priority, held=false;
+    Loop* p_=this;
+    void First(prof::tag) {assert(priority && !held); held=true;}
+    struct List {
+        uint32_t* ptr;
+        void SetValue(unsigned i,unsigned v){ptr[i]=v;}
+        unsigned GetValue(unsigned i){return ptr[i];}
+    };
+    List Waiting(){return {q};}
+    void ProbeWire(unsigned task,unsigned page){
+        assert(page<2 && !pages[page]);
+        pages[page]=task;
+    }
+    unsigned PollTask(unsigned task,unsigned page,unsigned& lo,unsigned& hi){
+        assert(pages[page]==task);
+        pages[page]=0;
+        unsigned id=task&511, mask=(task>>11)&1023;
+        assert(id<count && mask==remaining[id] && mask && ++polls[id]<32);
+        assert(!held || !id);
+        lo=task ^ seed;
+        hi=~lo;
+        if(polls[id]<=delay[id])return 0;
+        return polls[id]-delay[id]<=2 && (seed>>id&1) ? mask&-mask : mask;
+    }
+    void ConsumeTask(unsigned task,unsigned take,unsigned lo,unsigned hi,unsigned idx){
+        unsigned id=task&511, row=task>>26, mask=(task>>11)&1023;
+        assert(lo==(task^seed) && hi==~lo && mask==remaining[id]);
+        assert(take && !(take & ~mask));
+        bool resident=count<=kept || (role[id]==2 && row<kept-1);
+        assert(idx==(count<=kept?id:resident?row:kept-1));
+        if(!resident)assert(take==mask);
+        remaining[id]^=take;
+        if(!remaining[id] && role[id]==2){
+            if(priority)assert(!remaining[0]);
+            pendingReturn_=1;
+        }
+    }
+    void IssueReturn(){pendingReturn_=0;}
+"""
+    model += method
+    model += r"""
+    bool run(unsigned n,unsigned bits,std::mt19937& rng){
+        count=n; seed=bits; priority=n==2;
+        for(unsigned i=0;i<n;++i){
+            role[i]=i%2?2:3;
+            remaining[i]=1+(rng()%1023);
+            delay[i]=rng()%7;
+            q[i]=i|(role[i]<<9)|(remaining[i]<<11)|(i<<21)|((i/2)<<26);
+        }
+        ProgressWire(count,priority);
+        for(unsigned i=0;i<n;++i) assert(!remaining[i]);
+        assert(!pendingReturn_ && !pages[0] && !pages[1]);
+        return held;
+    }
+};
+int main(){
+    std::mt19937 rng(61);
+    unsigned hits=0;
+    for(unsigned n=0;n<=32;++n)
+        for(unsigned i=0;i<500;++i) hits+=Loop{}.run(n,rng(),rng);
+    assert(hits>0 && hits<500);
+}
+"""
+    src = tmp_path / "relay.cpp"
+    src.write_text(model)
+    exe = tmp_path / "relay"
     subprocess.run([cxx, "-std=c++17", "-O2", str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

@@ -3917,10 +3917,11 @@ __aicore__ inline void publish_count_group(DispatchContext& ctx, __ubuf__ Layout
                                    ctx.num_tokens <= 32U);
     Sync<PIPE_V, PIPE_MTE3>();
     Store(st.recv_cnt_workspace_gm + group * 512U, c.dense, 512U);
-    Store(ctx.expert_token_nums + group * 32U, c.expert_counts, 32U);
     Fill(inbox, 0U, 128U * 8U);
     asc_sync_pipe(PIPE_MTE3);
     Store(st.recv_cnt_workspace_gm + L::kCountLayout.prefixStride + group * 32U, c.sum_slot, 32U);
+    // Readers need the relative prefix, not the caller's per-expert totals.
+    Store(ctx.expert_token_nums + group * 32U, c.expert_counts, 32U);
     Sync<PIPE_V, PIPE_MTE3>();
     #pragma unroll
     for (uint32_t i = 0; i < 8U; ++i)
@@ -4128,10 +4129,11 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
     }
     // The paired reader overwrites every active flag and masks the final
     // vector. Its zero source for clearing GM lives separately in routes.
-    if constexpr (!Layout::kStreamPaired)
+    if constexpr (!Layout::kStreamPaired) {
         ub::FillBytes(reinterpret_cast<__ubuf__ uint8_t*>(flags_), 0U, flagsBytes);
-    asc_sync_notify(PIPE_V, PIPE_MTE2, EVENT_ID0);
-    asc_sync_wait(PIPE_V, PIPE_MTE2, EVENT_ID0);
+        asc_sync_notify(PIPE_V, PIPE_MTE2, EVENT_ID0);
+        asc_sync_wait(PIPE_V, PIPE_MTE2, EVENT_ID0);
+    }
     __ubuf__ uint32_t* const snapshot_ = ub->buffers.receiver.probe.snapshot;
     st.lanes = kReceiverLanes;
     if (st.lanes > st.tasks.get_count()) st.lanes = st.tasks.get_count();

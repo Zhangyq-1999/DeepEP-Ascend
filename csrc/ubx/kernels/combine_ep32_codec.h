@@ -275,7 +275,7 @@ __simd_callee__ inline void DecodeBody(__ubuf__ uint8_t* packet, __ubuf__ float*
 }
 // Short rows already occupy their final UB slot. Move only the two
 // overwritten words per frame, leaving all other BF16 bits in place.
-__simd_callee__ inline void StampRawBody(__ubuf__ uint8_t* packet, uint32_t epoch)
+__simd_vf__ inline void StampRaw(__ubuf__ uint8_t* packet, uint32_t epoch)
 {
     const auto all = asc_create_mask_b32(PAT_ALL);
     auto seq = asc_arange(int32_t(0));
@@ -296,17 +296,6 @@ __simd_callee__ inline void StampRawBody(__ubuf__ uint8_t* packet, uint32_t epoc
     asc_mem_bar(VLD_VST);
     asc_scatter(words, saved, asc_add_scalar(u, 126U * rawFrames, all), move);
     asc_scatter(words, tags, where, asc_lt_scalar(u, rawFrames * 2U, all));
-}
-
-__simd_vf__ inline void StampRaw(__ubuf__ uint8_t* packet, uint32_t epoch)
-{
-    StampRawBody(packet, epoch);
-}
-
-__simd_vf__ inline void StampRawStrip(__ubuf__ uint8_t* packets, uint32_t n, uint32_t epoch)
-{
-    for (uint16_t i = 0; i < uint16_t(n); ++i)
-        StampRawBody(packets + i * rawFrames * 512U, epoch);
 }
 
 // The stash is in the last frame. Restore the displaced words in
