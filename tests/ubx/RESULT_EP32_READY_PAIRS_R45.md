@@ -38,3 +38,10 @@
 - R45（commit `8469d6b`）已完成两机源码同步、SHMEM 重建与 wheel 构建（SHMEM/wheel/9 份头哈希均已核对一致），但两次启动均被并发外部 ep32-grid 任务打断，**无任何 R45 正确性或性能结论**。
 - 未修改其他用户/容器任务，未杀任何外部进程。
 - 待两机 16/16 卡在无外部排队任务的情况下持续空闲后，用同一 commit/构建重跑 `bash tests/ubx/run_ep32_r20.sh 1 32 512`，并将结果续写入本分支与报告。
+## 补充尝试（13:39 / 13:43 CST，同一 commit 与构建）
+
+- 构建未变，两机复核一致：`src=8469d6b7cee35557dd124ce9d8cba74ce0577e87`，libshmem sha256 `a36f544334a76211f7c646d4f74a71a52bc2b6c0d41720b10c87b4d6bb2be50d`（两机相同），wheel sha256 node0 `2beaeaf7a5da791ccdd5678d7c95f613969fad0541ff8b8144dd5344bbe1055e`、node1 `963df62070de39d711bd89b8369de3274d035bc23a9c0485e326c762c8864061`，9/9 JIT 头文件哈希在每次启动时复核通过。
+- 尝试 3（tag `ep32-ready-pairs-r45-20261230T1339Z`，MASTER_PORT 35153）：13:39:32/13:39:33 CST 启动，32 卡 `HOST_STORE` ready、SHMEM/NPU 上下文注册后，13:41:02 CST 两机 worker 被 `spawn` SIGTERM 终止（node0 process 6、node1 process 13），`benchmark-runs/12300540_9gsq050k` 未产出任何结果文件。外部 `ep32-grid` bench（容器 `test_dc`，receipt `grid-02v_h4096_bs240-240_both`）于 13:39:43 CST 同刻启动占满 16/16 卡。
+- 尝试 4（tag `ep32-ready-pairs-r45-20261230T1344Z`，MASTER_PORT 35271）：13:43:40/13:43:42 CST 启动，13:44:31 CST 再次被 `spawn` SIGTERM 终止（node0 process 6、node1 process 11），`benchmark-runs/12300543_xanj9go4` 无结果文件。外部 `ep32-grid` 任务于 13:43:40 CST 启动。
+- 四次尝试共同点：均在 32 卡 ready 后的初始化阶段被单卡 SIGTERM 打断，无 worker Python traceback；容器 `OOMKilled=false`、cgroup `oom_kill 0`；打断时刻均与外部 ep32-grid 作业开始/运行重合。启动前检查均为 16/16 空闲，但外部 launcher 在数秒内同时拉起，造成同卡并发。
+- 期间未触碰或终止任何外部进程；R45 仍无任何正确性或性能结论，已暂停等待无外部排队任务的空闲窗口。
