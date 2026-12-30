@@ -1,0 +1,75 @@
+OK BS1 dispatch tail rows=160 160
+OK BS1 quantized_rows==1 
+OK BS1 dispatch active_qps==1 
+OK BS1 paired_wqes==3 [3]
+OK BS1 explicit_roce_quiets==0 (dispatch) 
+OK BS1 paired_wire_bytes==5152 [5152]
+OK BS32 dispatch tail rows=160 160
+OK BS32 quantized_rows==32 
+OK BS32 dispatch active_qps==8 
+OK BS32 paired_wqes==17 [17]
+OK BS32 explicit_roce_quiets==0 (dispatch) 
+OK BS32 paired_wire_bytes==149248 [149248]
+OK BS512 dispatch tail rows=160 160
+OK BS512 quantized_rows==512 
+OK BS512 dispatch active_qps==8 
+OK BS512 paired_wqes==48 [48]
+OK BS512 explicit_roce_quiets==0 (dispatch) 
+OK BS512 paired_wire_bytes==2386176 [2386176]
+OK BS1 combine tail rows=160 160
+OK BS1 active_qps==return_qps 
+OK BS1 route_exchanges==0 
+OK BS1 explicit_roce_quiets==0 (combine) 
+OK BS1 single_posts + 2*pair_posts == owner_rows 
+OK BS1 return_wqes == single_posts + pair_posts + solo_rows 
+OK BS1 total owner_rows==32 each iter [32, 32, 32, 32, 32]
+OK BS1 total solo_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS1 total mixed_owners==30 each iter [30, 30, 30, 30, 30]
+OK BS1 total borrowed_rows==256 each iter [256, 256, 256, 256, 256]
+OK BS1 total solo_payload_bytes==0 each iter [0, 0, 0, 0, 0]
+OK BS1 total return_wqes==32 each iter [32, 32, 32, 32, 32]
+OK BS1 pair batches==0 each iter 
+OK BS1 scatter launch_rows total==0 each iter [0.0, 0.0, 0.0, 0.0, 0.0]
+OK BS1 return_runs_3==0 (cores) 
+OK BS1 return_nonadjacent_runs==0 (cores) 
+OK BS1 return_runs_2==0 (cores) 
+OK BS32 combine tail rows=160 160
+OK BS32 active_qps==return_qps 
+OK BS32 route_exchanges==0 
+OK BS32 explicit_roce_quiets==0 (combine) 
+OK BS32 single_posts + 2*pair_posts == owner_rows 
+OK BS32 return_wqes == single_posts + pair_posts + solo_rows 
+OK BS32 total owner_rows==1023 each iter [1023, 1023, 1023, 1023, 1023]
+OK BS32 total solo_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS32 total mixed_owners==889 each iter [889, 889, 889, 889, 889]
+OK BS32 total borrowed_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS32 total solo_payload_bytes==0 each iter [0, 0, 0, 0, 0]
+OK BS32 total return_wqes==1023 each iter [1023, 1023, 1023, 1023, 1023]
+OK BS32 pair batches==0 each iter 
+OK BS32 scatter launch_rows total==0 each iter [0.0, 0.0, 0.0, 0.0, 0.0]
+OK BS32 return_runs_3==0 (cores) 
+OK BS32 return_nonadjacent_runs==0 (cores) 
+OK BS32 return_runs_2==0 (cores) 
+OK BS512 combine tail rows=160 160
+OK BS512 active_qps==return_qps 
+OK BS512 route_exchanges==0 
+OK BS512 explicit_roce_quiets==0 (combine) 
+OK BS512 single_posts + 2*pair_posts == owner_rows 
+OK BS512 return_wqes == single_posts + pair_posts + solo_rows 
+OK BS512 total owner_rows==16088 each iter [16088, 16088, 16088, 16088, 16088]
+OK BS512 total solo_rows==270 each iter [270, 270, 270, 270, 270]
+OK BS512 total mixed_owners==14090 each iter [14090, 14090, 14090, 14090, 14090]
+OK BS512 total borrowed_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS512 total solo_payload_bytes==2350080 each iter [2350080, 2350080, 2350080, 2350080, 2350080]
+OK BS512 scatter launch_rows total==10781 each iter [10781.0, 10781.0, 10781.0, 10781.0, 10781.0]
+OK BS512 return_runs_3==0 (cores) 
+OK BS512 return_nonadjacent_runs==0 (cores) 
+OK BS1 cross_host==return_payload+solo_payload 
+OK BS32 cross_host==return_payload+solo_payload 
+OK BS512 cross_host==return_payload+solo_payload 
+OK clock alignment 384/384 accepted {(True, True, True, 1, 10): 384}
+OK all stages layout auto_roce=true 
+OK dispatch embedded_count=true 
+OK combine embedded_epoch=true 
+OK combine ready_pairs=true 
+TOTAL 74 checks, FAIL 0

@@ -1,0 +1,127 @@
+{
+  "protocol": "R45",
+  "protocol_doc": "tests/ubx/PROTOCOL_EP32_READY_PAIRS_R45.md",
+  "protocol_branch": "agent1/ep32-ready-pairs-r45",
+  "source_head": "8469d6b7cee35557dd124ce9d8cba74ce0577e87",
+  "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "shmem_ref": "release/v1.8.0",
+  "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+  "libshmem_sha256": "a36f544334a76211f7c646d4f74a71a52bc2b6c0d41720b10c87b4d6bb2be50d",
+  "wheels": {
+    "2beaeaf7a5da791ccdd5678d7c95f613969fad0541ff8b8144dd5344bbe1055e": 16,
+    "963df62070de39d711bd89b8369de3274d035bc23a9c0485e326c762c8864061": 16
+  },
+  "jit_headers_first_rank": {
+    "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "1f380e484c4d1e34ad93f52a408f68504113370c60dcb6373b1e0d1af6ce8468",
+    "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "c240c62b8b0f783b3935b56581c60f5cdc36fbc6db732d1201600734d491e3ee",
+    "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+    "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "bd9d5bfdd1c14651492d9552f2d570ee77f3cae09463f7cd8cccd11710d02657",
+    "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+    "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+    "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+    "csrc/ubx/kernels/combine_ep32.h": "d0adc2dd2b294562749b5a6309fa90523295a9db6703770e21711a58ea1e60dc",
+    "csrc/ubx/kernels/combine_ep32_codec.h": "520bdc22fd4f165b47193704419ed1be6e3a1fea3a0d1de63cd3b1110964471c"
+  },
+  "jit_headers_identical_across_32_ranks": true,
+  "loaded_ranks": 32,
+  "pkg_roots": {
+    "/data00/zyq/ep32-r45-tmp/ep32-ready-pairs-r45-20261230T1405Z/node0/ep32-dc.dsAqc0Kq": 64,
+    "/data00/zyq/ep32-r45-tmp/ep32-ready-pairs-r45-20261230T1405Z/node1/ep32-dc.pkR40gah": 64
+  },
+  "run_id": "12300602_ii9rw1cu",
+  "run_tag": "ep32-ready-pairs-r45-20261230T1405Z",
+  "config": {
+    "world_size": 32,
+    "H": 4096,
+    "E": 640,
+    "topk": 8,
+    "cap": 512,
+    "seed": 0,
+    "B": [
+      1,
+      32,
+      512
+    ]
+  },
+  "cann": "/usr/local/Ascend/cann-9.2.T101",
+  "env": {
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_EP32_UDMA": "1",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF"
+  },
+  "results": {
+    "combine_BS1": {
+      "mean": 42.1031,
+      "fastest": 37.8532,
+      "slowest": 45.1706,
+      "spread": 7.3174,
+      "target": 30.324,
+      "margin": 11.7791,
+      "pass_": false,
+      "stages": 51.7524,
+      "r44": 41.5307,
+      "delta_r44": 0.5724
+    },
+    "dispatch_BS1": {
+      "mean": 32.3889,
+      "fastest": 30.839,
+      "slowest": 34.4168,
+      "spread": 3.5778,
+      "target": 31.462,
+      "margin": 0.9269,
+      "pass_": false,
+      "stages": 35.2368,
+      "r44": 32.5347,
+      "delta_r44": -0.1458
+    },
+    "combine_BS32": {
+      "mean": 54.2832,
+      "fastest": 52.3842,
+      "slowest": 57.3136,
+      "spread": 4.9294,
+      "target": 39.341,
+      "margin": 14.9422,
+      "pass_": false,
+      "stages": 62.7175,
+      "r44": 54.6989,
+      "delta_r44": -0.4157
+    },
+    "dispatch_BS32": {
+      "mean": 43.1849,
+      "fastest": 42.024,
+      "slowest": 44.525,
+      "spread": 2.501,
+      "target": 36.417,
+      "margin": 6.7679,
+      "pass_": false,
+      "stages": 45.3855,
+      "r44": 43.3657,
+      "delta_r44": -0.1808
+    },
+    "combine_BS512": {
+      "mean": 243.91,
+      "fastest": 238.8984,
+      "slowest": 248.6928,
+      "spread": 9.7944,
+      "target": 224.899,
+      "margin": 19.011,
+      "pass_": false,
+      "stages": 259.3437,
+      "r44": 252.2374,
+      "delta_r44": -8.3274
+    },
+    "dispatch_BS512": {
+      "mean": 172.1504,
+      "fastest": 169.049,
+      "slowest": 174.8094,
+      "spread": 5.7604,
+      "target": 203.713,
+      "margin": -31.5626,
+      "pass_": true,
+      "stages": 179.6826,
+      "r44": 172.7837,
+      "delta_r44": -0.6333
+    }
+  }
+}
