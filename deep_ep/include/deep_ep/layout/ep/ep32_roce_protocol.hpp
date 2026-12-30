@@ -36,6 +36,9 @@ constexpr __aicore__ __forceinline__ Stripe Producer(uint32_t b, uint32_t i, uin
 constexpr uint32_t packLanes = 6U, phases = 3U;
 constexpr __aicore__ __forceinline__ uint32_t PhaseLimit(uint32_t n, uint32_t phase)
 {
+    // On a full 64-row stripe, issue 12/24/28 rows instead of
+    // 18/24/22. Bring the later QPs into the first wave earlier.
+    if (n >= 48U && phase > 0U && phase < 3U) return phase == 1U ? 2U : 6U;
     return !phase ? 0U : phase == 1U ? (n + 23U) / 24U :
            phase == 2U ? (5U * n + 47U) / 48U : (n + packLanes - 1U) / packLanes;
 }
@@ -153,13 +156,13 @@ constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
                             (pair & 1U) ? pair + 1U : pair - 1U;
     return 2U * bucket + (g & 1U);
 }
-// Buckets 0..2 start directly from the expert tensor. After that,
+// Buckets 0..3 start directly from the expert tensor. After that,
 // dedicate one helper to each remote half. The queue owner encodes
 // only its share of local buckets while the remote rows are in flight.
 constexpr __aicore__ __forceinline__ uint32_t EncoderBuckets(uint32_t helper)
 {
     uint32_t mask = 0U;
-    for (uint32_t g = 3U; g < 32U; ++g) {
+    for (uint32_t g = 4U; g < 32U; ++g) {
         const uint32_t owner = (g & 2U) ? g % 3U : g & 1U;
         if (owner == helper) mask |= 1U << g;
     }

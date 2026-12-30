@@ -115,7 +115,7 @@ __simt_vf__ __launch_bounds__(256) inline void UnpackJobs(__ubuf__ const uint32_
 {
     for (uint32_t i = threadIdx.x; i < n; i += 256U) {
         const uint32_t key = jobs[i], slot = key >> 17U;
-        if (buckets != UINT32_MAX && (slot < 3U * 512U + 256U || !(buckets & (1U << (slot >> 9U))))) continue;
+        if (buckets != UINT32_MAX && (slot < 4U * 512U || !(buckets & (1U << (slot >> 9U))))) continue;
         index[slot] = (key & 0x1ffffU) + 1U;
         asc_atomic_or(bits + slot / 32U, 1U << (slot & 31U));
     }
@@ -705,7 +705,7 @@ class PairedReduce {
                 }
                 const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
                 if (h < 1024U || peer == rank_ ||
-                    (DirectTeam() && (job & 4095U) < 256U && rows <= senders)) {
+                    (DirectTeam() && (job & 4095U) < 256U && rows <= 512U)) {
                     Direct(peer, job & 16383U, first + r);
                     continue;
                 }
@@ -980,8 +980,8 @@ class PairedReduce {
                 DataCopy(ub_[formatUb], Gm(rank_, tx), 64U);
                 Fence<HardEvent::MTE2_S>();
             }
-        } else if (g < 3U) {
-            // Start remote-half, paired and local-half traffic straight
+        } else if (g < 4U) {
+            // Start every first-wave bucket straight
             // from the expert tensor while helpers prepare the next groups.
             p_->Add(trace::launch_rows, n);
         } else {
@@ -1058,10 +1058,9 @@ class PairedReduce {
             for (uint32_t w = 0; w < 8U; ++w) {
                 uint64_t active = bits.GetValue(w);
                 if (!active) continue;
-                // Groups 0..2 already send raw rows from expert GM. Include
-                // the first 32 tokens in their batch instead of doing a
-                // serial MTE put and marker for each one. Group 3 is encoded.
-                if (h < 1024U || peer == rank_ || (g == 3U && w < 4U)) {
+                // Keep local reads on card. All four first-wave groups
+                // use a single ordered commit per nonempty peer bucket.
+                if (h < 1024U || peer == rank_) {
                     bits.SetValue(w, 0ULL);
                     while (active) {
                         const uint32_t pos = w * 64U + uint32_t(__builtin_ctzll(active));
@@ -1212,7 +1211,7 @@ class PairedReduce {
     bool queuedWindow_ = false;
     __aicore__ inline bool RowSnapshot(uint32_t t, uint32_t role, const wire::Lane& source)
     {
-        return h < 1024U || (t < 32U && (!role || source.step));
+        return h < 1024U || (t < 32U && source.step);
     }
     __aicore__ inline void IssueWindow(uint32_t j, uint32_t role, const wire::Lane& source,
                                        LocalTensor<uint8_t> routes)
@@ -1236,8 +1235,8 @@ class PairedReduce {
         const uint64_t base = RxTag(0U, L::Group(role, t));
         const DataCopyParams peers{8U, 1U, uint16_t(L::groups * L::directoryBytes / 32U - 1U), 0U};
         DataCopy(snapshot, Gm(rank_, base + signalOffset), peers);
-        // The first three groups are raw on all queue owners.
-        if (L::Group(role, t) >= 3U)
+        // The first four groups are raw on all queue owners.
+        if (L::Group(role, t) >= 4U)
             DataCopy(snapshot[256U], Gm(rank_, base + mapOffset + ((t >> 3U) & 7U) * 32U), peers);
         DataCopy(snapshot[512U + lo * 256U], Gm(rank_, L::memberFlag + L::Slot(role, t + lo, 0U) * 32U),
                  (hi - lo) * 256U);
@@ -1334,7 +1333,7 @@ class PairedReduce {
             // Sender row counts can differ. A queue producer covers its
             // whole raw group with one SO. A smaller producer still uses
             // the per-row tag, including its lossless format and fallback.
-            const bool batch = h >= 1024U && role && p != (rank_ & 7U);
+            const bool batch = h >= 1024U && p != (rank_ & 7U);
             uint32_t format = 0U;
             if (!batch || !(loaded_ & bit)) {
                 if (Probe(L::memberFlag + slot * 32U, prof::member_poll_ticks)) {
@@ -1364,7 +1363,7 @@ class PairedReduce {
                 }
                 loaded_ |= bit;
             } else if (!(encoded_ & bit)) {
-                const bool rolling = group >= 3U && !wire::OrderedDense(group);
+                const bool rolling = group >= 4U && !wire::OrderedDense(group);
                 if (rolling && ReadMap(p, tag, word, false)) encoded_ |= bit;
                 else if (!(prefixes_ & bit)) {
                     if (rolling && ReadMap(p, tag, word, true)) prefixes_ |= bit;
@@ -2466,7 +2465,7 @@ class PairedReduce {
             const bool progress = Progress(tile, w, busy, ahead);
 #if defined(DEEPEP_EP32_UDMA)
             // Retire once after the first complete tile, before stealing more work.
-            if (!tile.live && !exhausted && drainPeer_ != UINT32_MAX && GetBlockIdx() < 5U * lanes) {
+            if (!tile.live && !exhausted && drainPeer_ != UINT32_MAX) {
                 Drain(drainPeer_);
                 drainPeer_ = UINT32_MAX;
             }
