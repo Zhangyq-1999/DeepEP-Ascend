@@ -346,20 +346,6 @@ __simt_vf__ __launch_bounds__(32) inline void FrameMask(__ubuf__ uint32_t* flags
         (flags[8U * i + 6U] != epoch || flags[8U * i + 7U] != flags[7]));
     if (!i) flags[0] = legal && !misses ? n : 0U;
 }
-// One warp per short row validates every 512 B generation, including
-// the last frame holding the displaced bytes. No last-frame-only test.
-__simt_vf__ __launch_bounds__(128) inline void CheckReturnFrames(__ubuf__ uint32_t* flags,
-                                                              uint32_t rows, uint32_t epoch)
-{
-    const uint32_t row = threadIdx.x >> 5U, lane = threadIdx.x & 31U;
-    if (row >= rows) return;
-    auto* group = flags + row * 17U * 8U;
-    const uint32_t last = group[7], n = last ^ ~epoch;
-    const bool legal = (n >= 12U && n <= 15U) || n == 17U;
-    const uint32_t misses = asc_ballot(legal && lane < n &&
-        (group[lane * 8U + 6U] != epoch || group[lane * 8U + 7U] != last));
-    if (!lane) flags[544U + row] = legal && !misses ? (n == 17U ? 1U : n) : 0U;
-}
 __simt_vf__ __launch_bounds__(32) inline void UnstampFrames(__ubuf__ uint32_t* data,
         __ubuf__ const uint32_t* last, uint32_t n)
 {
@@ -2206,29 +2192,25 @@ class PairedReduce {
         uint32_t formats = 0U;
         uint32_t offset[8];
     };
+    __aicore__ inline uint32_t ShortOutput() { return 3U - GetBlockIdx() / lanes; }
     __aicore__ inline void ObserveRuns(Returns& runs, uint32_t first, uint32_t count)
     {
         const uint64_t start = p_->Clock();
         if (FramedReturn()) {
-            // A short lane has at most four rows. The prior StartWave VF
-            // has already handed the decoded member state to LocalRows.
-            static_assert(snapshotUb + 544U * 4U + 32U <= 160U * 1024U);
-            auto snapshot = ub_[snapshotUb];
-            const uint32_t base = lane_.ReturnSlot(first) * L::frameStride;
+            // The first 32 AIVs each own at most one output here.
+            // Probe only that row, including its uncompressed escape.
+            const uint32_t i = ShortOutput();
+            const uint32_t off = lane_.ReturnSlot(first + i) * L::frameStride;
+            auto snapshot = ub_[flagScratch];
             Fence<HardEvent::S_MTE2>();
-            DataCopy(snapshot, Gm(rank_, L::shortRx + base + 480U),
-                     DataCopyParams{uint16_t(count * 17U), 1U, 15U, 0U});
+            DataCopy(snapshot, Gm(rank_, L::shortRx + off + 480U), DataCopyParams{17U, 1U, 15U, 0U});
             Fence<HardEvent::MTE2_V>();
-            asc_vf_call<CheckReturnFrames>(dim3(count * 32U),
-                reinterpret_cast<__ubuf__ uint32_t*>(Ptr(snapshot)), count, epoch_);
+            asc_vf_call<FrameMask>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(snapshot)), epoch_);
             Fence<HardEvent::V_S>();
-            auto decoded = snapshot.template ReinterpretCast<uint32_t>();
-            for (uint32_t i = 0; i < count; ++i) {
-                if (wire::RunFormat(runs.formats, i)) continue;
-                const uint32_t f = decoded.GetValue(544U + i);
-                if (!f) continue;
-                runs.formats |= f << (4U * i);
-                runs.offset[i] = base + i * L::frameStride;
+            const uint32_t n = snapshot.template ReinterpretCast<uint32_t>().GetValue(0);
+            if (n) {
+                runs.formats |= (n == rawFrames ? 1U : n) << (4U * i);
+                runs.offset[i] = off;
                 WaveEnd(prof::subtotal_seen0, first / 8U);
                 p_->First(prof::remote_ready_first);
                 p_->Last(prof::remote_ready_last);
@@ -2422,6 +2404,13 @@ class PairedReduce {
     }
     __aicore__ inline void Final(uint32_t worker)
     {
+        // Use the otherwise idle gather teams for a single independent
+        // output each. Team 3 still starts first on a one-token source.
+        const bool spread = h == 4096U && DirectTeam() && bs_ <= 32U;
+        if (spread) {
+            if (GetBlockIdx() >= groupCores || ShortOutput() >= Source(bs_).count) return;
+            worker = 0U;
+        }
         // Short lanes fit in the four resident accumulators. Start the first
         // tile on the early team and keep both windows live on a stall.
         if (worker && bs_ <= 64U) return;
@@ -2441,7 +2430,10 @@ class PairedReduce {
         uint32_t busy = 0U, live = 0U, w = 0U;
         bool exhausted = n <= 8U;
         constexpr uint32_t residentRows = (retireUb - tableUb) / (sizeof(float) * h) + 3U;
-        if (exhausted) {
+        if (spread) {
+            BeginTile(tiles[0], 0U, n, 1U << ShortOutput());
+            live = 1U;
+        } else if (exhausted) {
             const bool all = n > 2U && n <= residentRows && n <= 4U;
             BeginTile(tiles[0], 0U, n, all ? 3U : 255U);
             if (all) BeginTile(tiles[1], 0U, n, 12U);

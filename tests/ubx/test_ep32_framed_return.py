@@ -13,7 +13,7 @@ def test_framed_return(tmp_path):
         pytest.skip("Requires C++17")
     source = (Path(__file__).parents[2] / "csrc/ubx/kernels/combine_ep32.h").read_text()
     kernels = []
-    for name in ("StampFrames", "CheckReturnFrames", "UnstampFrames"):
+    for name in ("StampFrames", "FrameMask", "UnstampFrames"):
         start = source.index("inline void " + name + "(")
         kernels.append(source[start:source.index("\n}", start) + 2])
     code = r"""
@@ -23,7 +23,7 @@ def test_framed_return(tmp_path):
 #include <array>
 #define __ubuf__
 namespace WaveCodec {
-constexpr uint32_t rawFrames = 17;
+constexpr uint32_t rawFrames = 17, firstFrame = 12;
 struct Row { static constexpr uint32_t payload = 8192; };
 }
 struct {unsigned x;} threadIdx;
@@ -53,10 +53,10 @@ int main() {
                 ballot=0;
                 // Descending lanes make ballot complete for the writing lane.
                 for(int i=31;i>=0;--i) {
-                    threadIdx.x=32*r+i;
-                    CheckReturnFrames(flags.data(),rows,epoch);
+                    threadIdx.x=i;
+                    FrameMask(flags.data()+r*17*8,epoch);
                 }
-                assert(flags[544+r]==((miss>=0 && r+1==rows) ? 0U : n==17 ? 1U : n));
+                assert(flags[r*17*8]==((miss>=0 && r+1==rows) ? 0U : n));
             }
         }
         for(unsigned i=0;i<32;++i) {
