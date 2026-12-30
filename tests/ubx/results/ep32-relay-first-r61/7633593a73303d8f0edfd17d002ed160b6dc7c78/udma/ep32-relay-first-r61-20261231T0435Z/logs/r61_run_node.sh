@@ -26,7 +26,7 @@ STATUS_ROOT=/data00/zyq/ep32-r61-status/${RUN_TAG}
 TMP_ROOT=/data00/zyq/ep32-r61-tmp/${RUN_TAG}/node${NODE_RANK}
 mkdir -p "$STATUS_ROOT" "$TMP_ROOT"
 export TMPDIR="$TMP_ROOT"
-export MASTER_ADDR=28.138.108.122
+export MASTER_ADDR=<MASTER_ADDR>
 export MASTER_PORT
 export NODE_RANK
 export DEEPEP_SHMEM_ENDPOINT="tcp://${MASTER_ADDR}:$((MASTER_PORT+1))"
