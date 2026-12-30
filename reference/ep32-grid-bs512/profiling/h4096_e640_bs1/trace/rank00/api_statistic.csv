@@ -1,0 +1,21 @@
+Device_id,Level,API Name,Time(us),Count,Avg(us),Min(us),Max(us),Variance
+host,acl,aclmdlRICaptureGetInfo,2.29,1,2.29,2.29,2.29,0
+host,acl,aclmdlRIExecuteAsync,2234.74,1,2234.74,2234.74,2234.74,0
+host,acl,aclnnInplaceCopy,53.25,2,26.625,6.5,46.75,405.016
+host,acl,aclnnInplaceCopyGetWorkspaceSize,40.79,2,20.395,2.56,38.23,318.087
+host,acl,aclrtDestroyEvent,21.03,6,3.505,0.96,10.07,10.22
+host,acl,aclrtFreeHost,70,22,3.182,0.85,7.59,5.087
+host,acl,aclrtGetDeviceCount,87.19,224,0.389,0.09,6.47,0.397
+host,acl,aclrtGetFuncBySymbol,63.36,11,5.76,2.13,9.72,4.185
+host,acl,aclrtGetResInCurrentThread,1.96,4,0.49,0.06,1.54,0.375
+host,acl,aclrtGetStreamAttribute,2.26,2,1.13,0.21,2.05,0.846
+host,acl,aclrtLaunchKernelWithArgsArray,239.51,11,21.774,8.83,32.97,51.138
+host,acl,aclrtMallocHost,195.23,22,8.874,1.04,28.08,72.216
+host,acl,aclrtMemcpy,808.01,14,57.715,15.36,274.66,3861.86
+host,acl,aclrtMemcpyAsync,31.11,2,15.555,3.91,27.2,135.606
+host,acl,aclrtMemsetAsync,141.06,4,35.265,14.16,48.52,193.013
+host,acl,aclrtQueryEventStatus,7.29,6,1.215,0.33,4.73,2.49
+host,acl,aclrtStreamGetId,3.11,6,0.518,0.07,2.53,0.811
+host,acl,aclrtSynchronizeDeviceWithTimeout,3370887.711,16,210680.482,7.9,3363329.83,662613785524.293
+host,acl,aclrtSynchronizeStream,46.98,14,3.356,0.92,9.88,6.698
+host,node,launch,1025.11,11,93.192,61.67,118.14,274.537

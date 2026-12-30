@@ -1,0 +1,2 @@
+Device_id,Step,Computing,Communication(Not Overlapped),Overlapped,Communication,Free,Stage,Bubble,Communication(Not Overlapped and Exclude Receive),Preparing
+0,0,3303674.018999998,0,0,0,215606.53099999807,3519280.5,0,0,1486436.0

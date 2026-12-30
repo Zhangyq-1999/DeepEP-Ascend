@@ -1,0 +1,9 @@
+Device_id,OP Type,Core Type,Count,Total Time(us),Min Time(us),Avg Time(us),Max Time(us),Ratio(%)
+0,own_deadline_gate,AI_VECTOR_CORE,200,2794412.119,13128.726,13972.061,172110.842,83.815
+0,spot_l2_read_flush_kernel,AI_CORE,200,510644.511,2545.354,2553.223,2568.385,15.316
+0,spot_64k_nop_flush,MIX_AIC,200,8963.578,42.968,44.818,47.899,0.269
+0,dc_clock_exchange_kernel,AI_VECTOR_CORE,4,7605.363,1885.07,1901.341,1940.165,0.228
+0,QuantBatchMatmulV3,MIX_AIC,100,5863.783,57.462,58.638,61.015,0.176
+0,MoeDistributeDispatchV3,MIX_AIV,100,3312.986,31.502,33.13,38.875,0.099
+0,MoeDistributeCombineV3,AI_VECTOR_CORE,100,3217.979,31.034,32.18,33.452,0.097
+0,own_cycle_sample,AI_VECTOR_CORE,7,17.259,2.053,2.466,3.33,0.001
