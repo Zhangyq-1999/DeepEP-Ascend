@@ -1,0 +1,172 @@
+{
+ "protocol": "tests/ubx/PROTOCOL_EP32_FUSED_SUBTOTAL_R39.md",
+ "source": {
+  "repo": "Zhangyq-1999/DeepEP-Ascend",
+  "branch": "agent1/ep32-fused-subtotal-r39",
+  "commit": "c210e82e728a99cd9ce223aa8a38cf32afcc6438"
+ },
+ "run_id": "ep32-fused-subtotal-r39-20261230T0830Z",
+ "benchmark_run_dir": "/data00/zyq/ep32-r39-src/benchmark-runs/12300030_q14yo548",
+ "world_size": 32,
+ "nodes": 2,
+ "ranks_per_node": 16,
+ "topology": {
+  "H": 4096,
+  "E": 640,
+  "topk": 8,
+  "dtype": "bf16",
+  "smooth": "shared",
+  "route": "normal",
+  "seed": 0,
+  "capacity": 512,
+  "bs_order": [
+   1,
+   32,
+   512
+  ],
+  "backend": "rdma",
+  "ep32_cache_lib": "libspot_cache_flush.so",
+  "udma": 1,
+  "reference_profile": "OFF",
+  "activation_refill": "cold+activated",
+  "warmup": 5,
+  "measured": 10,
+  "tail5": true
+ },
+ "build": {
+  "worktree_each_node": "/data00/zyq/ep32-r39-src",
+  "submodules": {
+   "shmem": "b41a8fa560b03ddfd9001052cd6002c6a28de809 (release/v1.8.0)",
+   "deep_jit": "65f5139",
+   "fmt": "40626af",
+   "catlass": "2b4bd7c"
+  },
+  "shmem_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+  "shmem_rebuilt_both_nodes": true,
+  "wheel_built_both_nodes": true
+ },
+ "shmem": {
+  "libshmem_sha256_loaded_32_ranks": {
+   "969cd37c2cf883d057026ea3e3544302df7154c4c30f8879f2f4aaefc9500b2f": 32
+  },
+  "loaded_paths_run_isolated_tmp": true,
+  "build_sha256_both_nodes": "969cd37c2cf883d057026ea3e3544302df7154c4c30f8879f2f4aaefc9500b2f"
+ },
+ "wheel": {
+  "package": "ascend-deepep",
+  "version": "0.1.0.dev5",
+  "sha256_built_and_loaded_per_node": {
+   "node0": [
+    "7083565fcfdcf0edec7735e599ba6ee47ec0f5c4277452dcdc4dc86a9206d476"
+   ],
+   "node1": [
+    "e173e76607174f49e7f04bf854df077d30acd3483dace6ed7036f92d9b501adb"
+   ]
+  },
+  "shared_venv_untouched": true
+ },
+ "jit_headers_sha256_all_32_ranks_identical": {
+  "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+  "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+  "csrc/ubx/kernels/combine_ep32.h": "b7c98889fec5953726f986107ad16544b448a2a32026da77dfe752e7d0bc885e",
+  "csrc/ubx/kernels/combine_ep32_codec.h": "be8d9ee0b7769d34e58097e1ea88974baf52c933ce91a9a2be0388c01dd3313d",
+  "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+  "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+  "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "e0ef24d61b85284afcaeca12f44f0a00ef362f0de7b9f2069e5c246fede7892d",
+  "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "b1415ca277bba4891b98da74eafb839f298a0858d2a2aab199e2eea96da36852",
+  "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "d13989d4e9b1bc4d5cd56511f0d43495f0ac8bb062643725c180977c8db7de1f"
+ },
+ "clock_alignment": {
+  "primary": {
+   "files": 192,
+   "accepted": 192
+  },
+  "stages": {
+   "files": 192,
+   "accepted": 192
+  },
+  "total": {
+   "files": 384,
+   "accepted": 384
+  },
+  "reanchor_residual_max_cycles": 1264,
+  "reanchor_all_accepted": true
+ },
+ "runner": {
+  "node0_exit": 0,
+  "node1_exit": 0,
+  "started": "2026-12-30T08:32:19+08:00",
+  "ended": "2026-12-30T08:39:35+08:00",
+  "log_bytes": {
+   "node0": 10605317,
+   "node1": 10473373
+  },
+  "command": "bash tests/ubx/run_ep32_r20.sh 1 32 512",
+  "plan": "bash tests/ubx/run_ep32_r20.sh --plan 1 32 512",
+  "teardown_note": "16 teardown-only ElasticBuffer.__del__ tracebacks per node after runner exit=0; no test failures"
+ },
+ "correctness": {
+  "case_00000_bs1": {
+   "dispatch": "passed",
+   "combine": "passed",
+   "combine_input": "dispatch",
+   "correctness": "passed"
+  },
+  "case_00001_bs32": {
+   "dispatch": "passed",
+   "combine": "passed",
+   "combine_input": "dispatch",
+   "correctness": "passed"
+  },
+  "case_00002_bs512": {
+   "dispatch": "passed",
+   "combine": "passed",
+   "combine_input": "dispatch",
+   "correctness": "passed"
+  }
+ },
+ "ports": {
+  "master_port": 33871,
+  "shmem_endpoint_port": 33872
+ },
+ "isolation": "fresh worktree /data00/zyq/ep32-r39-src, per-node run-isolated tmp /data00/zyq/ep32-r39-tmp/ep32-fused-subtotal-r39-20261230T0830Z/node{0,1}; fresh MASTER_PORT/endpoint/JIT; no outer torchrun",
+ "activation_bytes": {
+  "bs1": {
+   "dispatch_per_rank": 8192,
+   "dispatch_total": 262144,
+   "combine_per_rank": 65536,
+   "combine_total": 2097152
+  },
+  "bs32": {
+   "dispatch_per_rank": 262144,
+   "dispatch_total": 8388608,
+   "combine_per_rank": 2097152,
+   "combine_total": 67108864
+  },
+  "bs512": {
+   "dispatch_per_rank": 4194304,
+   "dispatch_total": 134217728,
+   "combine_per_rank": 33554432,
+   "combine_total": 1073741824
+  }
+ },
+ "attempt_note": "first attempt (tag ep32-fused-subtotal-r39-20261230T0821Z, port 33861, run-id 12300016_1kykq10z) was preempted by external SIGINT on both nodes during case_00000 combine.graph.stages right after BS1 dispatch/combine clean passed; rerun with fresh tag/port/JIT tmp completed; only rerun reported",
+ "tables": {
+  "dispatch_tail_rows": 480,
+  "combine_tail_rows": 480,
+  "dispatch_cores_rows": 26880,
+  "combine_cores_rows": 26880,
+  "roce_posts_rows": 60785,
+  "roce_supply_rows": 480,
+  "iterations_rows": 120,
+  "roce_posts_rows_by_bs": {
+   "1": 160,
+   "32": 5115,
+   "512": 55510
+  }
+ },
+ "gaps_us": {
+  "bs512_single_qp_max_post_gap_mean": 60.504,
+  "bs512_merged_max_card_post_gap_mean": 5.554
+ }
+}
