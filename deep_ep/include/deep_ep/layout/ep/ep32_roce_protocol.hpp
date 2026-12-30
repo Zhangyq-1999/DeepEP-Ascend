@@ -302,6 +302,18 @@ constexpr __aicore__ __forceinline__ Lane SourceLane(uint32_t n, uint32_t q)
     return {q, (n + 7U - q) / 8U, 1U, 0U, 8U};
 }
 
+// For token ids below 32, a remote-half member can land in the
+// owner's role-2 slot. Each (source, token, original K) is unique.
+constexpr __aicore__ __forceinline__ bool DirectRemoteHalf(uint32_t key)
+{
+    return key >= 3U * 4096U && key < 3U * 4096U + 32U * 8U;
+}
+constexpr __aicore__ __forceinline__ uint64_t RelayedRows(Lane lane)
+{
+    // This choice depends only on the source token, including uneven BS.
+    return lane.step ? 0ULL : lane.first < 4U ? ~255ULL : ~0ULL;
+}
+
 // EP32 direct rows never need the legacy FIRST_HOP index. Keep the four
 // source lengths and their immutable, lane-major folds in that handle tensor.
 // Capacity sets the pitch even when a different source supplies every role.

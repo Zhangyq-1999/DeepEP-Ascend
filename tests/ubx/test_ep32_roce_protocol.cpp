@@ -360,7 +360,28 @@ static void scheduling() {
         assert(expected == actual);
     }
 }
+static void directRemoteHalf() {
+    for (unsigned source = 0; source < 32; ++source)
+        for (unsigned expert = 0; expert < 32; ++expert)
+            for (unsigned t : {0U, 1U, 31U, 32U, 33U, 511U})
+                for (unsigned k = 0; k < 8U; ++k) {
+                    unsigned role = Role(expert, source), peer = Owner(expert, source);
+                    unsigned key = ReduceLayout::Slot(role, t, k);
+                    assert(DirectRemoteHalf(key) == (role == 3U && t < 32U));
+                    if (DirectRemoteHalf(key)) { peer ^= 8U; key -= 4096U; }
+                    assert((expert >> 4U) == (peer >> 4U));
+                    assert(key == ReduceLayout::Slot(Role(peer, source), t, k));
+                    if (role >= 2U && t < 32U) assert(peer == (source ^ 16U));
+                }
+    for (unsigned n = 0; n <= 512; ++n)
+        for (unsigned q = 0; q < 8; ++q) {
+            const auto lane = SourceLane(n, q);
+            for(unsigned j = 0; j < lane.count; ++j)
+                assert(bool((RelayedRows(lane) >> j) & 1ULL) == (lane.token(j) >= 32));
+        }
+}
 int main() {
+    directRemoteHalf();
     returnSchedule();
     // Every possible set of K holes. Include repeated ranks, same low
     // nibble across hosts, first and last exactly representable alias.
