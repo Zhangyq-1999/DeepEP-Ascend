@@ -1,0 +1,171 @@
+OK summary status=completed
+OK world_size=32
+OK case_count=3 result_count=3
+OK BS1 correctness=passed route=normal
+OK BS1 operator_status={'dispatch': 'passed', 'combine': 'passed'}
+OK BS1 combine_input=dispatch
+OK BS1 errors empty
+OK BS1 dispatch 32 ranks x 10 samples
+OK BS1 dispatch waits_verified=10 profiled_replay=0
+OK BS1 dispatch_stages 32 ranks x 10 samples
+OK BS1 dispatch_stages waits_verified=10 profiled_replay=0
+OK BS1 combine 32 ranks x 10 samples
+OK BS1 combine waits_verified=10 profiled_replay=0
+OK BS1 combine_stages 32 ranks x 10 samples
+OK BS1 combine_stages waits_verified=10 profiled_replay=0
+OK BS32 correctness=passed route=normal
+OK BS32 operator_status={'dispatch': 'passed', 'combine': 'passed'}
+OK BS32 combine_input=dispatch
+OK BS32 errors empty
+OK BS32 dispatch 32 ranks x 10 samples
+OK BS32 dispatch waits_verified=10 profiled_replay=0
+OK BS32 dispatch_stages 32 ranks x 10 samples
+OK BS32 dispatch_stages waits_verified=10 profiled_replay=0
+OK BS32 combine 32 ranks x 10 samples
+OK BS32 combine waits_verified=10 profiled_replay=0
+OK BS32 combine_stages 32 ranks x 10 samples
+OK BS32 combine_stages waits_verified=10 profiled_replay=0
+OK BS512 correctness=passed route=normal
+OK BS512 operator_status={'dispatch': 'passed', 'combine': 'passed'}
+OK BS512 combine_input=dispatch
+OK BS512 errors empty
+OK BS512 dispatch 32 ranks x 10 samples
+OK BS512 dispatch waits_verified=10 profiled_replay=0
+OK BS512 dispatch_stages 32 ranks x 10 samples
+OK BS512 dispatch_stages waits_verified=10 profiled_replay=0
+OK BS512 combine 32 ranks x 10 samples
+OK BS512 combine waits_verified=10 profiled_replay=0
+OK BS512 combine_stages 32 ranks x 10 samples
+OK BS512 combine_stages waits_verified=10 profiled_replay=0
+OK case_00000/normal/result.json exists
+OK case_00000/normal/dispatch_result.json exists
+OK case_00000/normal/combine_result.json exists
+OK case_00000 progress_rank files=32
+OK case_00001/normal/result.json exists
+OK case_00001/normal/dispatch_result.json exists
+OK case_00001/normal/combine_result.json exists
+OK case_00001 progress_rank files=32
+OK case_00002/normal/result.json exists
+OK case_00002/normal/dispatch_result.json exists
+OK case_00002/normal/combine_result.json exists
+OK case_00002 progress_rank files=32
+OK stages files=192 (expect 192)
+OK cache files=384 clock files=384 (expect 384 each)
+OK replay files=384
+OK cache evidence full/l2_fill_flush/cmo_prefetch on 384/384
+OK clock alignment ready+records_complete+56cores on 384/384
+OK loaded_rank files=32
+OK 32/32 loaded ranks import from isolated per-node package dirs
+OK wheel SHA per node consistent: node0=727edccf0b041e6b38d5128101653d9a2da81c814a92ffd740fbd49ec302039b node1=0970c3f781682f9827973bae757239f9f370e9d28fe7224ae714847484566652
+OK node0 wheel sha matches build log
+OK node1 wheel sha matches build log
+OK libshmem.so sha on all 32 ranks=['fcf1308d41269f6a8639303a806ffc451aa5dffc72a93fe2000a16ea9f6c598e']
+OK 9 JIT/startup headers identical across 32 ranks (9)
+OK result comparison ep32_headers == loaded_rank jit_headers
+OK tail rows dispatch=480 combine=480 (expect 480)
+OK cores rows dispatch=26880 combine=26880 (expect 26880)
+OK BS1 dispatch tail rows=160
+OK BS1 dispatch quantized_rows==1
+OK BS1 dispatch active_qps==1
+OK BS1 dispatch directory_qps==1
+OK BS1 dispatch paired_wqes==2
+OK BS1 dispatch paired_wire_bytes==5120
+OK BS1 dispatch stripe_ticket_bytes==0
+OK BS1 dispatch local_route_bytes constant==704
+OK BS1 dispatch explicit_roce_quiets==0
+OK BS32 dispatch tail rows=160
+OK BS32 dispatch quantized_rows==32
+OK BS32 dispatch active_qps==8
+OK BS32 dispatch directory_qps==1
+OK BS32 dispatch paired_wqes==9
+OK BS32 dispatch paired_wire_bytes==148992
+OK BS32 dispatch stripe_ticket_bytes==0
+OK BS32 dispatch local_route_bytes constant==6656
+OK BS32 dispatch explicit_roce_quiets==0
+OK BS512 dispatch tail rows=160
+OK BS512 dispatch quantized_rows==512
+OK BS512 dispatch active_qps==8
+OK BS512 dispatch directory_qps==0
+OK BS512 dispatch paired_wqes==48
+OK BS512 dispatch paired_wire_bytes==2386176
+OK BS512 dispatch stripe_ticket_bytes==256
+OK BS512 dispatch local_route_bytes constant==0
+OK BS512 dispatch explicit_roce_quiets==0
+OK BS512 dispatch three transport phases present on 160/160 card-iterations
+OK BS1 tail prefix_fanout rows/lanes all 0
+OK BS1 tail prefix_fanout first/last empty
+OK BS1 cores prefix_fanout rows all 0
+OK BS512 tail prefix_fanout rows/lanes all 0
+OK BS512 tail prefix_fanout first/last empty
+OK BS512 cores prefix_fanout rows all 0
+OK BS32 tail prefix_fanout rows in [0,16], lanes in [0,8], rows==2*lanes
+OK BS32 tail prefix_fanout first/last present iff rows>0
+OK BS32 core-level early rows/lanes sum equals tail on 160/160 card-iterations
+OK BS32 early rows only cores 8-15 expand, 2 rows each
+OK BS32 early cores have seen/issue timestamps
+OK BS32 cores 8-15 total=1280 early=704
+OK BS32 tail inline_prefix_rows all 0
+OK BS32 cores inline_prefix_rows all 0
+OK BS512 tail inline_prefix_rows all 0
+OK BS512 cores inline_prefix_rows all 0
+OK BS1 tail inline_prefix_rows==8 on 160/160
+OK BS1 inline prefix cores 28-35 receive, 8 cores x 1 row on 160/160 card-iters (1280 rows)
+OK BS1 latest-rx_last_output core has inline prefix on 160/160
+OK BS1 core inline_prefix_rows sum=1280 (expect 8*16*10=1280)
+OK R56 dispatch tail has tasks_built_us/prefix_loaded_us
+OK BS1 combine tail rows=160
+OK BS1 combine explicit_roce_quiets==0
+OK BS1 combine partial_spills==0
+OK BS1 combine return_wqes==single_posts==owner_rows
+OK BS1 combine pair_posts==0
+OK BS1 combine solo_rows==0
+OK BS1 combine final_rows==1
+OK BS1 combine member_rows==8
+OK BS1 combine final_workers==1 [{'1': 160}]
+OK BS1 combine posts_after_prefetch<=return_wqes-return_qps on 160/160
+OK BS1 combine combined_payload_bytes==return_bytes
+OK BS32 combine tail rows=160
+OK BS32 combine explicit_roce_quiets==0
+OK BS32 combine partial_spills==0
+OK BS32 combine return_wqes==single_posts==owner_rows
+OK BS32 combine pair_posts==0
+OK BS32 combine solo_rows==0
+OK BS32 combine final_rows==32
+OK BS32 combine member_rows==256
+OK BS32 combine final_workers==32 [{'32': 160}]
+OK BS32 combine posts_after_prefetch<=return_wqes-return_qps on 160/160
+OK BS32 combine combined_payload_bytes==return_bytes
+OK BS512 combine tail rows=160
+OK BS512 combine explicit_roce_quiets==0
+OK BS512 combine partial_spills==0
+OK BS512 combine return_wqes==single_posts==owner_rows
+OK BS512 combine pair_posts==0
+OK BS512 combine solo_rows==0
+OK BS512 combine final_rows==512
+OK BS512 combine member_rows==4096
+OK BS512 combine final_workers==56 [{'56': 160}]
+OK BS512 combine posts_after_prefetch<=return_wqes-return_qps on 160/160
+OK BS512 combine combined_payload_bytes==return_bytes
+OK BS1 core-level sum(member_rows)==8 on 160/160 card-iterations
+OK BS32 core-level sum(member_rows)==256 on 160/160 card-iterations
+OK BS512 core-level sum(member_rows)==4096 on 160/160 card-iterations
+OK BS1 per-rank roles remote_reduce=1 scatter=55 [{'remote_reduce': 32, 'scatter': 1760}]
+OK BS32 per-rank roles remote_reduce=32 scatter=24 [{'remote_reduce': 1024, 'scatter': 768}]
+OK BS512 per-rank roles remote_reduce=32 scatter=24 [{'remote_reduce': 1024, 'scatter': 768}]
+OK roce_posts rows column only rows=1 [{'1': 87065}]
+OK roce_posts total == sum(single_posts): {'1': 160, '32': 5115, '512': 81790} vs {'1': 160, '32': 5115, '512': 81790}
+OK BS512 max rows per (rank,iter,qp)=16 (expect 16)
+OK BS1/BS32 max rows per QP=1/1
+OK BS1 raw_members=1280 packed=0 [{'raw_members': 1280.0, 'packed_members': 0, 'raw_returns': 160.0, 'packed_returns': 0, 'member_rows': 1280.0}]
+OK BS1 raw_returns=160 packed_returns=0 [{'raw_members': 1280.0, 'packed_members': 0, 'raw_returns': 160.0, 'packed_returns': 0, 'member_rows': 1280.0}]
+OK BS32 raw_members=40960 packed=0 [{'raw_members': 40960.0, 'packed_members': 0, 'raw_returns': 385.0, 'packed_returns': 4730.0, 'member_rows': 40960.0}]
+OK BS512 raw=0 packed_members=655360 [{'raw_members': 0, 'packed_members': 655360.0, 'raw_returns': 0, 'packed_returns': 81790.0, 'member_rows': 655360.0}]
+OK raw_members+packed_members==member_rows per BS
+OK BS1 raw_returns+packed_returns==160
+OK BS1 combine tail short_owner_ready_us present 160/160
+OK BS1 combine short_forwarded/short_prefetches all 0
+OK BS32 combine tail short_owner_ready_us present 160/160
+OK BS32 combine short_forwarded/short_prefetches all 0
+OK BS512 combine tail short_owner_ready_us empty
+OK BS512 combine short_forwarded/short_prefetches all 0
+TOTAL 170 checks, FAIL 0
