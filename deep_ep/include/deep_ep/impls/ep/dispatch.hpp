@@ -2882,16 +2882,17 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         if (rows)
             asc_copy_ub2gm_align(dst + image + first * stride + header, wire + header, rows, meta,
                                  asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+        // Expert packets do not depend on the mirror. Queue them before
+        // the MTE3 ordering point for the mirror's completion ticket.
+        fanout_short_rows<Layout>(ctx, wire + early * stride, source, rows - early, fm, clos, self);
         if (end == stripe.end) {
             if (rows) asc_sync_pipe(PIPE_MTE3);
             post_local_packet(ctx, other, done, ticket, 32U);
         }
-        // Empty stripes publish the length too, with no expert or fold rows.
         if (!rows) {
             Sync<PIPE_MTE3, PIPE_MTE2>();
             break;
         }
-        fanout_short_rows<Layout>(ctx, wire + early * stride, source, rows - early, fm, clos, self);
         // The fold's V -> MTE3 -> MTE2 chain also retires all outbound
         // packet reads before the next window can overwrite these lanes.
         save_ep32_folds<Layout, true>(ctx, ub, input, role, qp, count, {first, end}, ~0ULL, &foldTicks);
@@ -3483,6 +3484,18 @@ __aicore__ inline void receiver_issue_load(DispatchContext& ctx, __ubuf__ Layout
             512U, 480U);
     asc_sync_notify(PIPE_MTE2, PIPE_MTE3, event_t(lane));
     asc_sync_notify(PIPE_MTE2, PIPE_S, event_t(lane));
+    if constexpr (Layout::kStreamPaired && Layout::kDedupMode) {
+        // The task already identifies the final row. Issue the stripped
+        // activation on the DMA dependency alone. Scalar only needs the
+        // header for the triple and aliases. Keep the same lane release.
+        if (ctx.num_tokens <= 32U) {
+            const uint32_t row = st.tasks.get_begin() + j * st.tasks.get_stride();
+            constexpr uint32_t bytes = Layout::kNumHiddenElems;
+            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, event_t(lane));
+            asc_copy_ub2gm_align(ctx.expand_x + uint64_t(row) * bytes, wire, 1U, bytes,
+                                 asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, bytes, math::align(bytes, 32U));
+        }
+    }
 }
 
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
@@ -3627,7 +3640,8 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
     }
     asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
     asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
-    asc_sync_wait(PIPE_MTE2, PIPE_MTE3, event_t(lane));
+    const bool earlyActivation = Layout::kStreamPaired && dedupMode_ && ctx.num_tokens <= 32U;
+    if (!earlyActivation) asc_sync_wait(PIPE_MTE2, PIPE_MTE3, event_t(lane));
     if constexpr (Layout::kStreamPaired) {
         for (; followers; followers &= followers - 1U) {
             const uint32_t k = __builtin_ctz(followers);
@@ -3647,10 +3661,11 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
             WriteServerDedupPayloadRange(dynamicScales_ + uint64_t(row) * data_.scaleBytes, wire,
                                          uint32_t(data_.quantCount), uint32_t(data_.scaleBytes));
     } else {
-        asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(expandX_ + uint64_t(row) * hiddenBytes_),
-                             reinterpret_cast<__ubuf__ uint8_t*>(wire), 1U, hiddenBytes_,
-                             asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, hiddenBytes_,
-                             math::align(hiddenBytes_, 32U));
+        if (!earlyActivation)
+            asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(expandX_ + uint64_t(row) * hiddenBytes_),
+                                 reinterpret_cast<__ubuf__ uint8_t*>(wire), 1U, hiddenBytes_,
+                                 asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, hiddenBytes_,
+                                 math::align(hiddenBytes_, 32U));
         if (wireFp8_)
             asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(dynamicScales_ + uint64_t(row) * data_.scaleBytes),
                                  reinterpret_cast<__ubuf__ uint8_t*>(wire + data_.quantCount), 1U,

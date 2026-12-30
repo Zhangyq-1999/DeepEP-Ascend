@@ -699,3 +699,84 @@ int main() {
     src.write_text(model)
     subprocess.run([cxx, "-std=c++17", "-O2", str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+
+def test_short_receive_pages(tmp_path):
+    """Run the actual two-page scheduler against delayed, out-of-order K slots."""
+    cxx = shutil.which("c++")
+    if not cxx:
+        pytest.skip("Requires C++17")
+    root = Path(__file__).resolve().parents[2]
+    kernel = (root / "csrc/ubx/kernels/combine_ep32.h").read_text()
+    i = kernel.index("void ProgressShort(")
+    body = kernel[i:kernel.index("\n    }", i) + 6]
+    model = r"""
+#include <cstdint>
+#include <cassert>
+using U = uint32_t;
+enum class HardEvent { S_MTE2 };
+enum class prof { final_end1, final_end2, final_end3, final_end7, member_poll_ticks, final_poll_ticks };
+struct State {
+    static constexpr bool Profile = true;
+    State *p_ = this;
+    void First(prof) {}
+    void Add(prof, U = 1) {}
+    void Elapsed(prof, uint64_t) {}
+    uint64_t Clock() { return 0; }
+    template<HardEvent> void Fence() {}
+    bool pendingReturn_ = false;
+    void IssueReturn(){ pendingReturn_ = false; }
+    U task[2]{}, inFlight[2]{}, available[2]{}, remaining[2]{}, polls[2]{};
+    U lookahead = 0;
+    State& Waiting() { return *this; }
+    U GetValue(U i) const { return task[i]; }
+    void ProbeWire(U current, U i) {
+        assert(!inFlight[i] && current && ++polls[i] <= 32);
+        inFlight[i] = current;
+        // Later gates can arrive first. Alternate which task has to wait.
+        available[i] = polls[i] > 12 ? 1023 : ((polls[i] * 73U + 11U * i) & 1023U);
+    }
+    U WireReady(U current, U i, U& lo, U& hi) {
+        assert(inFlight[i] == current);
+        inFlight[i] = 0;
+        U mask = current >> 11 & 1023;
+        assert(mask == remaining[i]);
+        U missing = mask & ~available[i];
+        U take = missing ? mask & ((missing & -missing) - 1) : mask;
+        lo = take; hi = i;
+        return take;
+    }
+    void ConsumeTask(U current, U take, U lo, U hi, U i) {
+        assert(i == hi && lo == take && take && (current >> 21 & 31) == i);
+        assert((remaining[i] & take) == take);
+        remaining[i] ^= take;
+        if (remaining[i]) {
+            assert(inFlight[i] == (current ^ (take << 11)));
+            ++lookahead;
+        } else {
+            assert(!inFlight[i]);
+            if ((current >> 9 & 3) == 2) pendingReturn_ = true;
+        }
+    }
+""" + body + r"""
+};
+int main() {
+    unsigned overlap = 0;
+    for (unsigned n : {1u, 2u}) for (U a = 1; a <= 1023; ++a) {
+        State x;
+        for (U i = 0; i < n; ++i) {
+            x.remaining[i] = i ? 1 + (a * 97) % 1023 : a;
+            x.task[i] = i << 21 | x.remaining[i] << 11 | ((a + i) % 4) << 9 | (a & 511);
+        }
+        x.ProgressShort(n);
+        assert(!x.pendingReturn_);
+        for (U i = 0; i < 2; ++i) assert(!x.remaining[i] && !x.inFlight[i]);
+        overlap += x.lookahead;
+    }
+    assert(overlap > 0);
+}
+"""
+    source, exe = tmp_path / "short.cpp", tmp_path / "short"
+    source.write_text("#include <initializer_list>\n" + model)
+    subprocess.run([cxx, "-std=c++17", "-O2", str(source), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True, timeout=10)

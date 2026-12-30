@@ -2521,11 +2521,11 @@ class PairedReduce {
         return last;
     }
     template <bool Framed = false>
-    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes)
+    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes, uint64_t source)
     {
         const uint32_t off = Framed ? slot * L::returnStride : L::ReturnOffset(slot, bytes);
         const uint32_t peer = rank_ ^ 16U;
-        auto* src = args_->peerMems[rank_] + bank_ + L::tx + slot * L::txStride;
+        auto* src = args_->peerMems[rank_] + bank_ + source;
         auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx + off);
         auto* work = Ptr(scratch_[issued_]);
         issued_ += 128U;
@@ -2567,7 +2567,7 @@ class PairedReduce {
         const uint32_t format = PrepareReturn(j, 0U);
         const uint32_t slot = lane_.ReturnSlot(j);
         const uint32_t bytes = StageReturn(slot * L::txStride, format);
-        PostReturn(slot, bytes);
+        PostReturn(slot, bytes, L::tx + uint64_t(slot) * L::txStride);
         WaveEnd(prof::subtotal_post0, first / 8U);
     }
 
@@ -3389,7 +3389,7 @@ class PairedReduce {
     __aicore__ inline void IssueReturn()
     {
         const uint32_t t = pendingReturn_ >> 8U;
-        PostReturn<true>(t, (pendingReturn_ & 255U) * 512U);
+        PostReturn<true>(t, (pendingReturn_ & 255U) * 512U, L::tx + uint64_t(t) * L::txStride);
         pendingReturn_ = 0U;
         WaveEnd(prof::subtotal_post0, t / 64U);
     }
@@ -3467,6 +3467,20 @@ class PairedReduce {
         if (role && Single(initial)) {
             if (role & 1U) p_->Add(prof::local_mte_bytes);
             const uint32_t k = __builtin_ctz(initial), n = WireSize(k, lo, hi);
+            // A single ready packet, including a preweighted half, already
+            // has the exact wire representation. Its registered inbox is
+            // immutable for this bank, with the same lifetime as L::tx.
+            if (role == 2U && lengths_[2] <= 32U) {
+                AfterInputIssue(role, true, start);
+                if constexpr (Profile) {
+                    p_->Add(n == rawFrames ? prof::raw_returns : prof::packed_returns);
+                    p_->Add(prof::push_end, uint64_t(1U + (t >> 6U)) << (traceRun_ * 4U));
+                    if (bs_ <= 32U) p_->Add(prof::final_end6);
+                }
+                PostReturn<true>(t, n * 512U, Inbox(role, t, k));
+                WaveEnd(prof::subtotal_post0, t / 64U);
+                return;
+            }
             if (outputLive_ & (1U << outputTurn_)) {
                 WaitFlag<HardEvent::MTE3_V>(outputTurn_ + 3U);
                 UbxTransport::Sync<HardEvent::V_MTE2>(7U);
@@ -3595,10 +3609,55 @@ class PairedReduce {
         }
         count += deps != 0U;
     }
+    // Small lists have a private accumulator and probe page per task.
+    // Refresh the missing suffix while the current prefix is being read.
+    // A completed page is never reissued, even if the other task stalls.
+    __aicore__ __attribute__((noinline)) void ProgressShort(uint32_t count)
+    {
+        uint32_t first = Waiting().GetValue(0U), second = 0U;
+        ProbeWire(first, 0U);
+        if (count == 2U) {
+            second = Waiting().GetValue(1U);
+            ProbeWire(second, 1U);
+        }
+        uint32_t live = (1U << count) - 1U;
+        while (live) {
+            for (uint32_t active = live; active; active &= active - 1U) {
+                const uint32_t page = __builtin_ctz(active);
+                const uint32_t current = page ? second : first, mask = (current >> 11U) & 1023U;
+                const uint32_t role = (current >> 9U) & 3U;
+                uint32_t lo = 0U, hi = 0U;
+                if constexpr (Profile) if (role == 2U) {
+                    p_->First(prof::final_end3);
+                    p_->Add(prof::final_end1);
+                    p_->Add(prof::final_end2, __builtin_popcount(mask));
+                }
+                const uint64_t start = p_->Clock();
+                const uint32_t take = WireReady(current, page, lo, hi);
+                p_->Elapsed(role ? prof::member_poll_ticks : prof::final_poll_ticks, start);
+                if (take == mask) {
+                    live ^= 1U << page;
+                } else {
+                    const uint32_t next = current ^ (take << 11U);
+                    if (page) second = next;
+                    else first = next;
+                    Fence<HardEvent::S_MTE2>();
+                    ProbeWire(next, page);
+                    if constexpr (Profile) if (take) p_->Add(prof::final_end7);
+                }
+                if (take) ConsumeTask(current, take, lo, hi, page);
+            }
+            if (pendingReturn_) IssueReturn();
+        }
+    }
     // Keep two independent flag reads in flight. Reuse a consumed page
     // before decoding the selected data. Compact only unfinished tasks.
     __aicore__ __attribute__((noinline)) void ProgressWire(uint32_t count)
     {
+        if (bs_ <= 32U && count <= 2U) {
+            if (count) ProgressShort(count);
+            return;
+        }
         auto pending = Waiting();
         // Keep a private UB sum for every short-list task. On a long list
         // reserve the last sum for complete rows and the rest for the first
