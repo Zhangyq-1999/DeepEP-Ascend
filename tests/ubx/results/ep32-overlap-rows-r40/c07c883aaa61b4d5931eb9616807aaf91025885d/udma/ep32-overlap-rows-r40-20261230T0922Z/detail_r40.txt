@@ -1,0 +1,52 @@
+=== dispatch cores tail5 (core-row mean) ===
+BS1 rows=8960 {"send_count_begin_us": 2.4377, "send_count_issue_end_us": 3.1723, "recv_count_end_us": 27.411, "route_first_post_us": 4.471, "pair_count_forward_us": 22.4432, "paired_route_seen_us": 19.4376, "prefix_join_end_us": 27.6485, "prefix_ready_us": 29.1861, "prefix_loaded_us": 31.6539, "tasks_built_us": 31.6906, "task_build_us": 0.0368, "fold_issue0_ticks_us": 0.0085, "fold_issue1_ticks_us": 0.0131, "fold_issue2_ticks_us": 0.0026, "fold_issue3_ticks_us": 0.0046, "local_route_bytes": 12.5714, "route_directory_bytes": 0.5714, "pair_count_bytes": 0.0, "directory_wait_ticks_us": 0.0, "udma_issue_ticks_us": 0.0}
+BS32 rows=8960 {"send_count_begin_us": 5.9053, "send_count_issue_end_us": 6.5066, "recv_count_end_us": 27.8936, "route_first_post_us": 4.5442, "pair_count_forward_us": 23.4233, "paired_route_seen_us": 19.7129, "prefix_join_end_us": 28.1419, "prefix_ready_us": 29.5662, "prefix_loaded_us": 32.7522, "tasks_built_us": 32.7932, "task_build_us": 0.041, "fold_issue0_ticks_us": 0.04, "fold_issue1_ticks_us": 0.0539, "fold_issue2_ticks_us": 0.021, "fold_issue3_ticks_us": 0.0368, "local_route_bytes": 118.8571, "route_directory_bytes": 18.2857, "pair_count_bytes": 0.0, "directory_wait_ticks_us": 0.0, "udma_issue_ticks_us": 0.0}
+BS512 rows=8960 {"send_count_begin_us": 13.0848, "send_count_issue_end_us": 14.3516, "recv_count_end_us": 39.7213, "route_first_post_us": 11.1474, "rdma_phase0_post_us": 13.5612, "quant_phase0_ready_us": 11.5675, "rdma_phase1_post_us": 16.725, "quant_phase1_ready_us": 15.9377, "rdma_phase2_post_us": 18.5917, "quant_phase2_ready_us": 17.5695, "pair_count_post_us": 5.5705, "pair_count_forward_us": 32.2356, "paired_route_seen_us": 27.444, "prefix_join_end_us": 39.9898, "prefix_ready_us": 41.9095, "prefix_loaded_us": 44.8331, "tasks_built_us": 45.6608, "task_build_us": 0.8277, "fold_issue0_ticks_us": 0.0457, "fold_issue1_ticks_us": 0.0301, "fold_issue2_ticks_us": 0.0561, "fold_issue3_ticks_us": 0.0456, "local_route_bytes": 0.0, "route_directory_bytes": 292.5714, "pair_count_bytes": 182.8571, "directory_wait_ticks_us": 9.411, "udma_issue_ticks_us": 17.153}
+
+=== combine cores role counts per rank-iter (tail5) ===
+BS1 role=remote_reduce rows=5120 per_rank_iter=32.00 {"member_poll_ticks_us": 0.1296, "stage_fence_ticks_us": 0.038, "half_wait_ticks_us": 0.0964, "final_poll_ticks_us": 0.4641, "route_wait_ticks_us": 0.3361, "encode_ticks_us": 0.0001, "helper_wait_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "udma_rows": 0.0, "udma_batches": 0.0, "udma_bytes": 0.0, "mixed_owners": 0.0293, "paired_halves": 0.0, "resumed_owners": 0.0293, "held_complete": 0.0293}
+BS1 role=scatter rows=3840 per_rank_iter=24.00 {"member_poll_ticks_us": 0.0468, "stage_fence_ticks_us": 0.0471, "half_wait_ticks_us": 0.0, "final_poll_ticks_us": 0.0, "route_wait_ticks_us": 0.1249, "encode_ticks_us": 0.0974, "helper_wait_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "udma_rows": 0.0, "udma_batches": 0.0, "udma_bytes": 0.0, "mixed_owners": 0.0, "paired_halves": 0.0, "resumed_owners": 0.0, "held_complete": 0.0}
+BS32 role=remote_reduce rows=5120 per_rank_iter=32.00 {"member_poll_ticks_us": 3.8961, "stage_fence_ticks_us": 1.5608, "half_wait_ticks_us": 1.8897, "final_poll_ticks_us": 1.1198, "route_wait_ticks_us": 0.3395, "encode_ticks_us": 0.1298, "helper_wait_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "udma_rows": 0.0, "udma_batches": 0.0, "udma_bytes": 0.0, "mixed_owners": 0.8682, "paired_halves": 0.1436, "resumed_owners": 0.6551, "held_complete": 0.6105}
+BS32 role=scatter rows=3840 per_rank_iter=24.00 {"member_poll_ticks_us": 0.2433, "stage_fence_ticks_us": 1.6648, "half_wait_ticks_us": 0.0, "final_poll_ticks_us": 0.0, "route_wait_ticks_us": 0.1065, "encode_ticks_us": 0.8778, "helper_wait_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "udma_rows": 0.0, "udma_batches": 0.0, "udma_bytes": 0.0, "mixed_owners": 0.0, "paired_halves": 0.0, "resumed_owners": 0.0, "held_complete": 0.0}
+BS512 role=compressor rows=2240 per_rank_iter=14.00 {"member_poll_ticks_us": 25.8964, "stage_fence_ticks_us": 0.8918, "half_wait_ticks_us": 0.0312, "final_poll_ticks_us": 3.1913, "route_wait_ticks_us": 0.1619, "encode_ticks_us": 45.1373, "helper_wait_ticks_us": 9.4836, "udma_quiet_ticks_us": 5.8289, "udma_issue_ticks_us": 10.1343, "udma_rows": 29.7746, "udma_batches": 19.2942, "udma_bytes": 187974.5, "mixed_owners": 0.0, "paired_halves": 0.0, "resumed_owners": 0.0, "held_complete": 0.0}
+BS512 role=index rows=320 per_rank_iter=2.00 {"member_poll_ticks_us": 87.5258, "stage_fence_ticks_us": 0.7062, "half_wait_ticks_us": 0.2209, "final_poll_ticks_us": 3.4643, "route_wait_ticks_us": 0.1557, "encode_ticks_us": 5.2337, "helper_wait_ticks_us": 0.0, "udma_quiet_ticks_us": 6.5093, "udma_issue_ticks_us": 11.7656, "udma_rows": 29.5312, "udma_batches": 20.9469, "udma_bytes": 186513.0, "mixed_owners": 0.0, "paired_halves": 0.0, "resumed_owners": 0.0, "held_complete": 0.0}
+BS512 role=remote_reduce rows=5120 per_rank_iter=32.00 {"member_poll_ticks_us": 47.3591, "stage_fence_ticks_us": 24.6911, "half_wait_ticks_us": 1.1362, "final_poll_ticks_us": 3.0568, "route_wait_ticks_us": 0.3436, "encode_ticks_us": 3.1468, "helper_wait_ticks_us": 0.0, "udma_quiet_ticks_us": 0.0, "udma_issue_ticks_us": 0.0, "udma_rows": 0.0, "udma_batches": 0.0, "udma_bytes": 0.0, "mixed_owners": 13.7598, "paired_halves": 6.615, "resumed_owners": 2.1998, "held_complete": 1.6721}
+BS512 role=scatter rows=1280 per_rank_iter=8.00 {"member_poll_ticks_us": 9.0426, "stage_fence_ticks_us": 1.5629, "half_wait_ticks_us": 3.0056, "final_poll_ticks_us": 13.0031, "route_wait_ticks_us": 0.1534, "encode_ticks_us": 11.989, "helper_wait_ticks_us": 16.645, "udma_quiet_ticks_us": 10.3307, "udma_issue_ticks_us": 22.1386, "udma_rows": 420.2461, "udma_batches": 34.4961, "udma_bytes": 2633413.75, "mixed_owners": 0.0, "paired_halves": 0.0, "resumed_owners": 0.0, "held_complete": 0.0}
+
+=== clean rank/iter distribution ===
+BS1 dispatch mean=37.0113 fastest_rank=15(35.8946) slowest_rank=17(38.4650) p25=36.356 median=37.047 p75=37.467 worst_rank_iter=rank17 iter6 41.5940
+BS1 combine mean=49.7583 fastest_rank=6(44.7504) slowest_rank=18(53.1218) p25=48.028 median=49.699 p75=51.813 worst_rank_iter=rank18 iter7 53.8750
+BS32 dispatch mean=44.1087 fastest_rank=6(42.9258) slowest_rank=28(45.4834) p25=43.561 median=43.953 p75=44.676 worst_rank_iter=rank2 iter5 47.9200
+BS32 combine mean=60.2265 fastest_rank=5(57.7220) slowest_rank=31(63.4288) p25=59.068 median=60.177 p75=61.499 worst_rank_iter=rank27 iter5 64.4690
+BS512 dispatch mean=172.8433 fastest_rank=7(169.9524) slowest_rank=5(177.8584) p25=171.866 median=172.566 p75=173.997 worst_rank_iter=rank16 iter5 182.8760
+BS512 combine mean=275.9573 fastest_rank=20(270.0668) slowest_rank=25(282.1254) p25=273.430 median=276.124 p75=279.137 worst_rank_iter=rank24 iter6 287.9170
+
+=== BS32 rank5 core17 detail (all 10 iters) ===
+cross_host_rdma_bytes ['0'] sum 0.0
+local_rows ['0'] sum 0.0
+return_runs_1 ['0'] sum 0.0
+return_runs_2 ['0'] sum 0.0
+return_runs_3 ['0'] sum 0.0
+return_payload_bytes ['0'] sum 0.0
+expert_read_bytes ['0'] sum 0.0
+packed_members ['0'] sum 0.0
+helper_rows ['0'] sum 0.0
+role Counter({'remote_reduce': 5})
+
+=== BS512 RoCE posts tail5 by wave (quartile by post order per rank-iter) ===
+wave0 posts=13966 {"payload_bytes": 7139.9914, "post_us": 72.3064, "prepare_us": 3.558, "codec_stall_us": 0.0809, "issue_us": 2.1265, "rows": 1.1576}
+wave1 posts=13893 {"payload_bytes": 8964.2934, "post_us": 127.5793, "prepare_us": 4.1905, "codec_stall_us": 0.2111, "issue_us": 1.5981, "rows": 1.4586}
+wave2 posts=13917 {"payload_bytes": 9740.8395, "post_us": 182.0279, "prepare_us": 4.376, "codec_stall_us": 0.2469, "issue_us": 1.5972, "rows": 1.5845}
+wave3 posts=13845 {"payload_bytes": 10348.132, "post_us": 227.2467, "prepare_us": 4.3186, "codec_stall_us": 0.3806, "issue_us": 1.5586, "rows": 1.6834}
+clipped rows: 0 total posts 60896
+BS1 posts=160 mean_rows=1.0 mean_payload=6144.0 prepare=4.8695 codec=0.0 issue=4.9766
+BS32 posts=5115 mean_rows=1.0 mean_payload=6146.002 prepare=2.6522 codec=0.0793 issue=3.066
+BS512 posts=55621 mean_rows=1.4705 mean_payload=9044.9866 prepare=4.11 codec=0.2296 issue=1.7207
+
+=== BS1 first actual post_us (min per rank-iter, tail5) ===
+BS1 mean_first_post=27.8295 min=21.4800 max=33.4740 n=160
+BS32 mean_first_post=24.7609 min=16.8520 max=31.7370 n=160
+
+=== stages_00 sample keys ===
+['layout', 'rank', 'samples']
+{"layout": {"schema": 1, "magic": 1430411344, "words": 128, "clock_hz": 1000000000, "fields": ["magic", "schema", "rank", "core", "world", "cores", "bs", "role", "local_rows", "total_rows", "clock_hz", "entry", "init_done", "push_begin", "push_end", "helper_begin", "helper_end", "partial_begin", "udma_first_submit", "partial_end", "source_begin", "udma_last_submit", "reuse_ticks", "output_done", "end", "expert_first_read", "scatter_read_end_or_prefix_steps", "member_ready_first", "member_ready_last", "udma_quiet_begin", "udma_quiet_end", "partial_first_token", "partial_last_token", "final_first_token", "final_last_token", "partial_send_first", "partial_send_last", "member_poll_ticks", "final_poll_ticks", "helper_wait_ticks", "stage_fence_ticks", "expert_read_bytes", "local_mte_bytes", "cross_host_rdma_bytes", "udma_wqes", "same_host_peer_mte_bytes", "rdma_packets", "members_pushed", "helper_rows", "partial_tokens", "final_tokens", "encoder_rows", "udma_issue_ticks", "route_post", "rout

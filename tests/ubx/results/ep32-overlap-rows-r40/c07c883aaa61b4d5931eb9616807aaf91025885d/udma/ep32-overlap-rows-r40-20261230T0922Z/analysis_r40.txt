@@ -1,0 +1,101 @@
+=== rank/env ===
+ranks loaded: 32
+wheel node0: ['bccdee10addcf545e475510d533f8b584055590c8d88383cfc91a6d35273263a']
+wheel node1: ['eba76feb4f604664439807a71fcc6cc513f3a6bf28b2ae43f343522de559574c']
+libshmem mapped: ['2dfe967cfdd3ed9647f3b6c83f4333ce11ebb61b030330260c00836bc39b5281'] count 32
+shmem all under r40 tmp/pkg: True
+jit headers count: 9
+  HEADER csrc/kernels/ep/dispatch.hpp ['098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b']
+  HEADER csrc/ubx/kernels/combine_entry.h ['9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964']
+  HEADER csrc/ubx/kernels/combine_ep32.h ['b690c04a37b3925ddebeabd6a2388a685714c5515698250a6f1343582f6a6143']
+  HEADER csrc/ubx/kernels/combine_ep32_codec.h ['ed22e2d0ceea595f39d6e4c898f3bf620cf48346fc2cedc66bae1a3b023aba12']
+  HEADER csrc/ubx/launch.hpp ['9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815']
+  HEADER deep_ep/include/deep_ep/comm/device_profile.hpp ['7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169']
+  HEADER deep_ep/include/deep_ep/impls/ep/dispatch.hpp ['17bbe3590c5ad858b5753769f4addc22eb227a9c4cd9bd12a0e7ac7380b95d12']
+  HEADER deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp ['b1415ca277bba4891b98da74eafb839f298a0858d2a2aab199e2eea96da36852']
+  HEADER deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp ['d13989d4e9b1bc4d5cd56511f0d43495f0ac8bb062643725c180977c8db7de1f']
+
+=== correctness ===
+case_00000 correctness= passed combine_input= dispatch operator_status= {'dispatch': 'passed', 'combine': 'passed'}
+case_00001 correctness= passed combine_input= dispatch operator_status= {'dispatch': 'passed', 'combine': 'passed'}
+case_00002 correctness= passed combine_input= dispatch operator_status= {'dispatch': 'passed', 'combine': 'passed'}
+
+=== clock_alignment ===
+clock files: 384 accepted: 384
+  acceptance 384 {"all_cores_waited": true, "count_outputs_checked": 10, "no_early_release": true, "records_complete": true, "replays_verified": 1}
+reanchor sample: [{"residual_cycles": 0, "limit_cycles": 1320, "accepted": true}, {"residual_cycles": -24, "limit_cycles": 1327, "accepted": true}]
+
+=== clean summary / acceptance ===
+BS1 dispatch clean mean=37.0113 fastest=35.8946 slowest=38.4650 spread=2.5704 target<31.462 margin=+5.5493 FAIL
+BS32 dispatch clean mean=44.1087 fastest=42.9258 slowest=45.4834 spread=2.5576 target<36.417 margin=+7.6917 FAIL
+BS512 dispatch clean mean=172.8433 fastest=169.9524 slowest=177.8584 spread=7.9060 target<203.713 margin=-30.8697 PASS
+BS1 combine clean mean=49.7583 fastest=44.7504 slowest=53.1218 spread=8.3714 target<30.324 margin=+19.4343 FAIL
+BS32 combine clean mean=60.2265 fastest=57.7220 slowest=63.4288 spread=5.7068 target<39.341 margin=+20.8855 FAIL
+BS512 combine clean mean=275.9573 fastest=270.0668 slowest=282.1254 spread=12.0586 target<224.899 margin=+51.0583 FAIL
+
+=== stages summary ===
+BS1 dispatch stages mean=38.7361 fastest=37.5872 slowest=39.4716
+BS32 dispatch stages mean=47.0500 fastest=46.0238 slowest=48.3030
+BS512 dispatch stages mean=184.4477 fastest=179.8100 slowest=187.5336
+BS1 combine stages mean=58.7263 fastest=53.6118 slowest=62.5298
+BS32 combine stages mean=69.4271 fastest=66.0446 slowest=72.9128
+BS512 combine stages mean=290.7786 fastest=284.3534 slowest=296.2060
+
+===== BS 1 tail5 (rank-iters=160) =====
+D: {"end_us": 35.8221, "route_first_post_us": 4.471, "paired_seen_us": 25.7567, "paired_route_seen_us": 19.9362, "pair_count_forward_us": 24.8835, "receive_count_end_us": 28.1143, "receive_buffers_ready_us": 32.3967, "prefix_join_end_us": 28.4602, "prefix_ready_us": 29.4914, "prefix_loaded_us": 32.2898, "tasks_built_us": 32.3725, "max_task_build_us": 0.1182, "count_to_tasks_max_us": 6.5518, "ready_to_scan_max_us": 3.1307, "prepack_end_us": 6.7097, "stripe_ready_us": 7.6037, "quantized_rows": 1.0, "active_qps": 1.0, "local_route_bytes": 704.0, "fold_issue_max_us": 1.2142, "pair_count_bytes": 0.0, "rx_last_output_us": 35.1487, "mirror_end_us": 31.2818, "direct_fanout_end_us": 28.9376, "mirror_directory_wait_ticks_us": 0.0, "mirror_udma_issue_ticks_us": 0.0, "paired_udma_requests": 0.0, "paired_udma_batches": 0.0, "mirror_udma_requests": 0.0, "mirror_udma_batches": 0.0, "last_rdma_post_us": 10.3884, "mirror_seen_us": 29.8235}
+C: {"end_us": 50.8357, "active_qps": 1.0, "return_qps": 1.0, "route_exchanges": 0.0, "first_return_us": 28.1959, "last_return_us": 28.2038, "last_quiet_us": 50.4889, "return_bytes": 6144.0, "owner_rows": 1.0, "member_helper_packed_rows": 0.0, "member_helper_late_rows": 0.0, "remote_helper_candidates": 0.0, "remote_helper_packed": 0.0, "remote_helper_late": 0.0, "ordered_dense_reads": 0.0, "framed_reads": 0.0, "prefix_reads": 0.0, "owner_prefetches": 0.0, "relay_prefetches": 0.0, "prefetch_ready": 0.0, "mixed_owners": 0.9375, "paired_halves": 0.0, "resumed_owners": 0.9375, "held_complete": 0.9375, "gather_member_poll_max_us": 1.7548, "first_final_worker_us": 4.4438, "last_core_quiet_us": 50.4889, "helper_rows": 0.0, "posted_helper_rows": 0.0, "early_rows": 0.0, "last_observed_us": 41.7901, "final_first_us": 42.6377, "final_last_us": 42.6456, "output_done_us": 43.3539, "scatter_active_sqs": 0.0, "scatter_drains": 0.0, "scatter_tokens_before_quiet": 0.0, "scatter_early_drains": 0.0, "half_active_sqs": 0.0, "half_drains": 0.0, "half_tokens_before_quiet": 0.0, "half_early_drains": 0.0, "subtotal_post0_us": 28.5309}
+distinct last_core: ['0'] n= 1 last_role: {'remote_reduce': 160}
+route_exchanges max/nonzero: 0.0 0
+
+===== BS 32 tail5 (rank-iters=160) =====
+D: {"end_us": 44.1202, "route_first_post_us": 4.5442, "paired_seen_us": 30.4969, "paired_route_seen_us": 20.2452, "pair_count_forward_us": 25.3133, "receive_count_end_us": 28.4697, "receive_buffers_ready_us": 33.3355, "prefix_join_end_us": 28.8249, "prefix_ready_us": 29.9062, "prefix_loaded_us": 33.234, "tasks_built_us": 33.2939, "max_task_build_us": 0.1075, "count_to_tasks_max_us": 6.581, "ready_to_scan_max_us": 3.6934, "prepack_end_us": 6.9546, "stripe_ready_us": 7.831, "quantized_rows": 32.0, "active_qps": 8.0, "local_route_bytes": 6656.0, "fold_issue_max_us": 1.1142, "pair_count_bytes": 0.0, "rx_last_output_us": 43.3923, "mirror_end_us": 37.2241, "direct_fanout_end_us": 35.877, "mirror_directory_wait_ticks_us": 0.0, "mirror_udma_issue_ticks_us": 0.0, "paired_udma_requests": 0.0, "paired_udma_batches": 0.0, "mirror_udma_requests": 0.0, "mirror_udma_batches": 0.0, "last_rdma_post_us": 11.016, "mirror_seen_us": 35.6939}
+C: {"end_us": 61.5576, "active_qps": 31.9688, "return_qps": 31.9688, "route_exchanges": 0.0, "first_return_us": 25.1511, "last_return_us": 35.6572, "last_quiet_us": 61.1725, "return_bytes": 196480.0, "owner_rows": 31.9688, "member_helper_packed_rows": 0.0, "member_helper_late_rows": 0.0, "remote_helper_candidates": 0.0, "remote_helper_packed": 0.0, "remote_helper_late": 0.0, "ordered_dense_reads": 0.0, "framed_reads": 0.0, "prefix_reads": 0.0, "owner_prefetches": 0.0, "relay_prefetches": 0.0, "prefetch_ready": 0.0, "mixed_owners": 27.7812, "paired_halves": 4.5938, "resumed_owners": 20.9625, "held_complete": 19.5375, "gather_member_poll_max_us": 6.6675, "first_final_worker_us": 29.1452, "last_core_quiet_us": 61.1722, "helper_rows": 0.0, "posted_helper_rows": 0.0, "early_rows": 0.0, "last_observed_us": 54.408, "final_first_us": 45.4857, "final_last_us": 55.2114, "output_done_us": 55.3369, "scatter_active_sqs": 0.0, "scatter_drains": 0.0, "scatter_tokens_before_quiet": 0.0, "scatter_early_drains": 0.0, "half_active_sqs": 0.0, "half_drains": 0.0, "half_tokens_before_quiet": 0.0, "half_early_drains": 0.0, "subtotal_post0_us": 35.7427, "last_core_output_us": 54.4151}
+distinct last_core: ['0', '1', '10', '11', '12', '13', '14', '16', '18', '19', '2', '20', '21', '22', '23', '26', '27', '28', '29', '3', '30', '31', '4', '5', '6', '8', '9'] n= 27 last_role: {'remote_reduce': 160}
+route_exchanges max/nonzero: 0.0 0
+
+===== BS 512 tail5 (rank-iters=160) =====
+D: {"end_us": 181.4863, "route_first_post_us": 10.4384, "paired_seen_us": 37.0418, "paired_route_seen_us": 30.5407, "pair_count_forward_us": 37.0278, "receive_count_end_us": 40.691, "receive_buffers_ready_us": 46.2699, "prefix_join_end_us": 41.1094, "prefix_ready_us": 42.1752, "prefix_loaded_us": 45.4118, "tasks_built_us": 46.2346, "max_task_build_us": 1.2583, "count_to_tasks_max_us": 9.4564, "ready_to_scan_max_us": 3.5247, "prepack_end_us": 16.9419, "stripe_ready_us": 12.8958, "quantized_rows": 512.0, "active_qps": 8.0, "local_route_bytes": 0.0, "fold_issue_max_us": 0.9533, "pair_count_post_us": 5.908, "pair_count_bytes": 10240.0, "rdma_phase0_post_us": 14.4562, "first_rdma_phase0_post_us": 13.1049, "rdma_phase1_post_us": 17.1191, "first_rdma_phase1_post_us": 16.4974, "rdma_phase2_post_us": 19.0509, "first_rdma_phase2_post_us": 18.2181, "rx_last_output_us": 164.4605, "paired_first_arrive_us": 33.8709, "paired_last_arrive_us": 138.5657, "mirror_first_arrive_us": 48.0119, "mirror_last_arrive_us": 150.6806, "paired_mirror_post_us": 139.0697, "mirror_submit_us": 154.5652, "mirror_quiet_us": 176.0718, "mirror_end_us": 176.7646, "mirror_directory_wait_ticks_us": 41.7542, "mirror_udma_issue_ticks_us": 33.1884, "paired_udma_requests": 1021.5625, "paired_udma_batches": 620.175, "mirror_udma_requests": 903.5312, "mirror_udma_batches": 495.0562, "last_rdma_post_us": 19.069, "mirror_seen_us": 52.3756}
+C: {"end_us": 282.8441, "active_qps": 32.0, "return_qps": 32.0, "route_exchanges": 0.0, "remote_last_submit_us": 156.9299, "local_first_submit_us": 54.8736, "first_return_us": 47.6994, "last_return_us": 245.81, "last_quiet_us": 278.1915, "return_bytes": 3144320.0, "owner_rows": 511.1875, "member_helper_packed_rows": 2747.4688, "member_helper_late_rows": 0.0, "remote_helper_candidates": 1570.5938, "remote_helper_packed": 1570.5938, "remote_helper_late": 0.0, "ordered_dense_reads": 2747.4688, "framed_reads": 446.4375, "prefix_reads": 45.8188, "owner_prefetches": 358.7625, "relay_prefetches": 285.3375, "prefetch_ready": 381.8375, "mixed_owners": 440.3125, "paired_halves": 211.6813, "resumed_owners": 70.3937, "held_complete": 53.5063, "gather_member_poll_max_us": 61.2079, "gather_half_tail_us": 231.8121, "last_member_helper_us": 111.0224, "first_final_worker_us": 91.8733, "last_core_quiet_us": 281.9872, "helper_rows": 0.0, "posted_helper_rows": 0.0, "early_rows": 0.0, "last_observed_us": 268.19, "final_first_us": 105.3397, "final_last_us": 274.1918, "output_done_us": 274.6271, "scatter_active_sqs": 7.0, "scatter_drains": 7.0, "scatter_last_so_us": 171.4975, "scatter_first_final_us": 141.9901, "scatter_tokens_before_quiet": 204.8, "scatter_early_drains": 0.0125, "scatter_quiet_max_us": 12.629, "scatter_last_quiet_us": 282.0902, "half_active_sqs": 16.0, "half_drains": 16.0, "half_last_so_us": 245.5922, "half_first_final_us": 222.4809, "half_tokens_before_quiet": 96.575, "half_early_drains": 0.0, "half_quiet_max_us": 7.1981, "half_last_quiet_us": 278.2772, "subtotal_post0_us": 90.0792, "subtotal_post7_us": 245.8054, "max_post_gap_us": 59.4482, "last_core_half7_us": 271.5223, "last_core_remote7_us": 265.3349, "last_core_output_us": 272.0563}
+distinct last_core: ['1', '10', '11', '12', '13', '19', '2', '21', '26', '27', '33', '34', '35', '36', '37', '38', '39', '42', '43', '45', '46', '48', '50', '52', '53', '54', '55', '8'] n= 28 last_role: {'scatter': 122, 'compressor': 18, 'remote_reduce': 18, 'index': 2}
+route_exchanges max/nonzero: 0.0 0
+
+=== mixed_owners per iteration total (tail5) ===
+BS1 expected=30 per_iter=[(5, 30), (6, 30), (7, 30), (8, 30), (9, 30)]
+  paired_halves per_iter=[(5, 0), (6, 0), (7, 0), (8, 0), (9, 0)]
+  resumed_owners per_iter=[(5, 30), (6, 30), (7, 30), (8, 30), (9, 30)]
+  held_complete per_iter=[(5, 30), (6, 30), (7, 30), (8, 30), (9, 30)]
+BS32 expected=889 per_iter=[(5, 889), (6, 889), (7, 889), (8, 889), (9, 889)]
+  paired_halves per_iter=[(5, 140), (6, 152), (7, 145), (8, 136), (9, 162)]
+  resumed_owners per_iter=[(5, 672), (6, 676), (7, 672), (8, 673), (9, 661)]
+  held_complete per_iter=[(5, 632), (6, 628), (7, 622), (8, 634), (9, 610)]
+BS512 expected=14090 per_iter=[(5, 14090), (6, 14090), (7, 14090), (8, 14090), (9, 14090)]
+  paired_halves per_iter=[(5, 6777), (6, 6746), (7, 6755), (8, 6800), (9, 6791)]
+  resumed_owners per_iter=[(5, 2177), (6, 2297), (7, 2303), (8, 2260), (9, 2226)]
+  held_complete per_iter=[(5, 1665), (6, 1752), (7, 1753), (8, 1696), (9, 1695)]
+
+=== combine cores compression (sum per rank-iter, mean over tail5) ===
+BS1: {"packed_members": 6.7812, "raw_members": 0.0, "packed_returns": 1.0, "raw_returns": 0.0, "merged_returns": 0.0, "half_packed": 1.0312, "half_raw": 0.0, "half_single": 0.9375, "half_payload_bytes": 12288.0, "half_multimember_bytes": 6336.0, "remote_helper_candidates": 0.0, "remote_helper_packed": 0.0, "remote_helper_late": 0.0, "helper_rows": 0.0, "late_helper_rows": 0.0, "return_runs_1": 1.0, "return_runs_2": 0.0, "return_runs_3": 0.0, "return_payload_bytes": 6144.0, "cross_host_rdma_bytes": 6176.0, "udma_bytes": 0.0, "udma_batches": 0.0, "partial_tokens": 1.9688, "final_tokens": 1.0, "local_rows": 1.2188, "encoder_rows": 6.7812, "ordered_dense_reads": 0.0, "framed_reads": 0.0, "prefix_reads": 0.0, "prefix_consumed": 0.0, "dense_payload_bytes": 0.0, "dense_map_bytes": 0.0, "udma_quiets": 0.0, "member_poll_ticks_us": 5.2687, "stage_fence_ticks_us": 2.3457, "half_wait_ticks_us": 3.0838, "final_poll_ticks_us": 14.8513, "route_wait_ticks_us": 13.7525, "encode_ticks_us": 2.3394, "reuse_ticks_us": 0.0, "mixed_owners": 0.9375, "paired_halves": 0.0, "resumed_owners": 0.9375, "held_complete": 0.9375}
+BS32: {"packed_members": 222.5625, "raw_members": 0.0, "packed_returns": 31.9375, "raw_returns": 0.0312, "merged_returns": 0.0, "half_packed": 42.9688, "half_raw": 0.0, "half_single": 16.75, "half_payload_bytes": 371520.0, "half_multimember_bytes": 264000.0, "remote_helper_candidates": 0.0, "remote_helper_packed": 0.0, "remote_helper_late": 0.0, "helper_rows": 0.0, "late_helper_rows": 0.0, "return_runs_1": 31.9688, "return_runs_2": 0.0, "return_runs_3": 0.0, "return_payload_bytes": 196480.0, "cross_host_rdma_bytes": 197503.0, "udma_bytes": 0.0, "udma_batches": 0.0, "partial_tokens": 59.7188, "final_tokens": 32.0, "local_rows": 33.4375, "encoder_rows": 222.5625, "ordered_dense_reads": 0.0, "framed_reads": 0.0, "prefix_reads": 0.0, "prefix_consumed": 0.0, "dense_payload_bytes": 0.0, "dense_map_bytes": 0.0, "udma_quiets": 0.0, "member_poll_ticks_us": 130.5139, "stage_fence_ticks_us": 89.899, "half_wait_ticks_us": 60.4699, "final_poll_ticks_us": 35.8334, "route_wait_ticks_us": 13.4192, "encode_ticks_us": 25.2214, "reuse_ticks_us": 0.0911, "mixed_owners": 27.7812, "paired_halves": 4.5938, "resumed_owners": 20.9625, "held_complete": 19.5375}
+BS512: {"packed_members": 3193.9062, "raw_members": 393.6562, "packed_returns": 509.4375, "raw_returns": 1.75, "merged_returns": 163.5563, "half_packed": 684.0625, "half_raw": 0.0, "half_single": 268.5312, "half_payload_bytes": 5979200.0, "half_multimember_bytes": 4202880.0, "remote_helper_candidates": 1570.5938, "remote_helper_packed": 1570.5938, "remote_helper_late": 0.0, "helper_rows": 2747.4688, "late_helper_rows": 0.0, "return_runs_1": 184.075, "return_runs_2": 163.5563, "return_runs_3": 0.0, "return_payload_bytes": 3144320.0, "cross_host_rdma_bytes": 3155444.2, "udma_bytes": 24071979.0, "udma_batches": 587.9813, "partial_tokens": 952.5938, "final_tokens": 512.0, "local_rows": 508.4375, "encoder_rows": 3193.9062, "ordered_dense_reads": 2747.4688, "framed_reads": 0.0, "prefix_reads": 0.0, "prefix_consumed": 45.8188, "dense_payload_bytes": 19623360.0, "dense_map_bytes": 59120.0, "udma_quiets": 23.0, "member_poll_ticks_us": 2125.4321, "stage_fence_ticks_us": 816.5162, "half_wait_ticks_us": 61.2823, "final_poll_ticks_us": 253.4498, "route_wait_ticks_us": 14.7997, "encode_ticks_us": 838.999, "reuse_ticks_us": 3.5476, "mixed_owners": 440.3125, "paired_halves": 211.6813, "resumed_owners": 70.3937, "held_complete": 53.5063}
+
+=== cross_host bytes consistency (cores tail5) ===
+BS1 cross_host==payload+32*runs: 160/160 mean_cross=6176.00 payload=6144.00 runs=1.00
+BS32 cross_host==payload+32*runs: 160/160 mean_cross=197503.00 payload=196480.00 runs=31.97
+BS512 cross_host==payload+32*runs: 160/160 mean_cross=3155444.20 payload=3144320.00 runs=347.63
+
+=== roce posts/supply ===
+BS1 posts rows=160 clipped=0 {"payload_bytes": 6144.0, "post_us": 27.8295, "prepare_begin_us": 17.9834, "issue_begin_us": 22.8529, "prepare_us": 4.8695, "codec_stall_us": 0.0, "issue_us": 4.9766}
+BS1 supply rows=160 {"active_qps": 1.0, "all_active_started_us": 27.8295, "first_qp_span_us": 0.0, "last_qp_span_us": 0.0, "payload25_post_us": 27.8295, "payload50_post_us": 27.8295, "payload75_post_us": 27.8295, "runs": 1.0, "rows": 1.0, "payload_bytes": 6144.0, "first_post_us": 27.8295, "last_post_us": 27.8295, "max_card_post_gap_us": 0.0, "prep_core_us": 4.8695, "codec_stall_core_us": 0.0, "issue_core_us": 4.9766, "model_service_us": 0.2458, "model_idle_us": 0.0, "model_max_idle_us": 0.0, "idle_overlap_next_prep_us": 0.0, "idle_overlap_next_issue_us": 0.0}
+BS1 min post_us tail5: 21.48
+BS32 posts rows=5115 clipped=0 {"payload_bytes": 6146.002, "post_us": 29.6173, "prepare_begin_us": 23.8991, "issue_begin_us": 26.5514, "prepare_us": 2.6522, "codec_stall_us": 0.0793, "issue_us": 3.066}
+BS32 supply rows=160 {"active_qps": 31.9688, "all_active_started_us": 35.4023, "first_qp_span_us": 10.6414, "last_qp_span_us": 10.6414, "payload25_post_us": 27.9706, "payload50_post_us": 29.3758, "payload75_post_us": 30.8124, "runs": 31.9688, "rows": 31.9688, "payload_bytes": 196480.0, "first_post_us": 24.7609, "last_post_us": 35.4023, "max_card_post_gap_us": 3.6986, "prep_core_us": 84.7889, "codec_stall_core_us": 2.5367, "issue_core_us": 98.0155, "model_service_us": 7.8592, "model_idle_us": 3.8864, "model_max_idle_us": 2.5772, "idle_overlap_next_prep_us": 0.6534, "idle_overlap_next_issue_us": 3.0751}
+BS512 posts rows=55621 clipped=0 {"payload_bytes": 9044.9866, "post_us": 152.1333, "prepare_begin_us": 146.3026, "issue_begin_us": 150.4126, "prepare_us": 4.11, "codec_stall_us": 0.2296, "issue_us": 1.7207}
+BS512 supply rows=160 {"active_qps": 32.0, "all_active_started_us": 80.1961, "first_qp_span_us": 32.9681, "last_qp_span_us": 19.1735, "payload25_post_us": 104.2001, "payload50_post_us": 166.779, "payload75_post_us": 213.4339, "runs": 347.6313, "rows": 511.1875, "payload_bytes": 3144320.0, "first_post_us": 47.228, "last_post_us": 245.515, "max_card_post_gap_us": 5.6107, "prep_core_us": 1428.7644, "codec_stall_core_us": 79.8027, "issue_core_us": 598.1672, "model_service_us": 125.7728, "model_idle_us": 75.8249, "model_max_idle_us": 5.1052, "idle_overlap_next_prep_us": 8.1264, "idle_overlap_next_issue_us": 66.6566}
+
+=== cache activation / stages samples ===
+BS1 dispatch activation_bytes={8192: 64} stages_files=32 samples=10
+BS1 combine activation_bytes={65536: 64} stages_files=32 samples=10
+BS32 dispatch activation_bytes={262144: 64} stages_files=32 samples=10
+BS32 combine activation_bytes={2097152: 64} stages_files=32 samples=10
+BS512 dispatch activation_bytes={4194304: 64} stages_files=32 samples=10
+BS512 combine activation_bytes={33554432: 64} stages_files=32 samples=10

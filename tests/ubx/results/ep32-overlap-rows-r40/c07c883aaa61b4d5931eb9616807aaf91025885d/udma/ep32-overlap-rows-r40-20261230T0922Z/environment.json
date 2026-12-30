@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "protocol": "tests/ubx/PROTOCOL_EP32_OVERLAP_ROWS_R40.md",
+  "protocol_id": "R40",
+  "agent": "agent1",
+  "branch": "agent1/ep32-overlap-rows-r40",
+  "commit": "c07c883aaa61b4d5931eb9616807aaf91025885d",
+  "commit_subject": "perf(ep32): overlap count cleanup and pair host operands before RoCE returns",
+  "run_id": "ep32-overlap-rows-r40-20261230T0922Z",
+  "benchmark_run_id": "12300122_i9bixvig",
+  "started_at": "2026-12-30T09:21:45+08:00",
+  "ended_at": "2026-12-30T09:32:21+08:00",
+  "date": "2026-12-30",
+  "world_size": 32,
+  "nodes": 2,
+  "devices_per_node": 16,
+  "device": "Ascend950",
+  "launcher": "two independent node launchers; fresh MASTER_PORT=33881 and shmem endpoint port 33882; node0 09:21:45 CST, node1 09:21:48 CST (3 s interval); no outer torchrun",
+  "npu_gate": "Both nodes' 16 NPUs were occupied by an external python3.11 bench.py job (/var/tmp/ep32-grid-lock...) until 09:21:41 CST; waited without touching external processes, launched only after both nodes reported 0 NPU processes",
+  "worktree": {
+    "node0": "/data00/zyq/ep32-r40-src",
+    "node1": "/data00/zyq/ep32-r40-src",
+    "shared": false,
+    "submodules": {
+      "shmem": "b41a8fa5 (release/v1.8.0 branch)",
+      "deep_jit": "65f5139",
+      "fmt": "40626af",
+      "catlass": "2b4bd7c"
+    }
+  },
+  "environment": {
+    "cann_set_env": "/usr/local/Ascend/cann-9.2.T101/set_env.sh",
+    "python": "/data00/zyq/ep32-round5-venv/bin/python (Python 3.11)",
+    "env": {
+      "DEEPEP_NATIVE_ROCE": "1",
+      "DEEPEP_NPU_ARCH": "Ascend950",
+      "DEEPEP_LL_BACKEND": "rdma",
+      "DEEPEP_EP32_UDMA": "1",
+      "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+      "HCCL_SOCKET_IFNAME": "eth1",
+      "GLOO_SOCKET_IFNAME": "eth1",
+      "IBV_EXTEND_DRIVERS": "/data00/zyq/ubx-rdma/libhrn5-rdmav34.so",
+      "IBV_DRIVERS": "/data00/zyq/ubx-rdma/libhrn5",
+      "SPOT_CACHE_LIB": "/data00/zyq/ep32-l2-libs/libspot_cache_flush.so",
+      "unset": ["EP32_LINK_PROBE_LIB", "EP_JIT_CACHE_DIR", "DJ_JIT_CACHE_DIR", "DEEPEP_JIT_CACHE_DIR", "SHMEM_ROOT"]
+    }
+  },
+  "build": {
+    "shmem_command": "python scripts/build_shmem.py --rebuild",
+    "shmem_patch": "third-party/patches/shmem-ep16-udma.patch",
+    "shmem_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+    "shmem_built_sha256_both_nodes": "2dfe967cfdd3ed9647f3b6c83f4333ce11ebb61b030330260c00836bc39b5281",
+    "wheel_command": "python -m pip wheel . --no-cache-dir --no-build-isolation --no-deps --wheel-dir /data00/zyq/r40-wheels-nodeN",
+    "wheel_sha256_node0": "bccdee10addcf545e475510d533f8b584055590c8d88383cfc91a6d35273263a",
+    "wheel_sha256_node1": "eba76feb4f604664439807a71fcc6cc513f3a6bf28b2ae43f343522de559574c",
+    "venv_install_used": false,
+    "jit_headers_count": 9,
+    "jit_headers": {
+      "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+      "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+      "csrc/ubx/kernels/combine_ep32.h": "b690c04a37b3925ddebeabd6a2388a685714c5515698250a6f1343582f6a6143",
+      "csrc/ubx/kernels/combine_ep32_codec.h": "ed22e2d0ceea595f39d6e4c898f3bf620cf48346fc2cedc66bae1a3b023aba12",
+      "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+      "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+      "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "17bbe3590c5ad858b5753769f4addc22eb227a9c4cd9bd12a0e7ac7380b95d12",
+      "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "b1415ca277bba4891b98da74eafb839f298a0858d2a2aab199e2eea96da36852",
+      "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "d13989d4e9b1bc4d5cd56511f0d43495f0ac8bb062643725c180977c8db7de1f"
+    }
+  },
+  "run": {
+    "benchmark_config": {
+      "H": 4096,
+      "E": 640,
+      "topk": 8,
+      "n_routed_experts": 160,
+      "n_shared_experts": 4,
+      "experts_per_rank": 5,
+      "ranks_per_node": 16,
+      "nodes": 2,
+      "comm_ranks": 32,
+      "comm_node_distribution": [16, 16],
+      "bs_order": [1, 32, 512],
+      "iters": 10
+    },
+    "cold_cache_and_activation_refill": true,
+    "warmup": 5,
+    "measured": 10,
+    "tail": 5,
+    "modes": ["clean", "stages"],
+    "activation_bytes": {
+      "dispatch_kernel_main": {"1": 8192, "32": 262144, "512": 4194304},
+      "dispatch_kernel_stages": {"1": 8192, "32": 262144, "512": 4194304},
+      "combine_kernel_main": {"1": 65536, "32": 2097152, "512": 33554432},
+      "combine_kernel_stages": {"1": 65536, "32": 2097152, "512": 33554432}
+    },
+    "static_kernel": true,
+    "acl_graph": true,
+    "superkernel": false
+  },
+  "correctness": {
+    "status_union": "passed",
+    "all_cases_passed": true,
+    "combine_input_source": "dispatch",
+    "cases": {
+      "BS1": {"dispatch": "passed", "combine": "passed"},
+      "BS32": {"dispatch": "passed", "combine": "passed"},
+      "BS512": {"dispatch": "passed", "combine": "passed"}
+    },
+    "admission_csv_required": false,
+    "admission_csv_note": "all operator correctness passed; summary status completed; no failed or partial operator"
+  },
+  "clock_alignment": {
+    "primary_files": 192,
+    "stages_files": 192,
+    "total_files": 384,
+    "accepted": 384,
+    "replays_verified": 1,
+    "count_outputs_checked": 10,
+    "all_cores_waited": true,
+    "no_early_release": true,
+    "records_complete": true,
+    "reanchor_checks": 384,
+    "reanchor_all_accepted": true,
+    "max_abs_residual_cycles": 1232,
+    "clock_warnings_in_logs": 0
+  },
+  "rows": {
+    "dispatch_tail": {"per_bs": 160, "total": 480},
+    "combine_tail": {"per_bs": 160, "total": 480},
+    "dispatch_cores": {"per_bs": 8960, "total": 26880},
+    "combine_cores": {"per_bs": 8960, "total": 26880},
+    "roce_posts": {"BS1": 160, "BS32": 5115, "BS512": 55621, "total": 60896, "clipped": 0},
+    "roce_supply": {"per_bs": 160, "total": 480},
+    "iterations": 120,
+    "evidence_ranks_tar_files": 1472
+  },
+  "logs": {
+    "node0": {"path": "/data00/zyq/r40_run_node0.log", "bytes": 10521699, "exit_code": 0, "teardown_only_ElasticBuffer_tracebacks": 16},
+    "node1": {"path": "/data00/zyq/r40_run_node1.log", "bytes": 10389677, "exit_code": 0, "teardown_only_ElasticBuffer_tracebacks": 16},
+    "other_non_teardown_errors": 0
+  },
+  "performance_summary": "clean: BS1 dispatch 37.0113 / combine 49.7583; BS32 dispatch 44.1087 / combine 60.2265; BS512 dispatch 172.8433 (PASS) / combine 275.9573; 1/6 pass",
+  "archive": {
+    "branch": "agent1/ep32-overlap-rows-r40-results",
+    "path": "tests/ubx/results/ep32-overlap-rows-r40/c07c883aaa61b4d5931eb9616807aaf91025885d/udma/ep32-overlap-rows-r40-20261230T0922Z/"
+  }
+}
