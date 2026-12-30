@@ -395,7 +395,7 @@ __simd_callee__ inline void DecodePairBody(__ubuf__ uint8_t* a, __ubuf__ uint8_t
         DecodeFoldTwo128<First, Final>(accum + col + 128U, aRight, bRight, weightA, weightB, out, col + 128U);
     }
 }
-__simd_vf__ inline void RestoreWirePair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, uint32_t frames)
+__simd_callee__ inline void RestoreTrailers(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, uint32_t frames)
 {
     // Equal frame counts share both index vectors. Read the two
     // trailers before restoring either packet's displaced words.
@@ -416,6 +416,17 @@ __simd_vf__ inline void RestoreWirePair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b
     asc_scatter(right, lb, offset, valid);
     asc_mem_bar(VST_VLD);
     asc_mem_bar(VST_LD);
+}
+__simd_vf__ inline void RestoreWirePair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, uint32_t frames)
+{
+    RestoreTrailers(a, b, frames);
+}
+template <bool First, bool Final>
+__simd_vf__ inline void FoldRawPair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, __ubuf__ float* accum, float wa,
+                                    float wb, __ubuf__ uint16_t* out)
+{
+    RestoreTrailers(a, b, rawFrames);
+    DecodePairBody<false, false, First, Final>(a, b, accum, wa, wb, out);
 }
 template <bool PackedA, bool PackedB, bool First>
 __simd_vf__ inline void DecodeAddPair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, __ubuf__ float* accum, float wa,

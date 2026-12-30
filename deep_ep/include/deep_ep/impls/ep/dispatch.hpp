@@ -2675,12 +2675,21 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
 
 // Short direct stripes keep their packets in UB until fanout and fold
 // have both consumed them. Only the sparse mirror path has holes in a stripe.
-template <uint32_t Local, uint32_t Step, uint32_t Entries, bool Sparse, bool Solo>
+template <uint32_t Local, uint32_t Step, uint32_t Entries, bool Sparse, bool Solo, bool Inline = false>
 __simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__ubuf__ const uint32_t* headers,
-        __ubuf__ uint32_t* folds, uint32_t source, uint32_t count,
+        __ubuf__ uint32_t* packet, uint32_t source, uint32_t count,
         uint32_t first, uint32_t rows, uint64_t valid)
 {
     const uint32_t i = threadIdx.x, k = i & 7U, shift = i & 24U;
+    auto* folds = packet + (Inline ? 8U : 0U);
+    if constexpr (Inline) {
+        // One warp builds a complete, aligned mirror frame. In the dense
+        // variant there is no sparse mask and valid carries the generation.
+        const uint32_t epoch = uint32_t(valid);
+        if (i < 8U) packet[i] = i == 0U ? epoch : i == 1U ? count : i == 2U ? ~epoch : 0U;
+        if (rows > 1U)
+            for (uint32_t j = 16U + rows * 16U + i; j < 128U; j += 32U) packet[j] = 0U;
+    }
     if (i < 8U) {
         uint32_t word = i ? 0U : count + 1U;
 #ifdef DEEPEP_EP32_STAGES
@@ -2711,8 +2720,62 @@ __simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__ubuf__ const uint
             out[k] = live ? in[pos + 1U] : 0U;
             if (k == 0U) out[8] = slots;
             if (k == 1U) out[9] = producers;
+            if constexpr (Inline) if (k >= 2U) out[8U + k] = 0U;
         }
     }
+}
+
+// With up to four rows, the source and its local partner use exactly
+// the same fold words. The inbox reserves one aligned 512 B slot per QP.
+template <class Layout, bool Receive>
+__aicore__ inline void mirror_short_fold(DispatchContext& ctx, __ubuf__ Layout* ub,
+        uint32_t role, uint32_t qp, uint32_t count, ep32_roce::Stripe stripe, uint64_t done)
+{
+    using L = typename Layout::layout_t;
+    constexpr auto data = L::kData;
+    constexpr uint32_t cap = Layout::kNumMaxTokensPerRank;
+    const uint32_t n = stripe.end - stripe.begin;
+    auto* packet = reinterpret_cast<__ubuf__ uint8_t*>(&ub->workspace.phases);
+    auto* rows = packet + 32U;
+#ifdef DEEPEP_EP32_STAGES
+    const auto begin = ctx.profile->Clock();
+#endif
+    if constexpr (Receive) {
+        // The current generation was observed in mirrorDone. Read the
+        // body only now, independent of any in-flight expert packet.
+        auto* src = ctx.view.local_ptr() + ctx.window_offset + done + 32U;
+        const uint32_t bytes = 32U + n * 64U;
+        asc_copy_gm2ub_align(rows, src, 1U, bytes, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+        Sync<PIPE_MTE2, PIPE_MTE3>();
+    } else {
+        constexpr uint32_t index = data.relayReadIndexWireOffset - data.headerWireOffset;
+        constexpr bool solo = Layout::kStreamPaired && cap >= ep32_roce::soloMin;
+        auto* header = ub->buffers.sender.wire + data.headerWireOffset;
+        Sync<PIPE_MTE2, PIPE_V>();
+        asc_vf_call<StoreFoldRows<L::kNumLocalExperts, data.tokenStride / 4U, index / 4U, false, solo, true>>(
+            dim3(32U), reinterpret_cast<__ubuf__ const uint32_t*>(header),
+            reinterpret_cast<__ubuf__ uint32_t*>(packet), uint32_t(ctx.view.rank) ^ (role << 3U),
+            count, stripe.begin, n, uint64_t(ctx.magic));
+        Sync<PIPE_V, PIPE_MTE3>();
+        // The ticket and body share one 128 B or 512 B atomic MTE write.
+        const uint32_t bytes = n == 1U ? 128U : 512U;
+        auto* dst = ctx.view.peer_ptr(ctx.view.rank ^ 8U) + ctx.window_offset + done;
+        asc_copy_ub2gm_align(dst, packet, 1U, bytes, asc_store_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+    }
+    auto* out = ctx.relay_read_index;
+    if (!qp) asc_copy_ub2gm_align(out + role * 32U, rows, 1U, 32U,
+        asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
+    for (uint32_t t = stripe.begin; t < stripe.end;) {
+        const uint32_t run = math::min<uint32_t>(8U - (t & 7U), stripe.end - t);
+        asc_copy_ub2gm_align(out + ep32_roce::FoldRow(cap, role, count, t),
+            rows + 32U + (t - stripe.begin) * 64U, run, 40U,
+            asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, ep32_roce::FoldPitch(cap), 64U);
+        t += run;
+    }
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Detail(89U + role, ctx.profile->Clock() - begin);
+#endif
 }
 
 template <class Layout, bool Resident = false, bool Sparse = false>
@@ -2870,6 +2933,12 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
                                  asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
             Sync<PIPE_MTE2, PIPE_S>();
         }
+        if (rows && count <= 32U && window >= 4U) {
+            mirror_short_fold<Layout, false>(ctx, ub, role, qp, count, stripe, done);
+            fanout_short_rows<Layout>(ctx, wire + early * stride, source, rows - early, fm, clos, self);
+            Sync<PIPE_MTE3, PIPE_MTE2>();
+            return;
+        }
         // The suffix probe has retired. Use the spare lane to queue the
         // mirror ticket without stopping Scalar before expert fanout.
         if (end == stripe.end) {
@@ -3002,14 +3071,19 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         else ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
         if (direct) {
-            if (mirror || stripe.begin == stripe.end)
+            if (mirror && count <= 32U && Layout::kSenderLanes >= 5U && stripe.begin != stripe.end) {
+                mirror_short_fold<Layout, true>(ctx, ub, role, qp, count, stripe, done);
+                Sync<PIPE_MTE3, PIPE_MTE2>();
+            } else if (mirror || stripe.begin == stripe.end)
                 save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
             if (!mirror) {
                 short_fanout<Layout>(ctx, ub, role, qp, count, stripe, input, image, done, early, fm, clos, self);
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(94U, ctx.profile->Clock());
                 constexpr uint32_t headerBytes = data.relayReadIndexWireOffset - data.headerWireOffset + 64U;
-                ctx.profile->Detail(95U, (stripe.end - stripe.begin) * headerBytes + 32U);
+                const uint32_t rows = stripe.end - stripe.begin;
+                ctx.profile->Detail(95U, rows && count <= 32U && Layout::kSenderLanes >= 5U ?
+                    (rows == 1U ? 128U : 512U) : rows * headerBytes + 32U);
 #endif
             }
             continue;

@@ -427,9 +427,13 @@ def core_rows(path, operation, batch, tail, posts=None):
                     for i in range(7):
                         key = f"final_end{i + 1}"
                         short[i], row[key] = row[key], 0
-                out.update(short_polls=short[0], short_inputs=short[1],
-                           short_forwarded=short[5], short_prefetches=short[6])
-                for key, value in zip(("short_first_probe", "short_owner_ready", "short_half_ready"), short[2:5]):
+                out.update(short_polls=short[0], short_inputs=short[1])
+                labels = ("short_first_probe", "short_owner_ready", "short_half_ready")
+                if layout.get("split_member_posts"):
+                    labels += ("relay_member_post", "direct_member_post")
+                else:
+                    out.update(short_forwarded=short[5], short_prefetches=short[6])
+                for key, value in zip(labels, short[2:]):
                     out[key + "_us"] = (value - origin) / cycles if value else ""
             for key in marks:
                 out[key + "_us"] = (row[key] - origin) / cycles if row[key] else ""
@@ -849,8 +853,14 @@ def combine_tails(path):
             if "relay_pair_batches" in rows[0]:
                 out["relay_pair_batches"] = total(rows, "relay_pair_batches")
             if "short_polls" in rows[0]:
-                for field in ("short_polls", "short_inputs", "short_forwarded", "short_prefetches"):
+                for field in ("short_polls", "short_inputs"):
                     out[field] = total(rows, field)
+                if "relay_member_post_us" in rows[0]:
+                    for field in ("relay_member_post_us", "direct_member_post_us"):
+                        out[field] = edge(rows, field, max)
+                else:
+                    for field in ("short_forwarded", "short_prefetches"):
+                        out[field] = total(rows, field)
                 for field in ("short_first_probe_us", "short_owner_ready_us", "short_half_ready_us"):
                     out[field] = edge(owners, field, min)
             writers = [r for r in rows if int(r.get("final_tokens") or 0)]

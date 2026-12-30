@@ -261,7 +261,7 @@ int main() {
             assert(row[8]==0x00ff0000);
         }
     }
-    const unsigned batches[][4]={{1,1,1,1},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    const unsigned batches[][4]={{1,1,1,1},{9,17,25,32},{24,18,15,6},{0,32,1,33},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -311,6 +311,28 @@ int main() {
                     if(q) continue; // route metadata arrives only on QP zero
                 }
                 m[0]=2;m[1]=count;m[2]=~2U;m[3]=m[4]=0;
+                if ((role & 1) && count <= 32 && q < count) {
+                    // Produce the incoming partner frame from its own stripe
+                    // with the actual device function, then clear the old
+                    // header image so a legacy re-read is detected.
+                    auto s=ep32_roce::Producer(count,q,8);
+                    const auto n=s.end-s.begin;
+                    std::memcpy(sim.buffers.sender.wire,local+image+s.begin*pitch,n*pitch);
+                    std::memset(sim.workspace.phases,0xa5,sizeof(sim.workspace.phases));
+                    std::vector<unsigned> tmp(folds.size());
+                    DispatchContext peer{{rank^8U},{q},&profile,2,count};
+                    peer.relay_read_index=reinterpret_cast<uint8_t*>(tmp.data());
+                    mirror_short_fold<Sim,false>(peer,&sim,role^1U,q,count,s,pos);
+                    auto bytes=n==1 ? 128U : 512U;
+                    std::memcpy(m,counts[rank&15]+pos,bytes);
+                    assert(!(pos%512) && m[0]==2 && m[1]==count && m[2]==~2U);
+                    for(unsigned j=3;j<8;++j)assert(!m[j]);
+                    for(unsigned j=0;j<n;++j)
+                        for(unsigned z=10;z<16;++z)assert(!m[16+j*16+z]);
+                    for(unsigned z=16+16*n;z<bytes/4;++z)assert(!m[z]);
+                    std::memset(local+image+s.begin*pitch,0,n*pitch);
+                    continue;
+                }
                 auto stripe=ep32_roce::Partition(count,q);
                 for(unsigned t=stripe.begin;t<stripe.end;++t) {
                     auto h=reinterpret_cast<unsigned*>(local+image+t*pitch+d.headerWireOffset);
@@ -377,7 +399,14 @@ int main() {
                 for(unsigned k=0;k<8;++k) assert(f[k]==(stored && enabled(t,k)?1000+k:0));
                 if(!(role&1)) {
                     assert(posted[src>>4][t]==unsigned(!direct && mirror));
-                    if(direct) {
+                    if(direct && n<=32) {
+                        unsigned q=0;
+                        while(t>=ep32_roce::Producer(n,q,8).end) ++q;
+                        const unsigned j=t-ep32_roce::Producer(n,q,8).begin;
+                        auto* packet=reinterpret_cast<unsigned*>(counts[(rank^8)&15]+plan.mirrorDone+((role/2)*8+q)*512);
+                        assert(packet[0]==2 && packet[1]==n && packet[2]==~2U);
+                        for(unsigned z=0;z<10;++z)assert(f[z]==packet[16+16*j+z]);
+                    } else if(direct) {
                         auto image=plan.mirror+(role/2)*512*pitch+t*pitch+d.headerWireOffset;
                         auto* meta=reinterpret_cast<unsigned*>(counts[(rank^8)&15]+image);
                         assert(meta[0]==src && meta[1]==t && meta[3]==1);

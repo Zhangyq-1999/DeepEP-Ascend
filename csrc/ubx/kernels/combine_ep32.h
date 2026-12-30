@@ -157,6 +157,7 @@ __simt_vf__ __launch_bounds__(256) inline void MteJobs(__ubuf__ const int32_t* t
 
 // A strip owns at most 64 physical rows. Its descriptor contains the
 // page-relative first row and the number of valid entries, excluding pad.
+template <bool RelayFirst>
 __simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_t* triples,
         __ubuf__ uint32_t* jobs, uint32_t rank, uint32_t phase,
         uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t strips)
@@ -174,7 +175,15 @@ __simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_
     auto* masks = jobs + 256U;
     // Each warp writes one word per wave. The three ballots split the
     // remote set by source token without sorting or moving any payload.
-    if (strips == 4U) {
+    if constexpr (RelayFirst) {
+        // A short scatter has one strip. Start the half that still needs
+        // a local hop before feeding the same-card RoCE owner.
+        const uint32_t relay = asc_ballot(((owner ^ rank) & 24U) == 24U);
+        if (!bit) {
+            masks[warp] = relay;
+            masks[2U + warp] = far & ~relay;
+        }
+    } else if (strips == 4U) {
         const uint32_t lo = asc_ballot((token & 64U) != 0U);
         const uint32_t mid = asc_ballot((token & 128U) != 0U);
         const uint32_t hi = asc_ballot((token & 256U) != 0U);
@@ -187,7 +196,7 @@ __simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_
     if (!bit) {
         const uint32_t left = n > lane ? n - lane : 0U;
         const uint32_t valid = left >= 32U ? ~0U : (1U << left) - 1U;
-        masks[(strips == 4U ? 64U : 2U) + warp] = valid & ~far;
+        masks[(RelayFirst ? 4U : strips == 4U ? 64U : 2U) + warp] = valid & ~far;
     }
     if (lane < n)
         jobs[i] = (((strip >> 8U) + row) << 17U) | ((owner & 7U) << 14U) |
@@ -2521,11 +2530,11 @@ class PairedReduce {
         return last;
     }
     template <bool Framed = false>
-    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes, uint64_t source)
+    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes)
     {
         const uint32_t off = Framed ? slot * L::returnStride : L::ReturnOffset(slot, bytes);
         const uint32_t peer = rank_ ^ 16U;
-        auto* src = args_->peerMems[rank_] + bank_ + source;
+        auto* src = args_->peerMems[rank_] + bank_ + L::tx + slot * L::txStride;
         auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx + off);
         auto* work = Ptr(scratch_[issued_]);
         issued_ += 128U;
@@ -2567,7 +2576,7 @@ class PairedReduce {
         const uint32_t format = PrepareReturn(j, 0U);
         const uint32_t slot = lane_.ReturnSlot(j);
         const uint32_t bytes = StageReturn(slot * L::txStride, format);
-        PostReturn(slot, bytes, L::tx + uint64_t(slot) * L::txStride);
+        PostReturn(slot, bytes);
         WaveEnd(prof::subtotal_post0, first / 8U);
     }
 
@@ -3126,6 +3135,8 @@ class PairedReduce {
             else p_->Add(trace::local_rows);
             p_->Add(bytes == 512U * rawFrames ? prof::raw_members : prof::packed_members);
             p_->Add(prof::members_pushed);
+            if constexpr (Raw) if (bs_ <= 32U && (job & 8192U))
+                p_->Last((job & 4096U) ? prof::final_end6 : prof::final_end7);
             if (job & 8192U) p_->Last(prof::source_end);
             else p_->First(prof::partial_plan_done);
             WaveEnd(prof::member_seen0, (job >> 9U) & 7U);
@@ -3230,7 +3241,7 @@ class PairedReduce {
             const uint32_t strips = page.count;
             // The encoder can have an input in flight on any of events 0..2.
             UbxTransport::Sync<HardEvent::MTE2_V>(slots);
-            asc_vf_call<ScatterJobs>(dim3(tileRows * strips), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+            asc_vf_call<ScatterJobs<Raw>>(dim3(tileRows * strips), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
                 reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), rank_, (worker + rank_) & 7U,
                 page.strip[0], page.strip[1], page.strip[2], page.strip[3], strips);
             if (start + span < rows) {
@@ -3240,7 +3251,7 @@ class PairedReduce {
             Fence<HardEvent::V_S>();
             // One 64-bit word per strip. Waves only select issue order.
             // The input, codec and send slots stay live across boundaries.
-            const uint32_t words = strips == 4U ? 9U * 4U : 2U;
+            const uint32_t words = Raw ? 3U : strips == 4U ? 9U * 4U : 2U;
             for (uint32_t w = 0U; w < words; ++w) {
                 const uint32_t firstJob = (w & (strips - 1U)) * tileRows;
                 for (uint64_t bits = masks.GetValue(w); bits; bits &= bits - 1U) {
@@ -3389,7 +3400,7 @@ class PairedReduce {
     __aicore__ inline void IssueReturn()
     {
         const uint32_t t = pendingReturn_ >> 8U;
-        PostReturn<true>(t, (pendingReturn_ & 255U) * 512U, L::tx + uint64_t(t) * L::txStride);
+        PostReturn<true>(t, (pendingReturn_ & 255U) * 512U);
         pendingReturn_ = 0U;
         WaveEnd(prof::subtotal_post0, t / 64U);
     }
@@ -3467,20 +3478,6 @@ class PairedReduce {
         if (role && Single(initial)) {
             if (role & 1U) p_->Add(prof::local_mte_bytes);
             const uint32_t k = __builtin_ctz(initial), n = WireSize(k, lo, hi);
-            // A single ready packet, including a preweighted half, already
-            // has the exact wire representation. Its registered inbox is
-            // immutable for this bank, with the same lifetime as L::tx.
-            if (role == 2U && lengths_[2] <= 32U) {
-                AfterInputIssue(role, true, start);
-                if constexpr (Profile) {
-                    p_->Add(n == rawFrames ? prof::raw_returns : prof::packed_returns);
-                    p_->Add(prof::push_end, uint64_t(1U + (t >> 6U)) << (traceRun_ * 4U));
-                    if (bs_ <= 32U) p_->Add(prof::final_end6);
-                }
-                PostReturn<true>(t, n * 512U, Inbox(role, t, k));
-                WaveEnd(prof::subtotal_post0, t / 64U);
-                return;
-            }
             if (outputLive_ & (1U << outputTurn_)) {
                 WaitFlag<HardEvent::MTE3_V>(outputTurn_ + 3U);
                 UbxTransport::Sync<HardEvent::V_MTE2>(7U);
@@ -3527,24 +3524,26 @@ class PairedReduce {
                 const float w2 = WireGate(row, map, role, k2);
                 auto* next = Ptr(WireSlot(s2));
                 WaitFlag<HardEvent::MTE2_V>(s2);
-                // Keep the restore indices out of the decode VF's parameter
-                // block. Both contributions still share one FP32 accumulator.
-                WaveCodec::RestoreWirePair(input, next, n);
-                PipeBarrier<PIPE_V>();
                 if (n == rawFrames) {
+                    // The raw layout is fixed. Restore both trailers and
+                    // consume the pair inside one VF, with no pipe barrier.
                     if (done && !bits) {
-                        if (fresh) WaveCodec::FinishPair<false, false, true>(input, next, sum, weight, w2, out);
-                        else WaveCodec::FinishPair<false, false, false>(input, next, sum, weight, w2, out);
+                        if (fresh) WaveCodec::FoldRawPair<true, true>(input, next, sum, weight, w2, out);
+                        else WaveCodec::FoldRawPair<false, true>(input, next, sum, weight, w2, out);
                     } else {
-                        if (fresh) WaveCodec::DecodeAddPair<false, false, true>(input, next, sum, weight, w2);
-                        else WaveCodec::DecodeAddPair<false, false, false>(input, next, sum, weight, w2);
+                        if (fresh) WaveCodec::FoldRawPair<true, false>(input, next, sum, weight, w2, out);
+                        else WaveCodec::FoldRawPair<false, false>(input, next, sum, weight, w2, out);
                     }
-                } else if (done && !bits) {
-                    if (fresh) WaveCodec::FinishPair<true, true, true>(input, next, sum, weight, w2, out);
-                    else WaveCodec::FinishPair<true, true, false>(input, next, sum, weight, w2, out);
                 } else {
-                    if (fresh) WaveCodec::DecodeAddPair<true, true, true>(input, next, sum, weight, w2);
-                    else WaveCodec::DecodeAddPair<true, true, false>(input, next, sum, weight, w2);
+                    WaveCodec::RestoreWirePair(input, next, n);
+                    PipeBarrier<PIPE_V>();
+                    if (done && !bits) {
+                        if (fresh) WaveCodec::FinishPair<true, true, true>(input, next, sum, weight, w2, out);
+                        else WaveCodec::FinishPair<true, true, false>(input, next, sum, weight, w2, out);
+                    } else {
+                        if (fresh) WaveCodec::DecodeAddPair<true, true, true>(input, next, sum, weight, w2);
+                        else WaveCodec::DecodeAddPair<true, true, false>(input, next, sum, weight, w2);
+                    }
                 }
                 SetFlag<HardEvent::V_MTE2>(s);
                 SetFlag<HardEvent::V_MTE2>(s2);
@@ -3609,55 +3608,10 @@ class PairedReduce {
         }
         count += deps != 0U;
     }
-    // Small lists have a private accumulator and probe page per task.
-    // Refresh the missing suffix while the current prefix is being read.
-    // A completed page is never reissued, even if the other task stalls.
-    __aicore__ __attribute__((noinline)) void ProgressShort(uint32_t count)
-    {
-        uint32_t first = Waiting().GetValue(0U), second = 0U;
-        ProbeWire(first, 0U);
-        if (count == 2U) {
-            second = Waiting().GetValue(1U);
-            ProbeWire(second, 1U);
-        }
-        uint32_t live = (1U << count) - 1U;
-        while (live) {
-            for (uint32_t active = live; active; active &= active - 1U) {
-                const uint32_t page = __builtin_ctz(active);
-                const uint32_t current = page ? second : first, mask = (current >> 11U) & 1023U;
-                const uint32_t role = (current >> 9U) & 3U;
-                uint32_t lo = 0U, hi = 0U;
-                if constexpr (Profile) if (role == 2U) {
-                    p_->First(prof::final_end3);
-                    p_->Add(prof::final_end1);
-                    p_->Add(prof::final_end2, __builtin_popcount(mask));
-                }
-                const uint64_t start = p_->Clock();
-                const uint32_t take = WireReady(current, page, lo, hi);
-                p_->Elapsed(role ? prof::member_poll_ticks : prof::final_poll_ticks, start);
-                if (take == mask) {
-                    live ^= 1U << page;
-                } else {
-                    const uint32_t next = current ^ (take << 11U);
-                    if (page) second = next;
-                    else first = next;
-                    Fence<HardEvent::S_MTE2>();
-                    ProbeWire(next, page);
-                    if constexpr (Profile) if (take) p_->Add(prof::final_end7);
-                }
-                if (take) ConsumeTask(current, take, lo, hi, page);
-            }
-            if (pendingReturn_) IssueReturn();
-        }
-    }
     // Keep two independent flag reads in flight. Reuse a consumed page
     // before decoding the selected data. Compact only unfinished tasks.
     __aicore__ __attribute__((noinline)) void ProgressWire(uint32_t count)
     {
-        if (bs_ <= 32U && count <= 2U) {
-            if (count) ProgressShort(count);
-            return;
-        }
         auto pending = Waiting();
         // Keep a private UB sum for every short-list task. On a long list
         // reserve the last sum for complete rows and the rest for the first

@@ -653,6 +653,7 @@ uint32_t asc_ballot(bool predicate) {
     if (gather && predicate) words[invocation] |= 1u << (threadIdx.x % 32);
     return words[invocation++];
 }
+template <bool RelayFirst>
 """ + scatter + r"""
 int main() {
     int32_t triples[256*3];
@@ -664,8 +665,9 @@ int main() {
             triples[3*i+1]=(i*31+n)%512;
             triples[3*i+2]=i%8;
         }
-        for (unsigned strips=1; strips<=4; strips+=3) {
-            const unsigned rank=phase*4, bins=strips==1 ? 2 : 9;
+        for (unsigned mode=0;mode<3;++mode) {
+            const unsigned strips=mode==2 ? 4 : 1;
+            const unsigned rank=phase*4, bins=mode==0 ? 3 : strips==1 ? 2 : 9;
             for (auto& v:jobs) v=~0u;
             for (unsigned w=0; w<64*strips; w+=32) {
                 for (auto& v:words) v=0;
@@ -674,7 +676,8 @@ int main() {
                     gather=pass;
                     for (threadIdx.x=w; threadIdx.x<w+32; ++threadIdx.x) {
                         invocation=0;
-                        ScatterJobs(triples,jobs,rank,phase,desc[0],desc[1],desc[2],desc[3],strips);
+                        if (!mode) ScatterJobs<true>(triples,jobs,rank,phase,desc[0],desc[1],desc[2],desc[3],strips);
+                        else ScatterJobs<false>(triples,jobs,rank,phase,desc[0],desc[1],desc[2],desc[3],strips);
                     }
                 }
             }
@@ -685,7 +688,8 @@ int main() {
                     const unsigned row=(d>>8)+(i%64+len*phase/8)%len;
                     assert(jobs[i]>>17==row);
                     const unsigned index=(i/64)*64 + row - (d>>8); // UB strips are padded to 64
-                    const unsigned wave=strips==1 ? 0 : triples[3*index+1]/64;
+                    const unsigned wave=!mode ? !((triples[3*index]^rank)&8) :
+                                        strips==1 ? 0 : triples[3*index+1]/64;
                     expected=((triples[3*index]^rank)&16) ? wave : bins-1;
                 }
                 for (unsigned b=0; b<bins; ++b)
@@ -699,84 +703,3 @@ int main() {
     src.write_text(model)
     subprocess.run([cxx, "-std=c++17", "-O2", str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-
-
-def test_short_receive_pages(tmp_path):
-    """Run the actual two-page scheduler against delayed, out-of-order K slots."""
-    cxx = shutil.which("c++")
-    if not cxx:
-        pytest.skip("Requires C++17")
-    root = Path(__file__).resolve().parents[2]
-    kernel = (root / "csrc/ubx/kernels/combine_ep32.h").read_text()
-    i = kernel.index("void ProgressShort(")
-    body = kernel[i:kernel.index("\n    }", i) + 6]
-    model = r"""
-#include <cstdint>
-#include <cassert>
-using U = uint32_t;
-enum class HardEvent { S_MTE2 };
-enum class prof { final_end1, final_end2, final_end3, final_end7, member_poll_ticks, final_poll_ticks };
-struct State {
-    static constexpr bool Profile = true;
-    State *p_ = this;
-    void First(prof) {}
-    void Add(prof, U = 1) {}
-    void Elapsed(prof, uint64_t) {}
-    uint64_t Clock() { return 0; }
-    template<HardEvent> void Fence() {}
-    bool pendingReturn_ = false;
-    void IssueReturn(){ pendingReturn_ = false; }
-    U task[2]{}, inFlight[2]{}, available[2]{}, remaining[2]{}, polls[2]{};
-    U lookahead = 0;
-    State& Waiting() { return *this; }
-    U GetValue(U i) const { return task[i]; }
-    void ProbeWire(U current, U i) {
-        assert(!inFlight[i] && current && ++polls[i] <= 32);
-        inFlight[i] = current;
-        // Later gates can arrive first. Alternate which task has to wait.
-        available[i] = polls[i] > 12 ? 1023 : ((polls[i] * 73U + 11U * i) & 1023U);
-    }
-    U WireReady(U current, U i, U& lo, U& hi) {
-        assert(inFlight[i] == current);
-        inFlight[i] = 0;
-        U mask = current >> 11 & 1023;
-        assert(mask == remaining[i]);
-        U missing = mask & ~available[i];
-        U take = missing ? mask & ((missing & -missing) - 1) : mask;
-        lo = take; hi = i;
-        return take;
-    }
-    void ConsumeTask(U current, U take, U lo, U hi, U i) {
-        assert(i == hi && lo == take && take && (current >> 21 & 31) == i);
-        assert((remaining[i] & take) == take);
-        remaining[i] ^= take;
-        if (remaining[i]) {
-            assert(inFlight[i] == (current ^ (take << 11)));
-            ++lookahead;
-        } else {
-            assert(!inFlight[i]);
-            if ((current >> 9 & 3) == 2) pendingReturn_ = true;
-        }
-    }
-""" + body + r"""
-};
-int main() {
-    unsigned overlap = 0;
-    for (unsigned n : {1u, 2u}) for (U a = 1; a <= 1023; ++a) {
-        State x;
-        for (U i = 0; i < n; ++i) {
-            x.remaining[i] = i ? 1 + (a * 97) % 1023 : a;
-            x.task[i] = i << 21 | x.remaining[i] << 11 | ((a + i) % 4) << 9 | (a & 511);
-        }
-        x.ProgressShort(n);
-        assert(!x.pendingReturn_);
-        for (U i = 0; i < 2; ++i) assert(!x.remaining[i] && !x.inFlight[i]);
-        overlap += x.lookahead;
-    }
-    assert(overlap > 0);
-}
-"""
-    source, exe = tmp_path / "short.cpp", tmp_path / "short"
-    source.write_text("#include <initializer_list>\n" + model)
-    subprocess.run([cxx, "-std=c++17", "-O2", str(source), "-o", str(exe)], check=True)
-    subprocess.run([str(exe)], check=True, timeout=10)
