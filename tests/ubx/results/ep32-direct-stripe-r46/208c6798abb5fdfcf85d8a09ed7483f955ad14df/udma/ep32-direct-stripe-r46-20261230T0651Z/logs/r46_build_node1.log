@@ -1,0 +1,8 @@
+SRC_HEAD=208c6798abb5fdfcf85d8a09ed7483f955ad14df
+SHMEM_SUBMODULE=b41a8fa560b03ddfd9001052cd6002c6a28de809
+SHMEM_RC=0
+2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289  third-party/patches/shmem-ep16-udma.patch
+36de08d373e6d80a3e149a7af1172d60abcfa9fdc9659e7bfbd868253448f3af  /data00/zyq/ep32-r46-src/third-party/shmem/install/shmem/lib/libshmem.so
+WHEEL_RC=0
+50a5e8664c1592bf1a8597b18ffb3df32fb15a415e63b2a7022d5c9dc145c23b  /data00/zyq/r46-wheels-node1/ascend_deepep-0.1.0.dev5-cp311-cp311-linux_x86_64.whl
+BUILD_END node1

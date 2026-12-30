@@ -1,0 +1,246 @@
+=== R46 analysis ===
+summary status completed world 32 case_count 3 result_count 3
+case 0 B 1 correctness passed combine_input dispatch operator_status {'dispatch': 'passed', 'combine': 'passed'} errors {}
+  dispatch B1 mean=32.3482 fastest=31.6732 slowest=33.4486 spread=1.7754 target<31.4620 margin=+0.8862 FAIL stages=34.8139 R45=32.3889 delta=-0.0407
+  combine  B1 mean=43.4789 fastest=39.0400 slowest=47.7432 spread=8.7032 target<30.3240 margin=+13.1549 FAIL stages=52.9390 R45=42.1031 delta=+1.3758
+case 1 B 32 correctness passed combine_input dispatch operator_status {'dispatch': 'passed', 'combine': 'passed'} errors {}
+  dispatch B32 mean=42.4218 fastest=40.9564 slowest=43.5802 spread=2.6238 target<36.4170 margin=+6.0048 FAIL stages=45.0518 R45=43.1849 delta=-0.7631
+  combine  B32 mean=54.4124 fastest=52.3154 slowest=57.6638 spread=5.3484 target<39.3410 margin=+15.0714 FAIL stages=62.8029 R45=54.2832 delta=+0.1292
+case 2 B 512 correctness passed combine_input dispatch operator_status {'dispatch': 'passed', 'combine': 'passed'} errors {}
+  dispatch B512 mean=172.5686 fastest=169.8536 slowest=177.4288 spread=7.5752 target<203.7130 margin=-31.1444 PASS stages=182.2429 R45=172.1504 delta=+0.4182
+  combine  B512 mean=240.3878 fastest=236.4950 slowest=243.3184 spread=6.8234 target<224.8990 margin=+15.4888 FAIL stages=255.8407 R45=243.9100 delta=-3.5222
+  BS1 D+C=75.8271 (R45 74.4920)
+  BS32 D+C=96.8341 (R45 97.4681)
+  BS512 D+C=412.9564 (R45 416.0604)
+
+=== dispatch checks ===
+OK   BS1 dispatch tail rows=160 160
+OK   BS1 quantized_rows==1 
+OK   BS1 dispatch active_qps==1 [1]
+OK   BS1 paired_wqes==2 [2]
+OK   BS1 stripe_ticket_bytes==0 [0]
+OK   BS1 paired_wire_bytes==5120 [5120]
+OK   BS1 explicit_roce_quiets==0 (dispatch) 
+OK   BS1 dispatch local_route_bytes constant [704]
+OK   BS32 dispatch tail rows=160 160
+OK   BS32 quantized_rows==32 
+OK   BS32 dispatch active_qps==8 [8]
+OK   BS32 paired_wqes==9 [9]
+OK   BS32 stripe_ticket_bytes==0 [0]
+OK   BS32 paired_wire_bytes==148992 [148992]
+OK   BS32 explicit_roce_quiets==0 (dispatch) 
+OK   BS32 dispatch local_route_bytes constant [6656]
+OK   BS512 dispatch tail rows=160 160
+OK   BS512 quantized_rows==512 
+OK   BS512 dispatch active_qps==8 [8]
+OK   BS512 paired_wqes==48 [48]
+OK   BS512 stripe_ticket_bytes==256 [256]
+OK   BS512 paired_wire_bytes==2386176 [2386176]
+OK   BS512 explicit_roce_quiets==0 (dispatch) 
+OK   BS512 dispatch local_route_bytes constant [0]
+
+=== combine checks ===
+OK   BS1 combine tail rows=160 160
+OK   BS1 active_qps==return_qps 
+OK   BS1 route_exchanges==0 
+OK   BS1 explicit_roce_quiets==0 (combine) 
+OK   BS1 single_posts + 2*pair_posts == owner_rows 
+OK   BS1 return_wqes == single + pair + solo 
+OK   BS1 final_rows==bs every card [1]
+OK   BS1 total owner_rows==32 each iter [32, 32, 32, 32, 32]
+OK   BS1 total solo_rows==0 each iter [0, 0, 0, 0, 0]
+OK   BS1 total mixed_owners==30 each iter [30, 30, 30, 30, 30]
+OK   BS1 total borrowed_rows==256 each iter [256, 256, 256, 256, 256]
+OK   BS1 total solo_payload_bytes==0 each iter [0, 0, 0, 0, 0]
+OK   BS1 total return_wqes==32 each iter [32, 32, 32, 32, 32]
+OK   BS1 pair batches==0 each iter 
+OK   BS1 same-card return bytes total==278528 each iter [278528, 278528, 278528, 278528, 278528]
+OK   BS1 final_workers==1 every card [1]
+OK   BS1 max_final_tokens==1 every card [1]
+OK   BS1 active_qps==1 every card 
+OK   BS1 scatter launch_rows total==0 each iter [0, 0, 0, 0, 0]
+OK   BS1 return_runs_3==0 (cores) 
+OK   BS1 return_nonadjacent_runs==0 (cores) 
+OK   BS1 return_runs_2==0 (cores) 
+BS1 half_merged_runs sum by role: {}
+OK   BS32 combine tail rows=160 160
+OK   BS32 active_qps==return_qps 
+OK   BS32 route_exchanges==0 
+OK   BS32 explicit_roce_quiets==0 (combine) 
+OK   BS32 single_posts + 2*pair_posts == owner_rows 
+OK   BS32 return_wqes == single + pair + solo 
+OK   BS32 final_rows==bs every card [32]
+OK   BS32 total owner_rows==1023 each iter [1023, 1023, 1023, 1023, 1023]
+OK   BS32 total solo_rows==0 each iter [0, 0, 0, 0, 0]
+OK   BS32 total mixed_owners==889 each iter [889, 889, 889, 889, 889]
+OK   BS32 total borrowed_rows==0 each iter [0, 0, 0, 0, 0]
+OK   BS32 total solo_payload_bytes==0 each iter [0, 0, 0, 0, 0]
+OK   BS32 total return_wqes==1023 each iter [1023, 1023, 1023, 1023, 1023]
+OK   BS32 pair batches==0 each iter 
+OK   BS32 same-card return bytes total==8904192 each iter [8904192, 8904192, 8904192, 8904192, 8904192]
+OK   BS32 final_workers==32 every card [32]
+OK   BS32 max_final_tokens==1 every card [1]
+OK   BS32 per iter: 31 cards active_qps=32, 1 card=31 []
+OK   BS32 scatter launch_rows total==0 each iter [0, 0, 0, 0, 0]
+OK   BS32 return_runs_3==0 (cores) 
+OK   BS32 return_nonadjacent_runs==0 (cores) 
+OK   BS32 return_runs_2==0 (cores) 
+BS32 half_merged_runs sum by role: {}
+OK   BS512 combine tail rows=160 160
+OK   BS512 active_qps==return_qps 
+OK   BS512 route_exchanges==0 
+OK   BS512 explicit_roce_quiets==0 (combine) 
+OK   BS512 single_posts + 2*pair_posts == owner_rows 
+OK   BS512 return_wqes == single + pair + solo 
+OK   BS512 final_rows==bs every card [512]
+OK   BS512 total owner_rows==16088 each iter [16088, 16088, 16088, 16088, 16088]
+OK   BS512 total solo_rows==270 each iter [270, 270, 270, 270, 270]
+OK   BS512 total mixed_owners==14090 each iter [14090, 14090, 14090, 14090, 14090]
+OK   BS512 total borrowed_rows==0 each iter [0, 0, 0, 0, 0]
+OK   BS512 total solo_payload_bytes==2350080 each iter [2350080, 2350080, 2350080, 2350080, 2350080]
+OK   BS512 total return_wqes==16358-pair_batches each iter [(9390, 9390, 6968), (9322, 9322, 7036)]
+BS512 pair-batch share per iter: 0.7640 0.7773 0.7697 0.7720 0.7794 mean=0.7725
+BS512 same-card return bytes total per iter: [99783680, 99788288, 99783168, 99780608, 99784704]
+BS512 final_workers distribution: {56: 160}
+BS512 max_final_tokens min/max: 30 38
+OK   BS512 active_qps==32 every card 
+OK   BS512 scatter launch_rows total==10781 each iter [10781, 10781, 10781, 10781, 10781]
+OK   BS512 return_runs_3==0 (cores) 
+OK   BS512 return_nonadjacent_runs==0 (cores) 
+BS512 half_merged_runs sum by role: {'compressor': 19379.0, 'index': 2333.0}
+OK   BS1 cross_host==return_payload+solo_payload 
+OK   BS32 cross_host==return_payload+solo_payload 
+OK   BS512 cross_host==return_payload+solo_payload 
+
+dispatch tail means per BS (selected):
+D quantized_rows                    1.000       32.000      512.000
+D active_qps                        1.000        8.000        8.000
+D paired_wqes                       2.000        9.000       48.000
+D explicit_roce_quiets              0.000        0.000        0.000
+D paired_wire_bytes              5120.000   148992.000  2386176.000
+D stripe_ticket_bytes               0.000        0.000      256.000
+D local_route_bytes               704.000     6656.000        0.000
+D fold_issue_max_us                 0.893        1.089        0.878
+D route_first_post_us               4.563        4.739       11.383
+D paired_route_seen_us             18.680       19.278       28.219
+D pair_count_forward_us            18.901       19.498       28.435
+D receive_count_end_us             24.074       24.656       34.122
+D paired_first_arrive_us            0.000        0.000       33.060
+D paired_last_arrive_us             0.000        0.000      136.190
+D rdma_phase0_post_us               0.000        0.000       15.005
+D rdma_phase1_post_us               0.000        0.000       18.131
+D rdma_phase2_post_us               0.000        0.000       20.129
+D end_us                           31.938       42.102      179.309
+
+combine tail means per BS (selected):
+C active_qps                          1.000       31.969       32.000
+C return_qps                          1.000       31.969       32.000
+C route_exchanges                     0.000        0.000        0.000
+C explicit_roce_quiets                0.000        0.000        0.000
+C gather_cores                        2.000       32.000       32.000
+C borrowed_senders                    8.000        0.000        0.000
+C borrowed_rows                       8.000        0.000        0.000
+C return_wqes                         1.000       31.969      292.081
+C single_posts                        1.000       31.969       64.537
+C pair_posts                          0.000        0.000      219.106
+C owner_rows                          1.000       31.969      502.750
+C solo_rows                           0.000        0.000        8.438
+C solo_payload_bytes                  0.000        0.000    73440.000
+C combined_payload_bytes           8704.000   278256.000  3191692.800
+C combined_first_us                  29.893       27.409       14.491
+C combined_last_us                   29.901       36.538      219.354
+C first_return_us                    29.893       27.409       59.228
+C last_return_us                     29.901       36.538      219.354
+C last_observed_us                   42.816       53.857      243.022
+C final_first_us                     44.276       43.172      107.437
+C final_last_us                      44.283       54.435      246.638
+C final_workers                       1.000       32.000       56.000
+C final_rows                          1.000       32.000      512.000
+C max_final_tokens                    1.000        1.000       34.700
+C output_done_us                     44.837       54.628      247.211
+C last_quiet_us                       0.000        0.000        0.000
+C max_post_gap_us                     0.000        0.000       48.135
+C first_final_worker_us               4.567       23.594       92.383
+C end_after_output_us                 0.280        0.309        0.698
+C member_helper_packed_rows           0.000        0.000     2740.781
+C member_helper_late_rows             0.000        0.000       10.463
+C remote_helper_candidates            0.000        0.000     1563.906
+C remote_helper_packed                0.000        0.000     1557.487
+C remote_helper_late                  0.000        0.000        6.419
+C owner_prefetches                    0.000        0.000      285.219
+C relay_prefetches                    0.000        0.000      218.662
+C prefetch_ready                      0.000        0.000      439.669
+C mixed_owners                        0.938       27.781      440.312
+C scatter_early_drains                0.000        0.000        7.000
+C scatter_last_quiet_us               0.000        0.000      240.289
+C scatter_quiet_max_us                0.000        0.000       14.064
+C half_last_quiet_us                  0.000        0.000      235.146
+C half_first_final_us                 0.000        0.000      195.812
+C end_us                             45.117       54.936      247.910
+C return_bytes                     8704.000   278256.000  3118252.800
+gather_cores distinct: {1: [2], 32: [32], 512: [32]}
+borrowed_senders distinct: {1: [8], 32: [0], 512: [0]}
+last_role counts: {1: {'final': 160}, 32: {'remote_reduce': 119, 'scatter': 41}, 512: {'compressor': 53, 'remote_reduce': 77, 'scatter': 30}}
+BS1 core agg: {'stage_fence_ticks_us': 0.029, 'late_helper_rows': 0.0, 'owner_prefetches': 0.0, 'relay_prefetches': 0.0, 'prefetch_ready': 0.0, 'paired_halves': 0.0, 'window_ready_slots': 0.0, 'return_nonadjacent_runs': 0.0}
+BS32 core agg: {'stage_fence_ticks_us': 1.75, 'late_helper_rows': 0.0, 'owner_prefetches': 0.0, 'relay_prefetches': 0.0, 'prefetch_ready': 0.0, 'paired_halves': 0.112, 'window_ready_slots': 0.0, 'return_nonadjacent_runs': 0.0}
+BS512 core agg: {'stage_fence_ticks_us': 11.98, 'late_helper_rows': 0.187, 'owner_prefetches': 5.093, 'relay_prefetches': 3.905, 'prefetch_ready': 7.851, 'paired_halves': 3.917, 'window_ready_slots': 70.944, 'return_nonadjacent_runs': 0.0}
+
+roce_posts per BS: {1: 160, 32: 5115, 512: 45383}
+roce_posts clipped nonzero: 0 total 50658
+  BS1 posts prepare/codec/issue: 5.838 / 0.000 / 4.069
+  BS32 posts prepare/codec/issue: 3.033 / 0.000 / 2.802
+  BS512 posts prepare/codec/issue: 5.639 / 0.041 / 1.500
+  BS512 wave0 rows field distribution: {1: 4652, 2: 2699}
+  BS512 rows field distribution: {1: 10326, 2: 35057}
+  BS512 prepare per row: 3.182, issue per row: 0.846
+roce_supply means per BS:
+S active_qps                          1.000       31.969       32.000
+S all_active_started_us              29.182       36.294       82.990
+S first_qp_span_us                    0.000        9.613       24.532
+S last_qp_span_us                     0.000        9.613       19.241
+S payload25_post_us                  29.182       30.014      104.445
+S payload50_post_us                  29.182       31.196      146.763
+S payload75_post_us                  29.182       32.244      188.587
+S rows25_post_us                     29.182       30.014      105.579
+S rows50_post_us                     29.182       31.196      147.581
+S rows75_post_us                     29.182       32.244      188.934
+S first_post_us                      29.182       26.680       58.458
+S last_post_us                       29.182       36.294      219.160
+S max_card_post_gap_us                0.000        3.592        4.907
+S model_service_us                    0.348       11.130      124.730
+S model_idle_us                       0.000        2.471       40.256
+S model_max_idle_us                   0.000        1.939        3.587
+S idle_overlap_next_prep_us           0.000        0.565        6.173
+S idle_overlap_next_issue_us          0.000        1.709       33.982
+S payload_bytes                    8704.000   278256.000  3118252.800
+S clipped_runs                        0.000        0.000        0.000
+clock acceptance (True, True, True, 1, 10) x 384
+OK   clock alignment 384/384 accepted {(True, True, True, 1, 10): 384}
+stages files: 192
+dispatch layout auto_roce/embedded_count: {(True, True): 96}
+combine layout auto_roce/embedded_epoch/ready_pairs: {(True, True, True): 96}
+OK   all stages layout auto_roce=true 
+OK   dispatch embedded_count=true 
+OK   combine embedded_epoch=true 
+OK   combine ready_pairs=true 
+loaded_rank count 32
+wheel shas {'1a12ccd35842fe1965c0e80357d6205198286aa94ad8a0a79ba963f4d63bf7c7': 16, '50a5e8664c1592bf1a8597b18ffb3df32fb15a415e63b2a7022d5c9dc145c23b': 16}
+wheel shas by node {'node0': {'1a12ccd35842fe1965c0e80357d6205198286aa94ad8a0a79ba963f4d63bf7c7': 16}, 'node1': {'50a5e8664c1592bf1a8597b18ffb3df32fb15a415e63b2a7022d5c9dc145c23b': 16}}
+distinct jit header sets 1 headers per rank 9
+jit headers first rank: {'deep_ep/include/deep_ep/impls/ep/dispatch.hpp': 'fb72eb7b08f0968e2740d0a4e064f06e0635d1931313cdf5ece6d00faa68b132', 'deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp': 'f33471d9f430928b4c8f373740a3c3203d0f71de447672a006d952b5f1862e72', 'deep_ep/include/deep_ep/comm/device_profile.hpp': '7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169', 'deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp': '750e81eb7e0dc5364724e0069b0cdf004c5c2eca886338d56a4b4eeea86d5524', 'csrc/kernels/ep/dispatch.hpp': '098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b', 'csrc/ubx/launch.hpp': '9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815', 'csrc/ubx/kernels/combine_entry.h': '9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964', 'csrc/ubx/kernels/combine_ep32.h': 'adbdd625a66097da8e240491b0b330e2bbd6b49ed20dfe3cc460d61b88a1a832', 'csrc/ubx/kernels/combine_ep32_codec.h': '520bdc22fd4f165b47193704419ed1be6e3a1fea3a0d1de63cd3b1110964471c'}
+pkg roots {'/data00/zyq/ep32-r46-tmp/ep32-direct-stripe-r46-20261230T0651Z/node0/ep32-dc.ZbuGaiJ6': 64, '/data00/zyq/ep32-r46-tmp/ep32-direct-stripe-r46-20261230T0651Z/node1/ep32-dc.VkPAUU5S': 64}
+libshmem loaded {'36de08d373e6d80a3e149a7af1172d60abcfa9fdc9659e7bfbd868253448f3af': 32}
+libshmem paths by node: {'node0': ['/data00/zyq/ep32-r46-tmp/ep32-direct-stripe-r46-20261230T0651Z/node0/ep32-dc.ZbuGaiJ6/pkg/deep_ep/.libs/libshmem.so'], 'node1': ['/data00/zyq/ep32-r46-tmp/ep32-direct-stripe-r46-20261230T0651Z/node1/ep32-dc.VkPAUU5S/pkg/deep_ep/.libs/libshmem.so']}
+OK   loaded_rank count==32 32
+OK   jit headers identical across 32 ranks 1
+OK   libshmem single hash across 32 ranks {'36de08d373e6d80a3e149a7af1172d60abcfa9fdc9659e7bfbd868253448f3af': 32}
+OK   node0 ranks use one wheel build 
+OK   node1 ranks use one wheel build 
+
+=== R46 supplementary ===
+BS512 QP0-7 first post: n=1280 rows2_frac=0.0000 mean_first_post_us=64.630 mean_rows=1.000
+BS512 QP8-31 first post: n=3840 rows2_frac=0.7029 mean_first_post_us=66.562 mean_rows=1.703
+BS512 wave0 posts: 7351, rows=1 4652, rows=2 2699 (double-row share 0.3672)
+BS512 cores by role (5-iter totals): scatter launch_rows=53905 (10781/iter), half_merged_runs=0; compressor half_merged_runs=19379 (3875.8/iter); index half_merged_runs=2333 (466.6/iter); remote_reduce paired_halves=35092 owner_prefetches=45635 relay_prefetches=34986 prefetch_ready=70347 window_ready_slots=635661; scatter late_helper_rows=1674
+BS512 max_final_tokens dist: {30:1, 32:14, 34:81, 36:56, 38:8}; final_workers=56 (160/160); final_rows=512 (160/160)
+Destructor/interpreter exceptions in runner logs: node0=0 node1=0
