@@ -1,0 +1,145 @@
+{
+ "protocol": "R52-pair-reference",
+ "protocol_doc": "tests/ubx/PROTOCOL_EP32_PAIR_REFERENCE_R52.md",
+ "protocol_branch": "agent1/ep32-pair-reference-r52",
+ "source_head": "fade43613d207c73d04245f81f86afd4b75bdc60",
+ "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+ "shmem_ref": "release/v1.8.0",
+ "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+ "libshmem_sha256": "78c4a27d19c59afdc1eeffe539ac7da123d107aab58d4b4976fa0a75b1171eec",
+ "wheels_by_node": {
+  "node0": "dd6ab4dc7adc9a20f57ca7db191818ef0a076d872cf1f56a2432fa140b6a7a6c",
+  "node1": "a224d3fb3c08eb0588a8e2d358d60d0ff38934ff1016aa373404ffcd2d9b09cd"
+ },
+ "wheels": {
+  "dd6ab4dc7adc9a20f57ca7db191818ef0a076d872cf1f56a2432fa140b6a7a6c": 16,
+  "a224d3fb3c08eb0588a8e2d358d60d0ff38934ff1016aa373404ffcd2d9b09cd": 16
+ },
+ "jit_headers_first_rank": {
+  "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "dc39c2f02fd838781d7289aca79d52f0a036977d078c632e91b8fb54e727436e",
+  "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "f33471d9f430928b4c8f373740a3c3203d0f71de447672a006d952b5f1862e72",
+  "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+  "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "78484cbd5e7a659647a40e3356f3a110b6f24d04588274c9fa65d388fa537dee",
+  "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+  "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+  "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+  "csrc/ubx/kernels/combine_ep32.h": "ab1e4b111a51f25d8b1b14c96428a817d7f2ac488fa9913d57190ce88e2f9a17",
+  "csrc/ubx/kernels/combine_ep32_codec.h": "650ffaf83690271524c3f44e725c748e5902d61e0d12309c6383eba45fcee22b"
+ },
+ "jit_headers_identical_across_32_ranks": true,
+ "loaded_ranks": 32,
+ "pkg_roots": {
+  "/data00/zyq/ep32-r52ref-tmp/ep32-pair-reference-r52-20261230T1055Z/node0": 16,
+  "/data00/zyq/ep32-r52ref-tmp/ep32-pair-reference-r52-20261230T1055Z/node1": 16
+ },
+ "run_id": "12301055_mhfljhkj",
+ "run_tag": "ep32-pair-reference-r52-20261230T1055Z",
+ "config": {
+  "world_size": 32,
+  "H": 4096,
+  "E": 640,
+  "topk": 8,
+  "cap": 512,
+  "seed": 0,
+  "B": [
+   1,
+   32,
+   512
+  ]
+ },
+ "cann": "/usr/local/Ascend/cann-9.2.T101",
+ "env": {
+  "DEEPEP_NATIVE_ROCE": "1",
+  "DEEPEP_NPU_ARCH": "Ascend950",
+  "DEEPEP_EP32_UDMA": "1",
+  "DEEPEP_LL_REFERENCE_PROFILE": "OFF",
+  "DEEPEP_LL_BACKEND": "rdma"
+ },
+ "results": {
+  "dispatch_BS1": {
+   "mean": 32.8014,
+   "fastest": 31.279,
+   "slowest": 34.4854,
+   "spread": 3.2064,
+   "target": 31.462,
+   "margin": 1.3394,
+   "pass_": false,
+   "stages": 35.1969,
+   "r51": 32.6823,
+   "delta_r51": 0.1191,
+   "r52_seven_pair": 32.7777,
+   "delta_r52_seven_pair": 0.0237
+  },
+  "combine_BS1": {
+   "mean": 37.7048,
+   "fastest": 35.8164,
+   "slowest": 39.0514,
+   "spread": 3.235,
+   "target": 30.324,
+   "margin": 7.3808,
+   "pass_": false,
+   "stages": 44.2836,
+   "r51": 45.5865,
+   "delta_r51": -7.8817,
+   "r52_seven_pair": 45.8967,
+   "delta_r52_seven_pair": -8.1919
+  },
+  "dispatch_BS32": {
+   "mean": 42.9283,
+   "fastest": 41.968,
+   "slowest": 44.5172,
+   "spread": 2.5492,
+   "target": 36.417,
+   "margin": 6.5113,
+   "pass_": false,
+   "stages": 45.0315,
+   "r51": 43.3411,
+   "delta_r51": -0.4128,
+   "r52_seven_pair": 43.253,
+   "delta_r52_seven_pair": -0.3247
+  },
+  "combine_BS32": {
+   "mean": 43.8032,
+   "fastest": 42.4904,
+   "slowest": 44.802,
+   "spread": 2.3116,
+   "target": 39.341,
+   "margin": 4.4622,
+   "pass_": false,
+   "stages": 50.7171,
+   "r51": 58.337,
+   "delta_r51": -14.5338,
+   "r52_seven_pair": 58.2165,
+   "delta_r52_seven_pair": -14.4133
+  },
+  "dispatch_BS512": {
+   "mean": 171.99,
+   "fastest": 169.0914,
+   "slowest": 175.6372,
+   "spread": 6.5458,
+   "target": 203.713,
+   "margin": -31.723,
+   "pass_": true,
+   "stages": 181.6245,
+   "r51": 172.6572,
+   "delta_r51": -0.6672,
+   "r52_seven_pair": 172.4573,
+   "delta_r52_seven_pair": -0.4673
+  },
+  "combine_BS512": {
+   "mean": 246.4946,
+   "fastest": 237.021,
+   "slowest": 254.3304,
+   "spread": 17.3094,
+   "target": 224.899,
+   "margin": 21.5956,
+   "pass_": false,
+   "stages": 256.4989,
+   "r51": 257.3112,
+   "delta_r51": -10.8166,
+   "r52_seven_pair": 255.2666,
+   "delta_r52_seven_pair": -8.772
+  }
+ },
+ "targets_met": 1
+}

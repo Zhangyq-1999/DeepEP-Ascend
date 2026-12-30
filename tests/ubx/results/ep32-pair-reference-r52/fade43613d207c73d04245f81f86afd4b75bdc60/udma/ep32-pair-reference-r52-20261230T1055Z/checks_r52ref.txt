@@ -1,0 +1,103 @@
+OK BS1 correctness passed :: passed
+OK BS1 operator_status dispatch passed
+OK BS1 operator_status combine passed
+OK BS1 combine_input dispatch :: dispatch
+OK BS1 errors empty :: {}
+OK BS1 dispatch 32 ranks :: 32
+OK BS1 dispatch waits_verified=10 :: 10
+OK BS1 dispatch profiled_replay=0 :: 0
+OK BS1 combine 32 ranks :: 32
+OK BS1 combine waits_verified=10 :: 10
+OK BS1 combine profiled_replay=0 :: 0
+OK BS1 dispatch_stages 32 ranks :: 32
+OK BS1 dispatch_stages waits_verified=10 :: 10
+OK BS1 dispatch_stages profiled_replay=0 :: 0
+OK BS1 combine_stages 32 ranks :: 32
+OK BS1 combine_stages waits_verified=10 :: 10
+OK BS1 combine_stages profiled_replay=0 :: 0
+OK BS32 correctness passed :: passed
+OK BS32 operator_status dispatch passed
+OK BS32 operator_status combine passed
+OK BS32 combine_input dispatch :: dispatch
+OK BS32 errors empty :: {}
+OK BS32 dispatch 32 ranks :: 32
+OK BS32 dispatch waits_verified=10 :: 10
+OK BS32 dispatch profiled_replay=0 :: 0
+OK BS32 combine 32 ranks :: 32
+OK BS32 combine waits_verified=10 :: 10
+OK BS32 combine profiled_replay=0 :: 0
+OK BS32 dispatch_stages 32 ranks :: 32
+OK BS32 dispatch_stages waits_verified=10 :: 10
+OK BS32 dispatch_stages profiled_replay=0 :: 0
+OK BS32 combine_stages 32 ranks :: 32
+OK BS32 combine_stages waits_verified=10 :: 10
+OK BS32 combine_stages profiled_replay=0 :: 0
+OK BS512 correctness passed :: passed
+OK BS512 operator_status dispatch passed
+OK BS512 operator_status combine passed
+OK BS512 combine_input dispatch :: dispatch
+OK BS512 errors empty :: {}
+OK BS512 dispatch 32 ranks :: 32
+OK BS512 dispatch waits_verified=10 :: 10
+OK BS512 dispatch profiled_replay=0 :: 0
+OK BS512 combine 32 ranks :: 32
+OK BS512 combine waits_verified=10 :: 10
+OK BS512 combine profiled_replay=0 :: 0
+OK BS512 dispatch_stages 32 ranks :: 32
+OK BS512 dispatch_stages waits_verified=10 :: 10
+OK BS512 dispatch_stages profiled_replay=0 :: 0
+OK BS512 combine_stages 32 ranks :: 32
+OK BS512 combine_stages waits_verified=10 :: 10
+OK BS512 combine_stages profiled_replay=0 :: 0
+OK clock_graph rank dirs 192
+OK stages files 192
+OK progress_rank files 96
+OK combine layout flags wire_reference/single_returns/embedded_epoch/auto_roce all true on 96 files :: {(True, True, True, True): 96}
+OK BS1 return_wqes=single_posts=owner_rows :: (160.0, 160.0, 160.0)
+OK BS1 pair_posts=0 :: 0.0
+OK BS1 solo_rows=0 :: 0.0
+OK BS1 explicit_roce_quiets tail=0
+OK BS1 roce_posts all rows=1
+OK BS1 roce_posts rows sum == owner_rows :: (160, 160.0)
+OK BS1 roce_posts clipped=0
+OK BS1 explicit_roce_quiets dispatch=0
+OK BS1 active_qps=1 every card
+OK BS1 combine active_qps=1 every card
+OK BS1 per-round partial_tokens matches protocol table :: (63.0, 63)
+OK BS1 per-round half_single matches protocol table :: (30.0, 30)
+OK BS1 per-round mixed_owners matches protocol table :: (30.0, 30)
+OK BS1 per-round cross-host WRITE matches protocol table :: (32.0, 32)
+OK BS1 dispatch paired_wqes=2 paired_wire_bytes=5120
+OK BS32 return_wqes=single_posts=owner_rows :: (5115.0, 5115.0, 5115.0)
+OK BS32 pair_posts=0 :: 0.0
+OK BS32 solo_rows=0 :: 0.0
+OK BS32 explicit_roce_quiets tail=0
+OK BS32 roce_posts all rows=1
+OK BS32 roce_posts rows sum == owner_rows :: (5115, 5115.0)
+OK BS32 roce_posts clipped=0
+OK BS32 explicit_roce_quiets dispatch=0
+OK BS32 dispatch active_qps=8 directory_qps=1
+OK BS32 combine active_qps 31 on one card and 32 on rest :: {32.0: 155, 31.0: 5}
+OK BS32 per-round partial_tokens matches protocol table :: (1911.0, 1911)
+OK BS32 per-round half_single matches protocol table :: (536.0, 536)
+OK BS32 per-round mixed_owners matches protocol table :: (889.0, 889)
+OK BS32 per-round cross-host WRITE matches protocol table :: (1023.0, 1023)
+OK BS32 dispatch paired_wqes=9 paired_wire_bytes=148992
+OK BS512 return_wqes=single_posts=owner_rows :: (81790.0, 81790.0, 81790.0)
+OK BS512 pair_posts=0 :: 0.0
+OK BS512 solo_rows=0 :: 0.0
+OK BS512 explicit_roce_quiets tail=0
+OK BS512 roce_posts all rows=1
+OK BS512 roce_posts rows sum == owner_rows :: (81790, 81790.0)
+OK BS512 roce_posts clipped=0
+OK BS512 explicit_roce_quiets dispatch=0
+OK BS512 dispatch active_qps=8 directory_qps=0
+OK BS512 combine active_qps=32 every card
+OK BS512 max rows per QP per iteration == 16 :: 16
+OK BS512 three dispatch phases present
+OK BS512 per-round partial_tokens matches protocol table :: (30483.0, 30483)
+OK BS512 per-round half_single matches protocol table :: (8593.0, 8593)
+OK BS512 per-round mixed_owners matches protocol table :: (14090.0, 14090)
+OK BS512 per-round cross-host WRITE matches protocol table :: (16358.0, 16358)
+OK BS512 dispatch paired_wqes=48 paired_wire_bytes=2386176
+TOTAL 102 checks, FAIL 0

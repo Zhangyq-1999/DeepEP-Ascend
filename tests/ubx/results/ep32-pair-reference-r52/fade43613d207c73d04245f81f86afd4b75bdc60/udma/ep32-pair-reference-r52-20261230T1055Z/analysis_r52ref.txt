@@ -1,0 +1,284 @@
+R52 pair-reference analysis (merged 32-rank run 12301055_mhfljhkj, source fade43613d207c73d04245f81f86afd4b75bdc60)
+
+== summary (clean/stages mean us) ==
+bs,operation,input_source,mode,mean_us,fastest_us,slowest_us,spread_us
+1,dispatch,activation,clean,32.80140625,31.279,34.4854,3.2063999999999986
+1,dispatch,activation,stages,35.19690625,33.6464,36.2672,2.6208000000000027
+32,dispatch,activation,clean,42.9283,41.967999999999996,44.5172,2.549200000000006
+32,dispatch,activation,stages,45.03149375,43.9798,45.9508,1.9710000000000036
+512,dispatch,activation,clean,171.99001875,169.0914,175.6372,6.545800000000014
+512,dispatch,activation,stages,181.624475,178.78799999999998,185.67499999999998,6.8870000000000005
+1,combine,dispatch,clean,37.70475625,35.8164,39.0514,3.2349999999999994
+1,combine,dispatch,stages,44.2836,42.3972,46.2218,3.8246000000000038
+32,combine,dispatch,clean,43.80315625,42.4904,44.802,2.3115999999999985
+32,combine,dispatch,stages,50.71715,49.5094,51.8154,2.3059999999999974
+512,combine,dispatch,clean,246.494575,237.021,254.3304,17.30940000000001
+512,combine,dispatch,stages,256.49893125,245.902,268.4608,22.55880000000002
+
+== dc_total ==
+bs,dispatch_us,combine_us,dc_us,fastest_rank_sum_us,slowest_rank_sum_us
+1,32.80140625,37.70475625,70.5061625,67.7442,72.1722
+32,42.9283,43.80315625,86.73145625,84.75,89.0058
+512,171.99001875,246.494575,418.48459375,408.2392,428.1868
+
+== BS1 combine_tail (card_iters=160) ==
+  active_qps: mean=1.0 sum=-
+  return_wqes: mean=1.0 sum=160.0
+  single_posts: mean=1.0 sum=160.0
+  pair_posts: mean=0.0 sum=0.0
+  solo_rows: mean=0.0 sum=0.0
+  owner_rows: mean=1.0 sum=160.0
+  return_bytes: mean=6144.0 sum=983040.0
+  combined_payload_bytes: mean=6144.0 sum=983040.0
+  explicit_roce_quiets: mean=0.0 sum=0.0
+  mixed_owners: mean=0.938 sum=150.0
+  first_return_us: mean=22.369 sum=-
+  last_return_us: mean=22.378 sum=-
+  combined_first_us: mean=22.369 sum=-
+  combined_last_us: mean=22.378 sum=-
+  remote_last_submit_us: mean=7.811 sum=-
+  local_first_submit_us: mean=7.351 sum=-
+  first_local_fold_us: mean=24.792 sum=-
+  first_relay_frame_us: mean=13.799 sum=-
+  max_post_gap_us: mean=0.0 sum=-
+  gather_member_poll_max_us: mean=2.611 sum=-
+  gather_half_tail_us: mean=None sum=-
+  first_final_worker_us: mean=22.999 sum=-
+  final_first_us: mean=35.967 sum=-
+  final_last_us: mean=35.975 sum=-
+  output_done_us: mean=36.106 sum=-
+  end_us: mean=36.486 sum=-
+  end_after_output_us: mean=0.38 sum=-
+  last_core_output_us: mean=36.106 sum=-
+  last_core_remote7_us: mean=None sum=-
+== BS1 combine_cores (rows=8960) ==
+  roles: {'remote_reduce': 160, 'scatter': 8800}
+  member_rows: total=1280.0
+  partial_tokens: total=315.0
+  half_single: total=150.0
+  mixed_owners: total=150.0
+  incremental_steps: total=383.0
+  partial_spills: total=0.0
+  relay_frame_rows: total=0.0
+  packed_members: total=1280.0
+  raw_members: total=0.0
+  packed_returns: total=160.0
+  raw_returns: total=0.0
+  merged_returns: total=0.0
+  return_payload_bytes: total=983040.0
+  cross_host_rdma_bytes: total=983040.0
+  udma_bytes: total=0.0
+  udma_rows: total=0.0
+  udma_batches: total=0.0
+  udma_quiets: total=0.0
+  encoder_rows: total=1280.0
+  local_rows: total=195.0
+  expert_read_bytes: total=0.0
+  local_mte_bytes: total=0.0
+  first_local_fold_us: mean=24.792
+  first_relay_frame_us: mean=13.799
+  fm_first_us: mean=7.057
+  fm_last_us: mean=7.068
+  clos_first_us: mean=7.124
+  clos_last_us: mean=7.134
+  return_max_post_gap_us: mean=0.0
+== BS1 roce_posts (posts=160) ==
+  rows_hist={1: 160} payload_total=983040.0 max_rows_per_qp_iter=1 clipped=0
+  prepare_us=1.811 codec_stall_us=0.629 issue_us=3.391
+== BS1 roce_supply ==
+  {"active_qps": 1.0, "first_post_us": 21.988, "last_post_us": 21.988, "rows25_post_us": 21.988, "rows50_post_us": 21.988, "rows75_post_us": 21.988, "payload25_post_us": 21.988, "payload50_post_us": 21.988, "payload75_post_us": 21.988, "all_active_started_us": 21.988, "max_card_post_gap_us": 0.0, "model_service_us": 0.246, "model_idle_us": 0.0, "model_max_idle_us": 0.0, "idle_overlap_next_prep_us": 0.0, "idle_overlap_next_issue_us": 0.0, "prep_core_us": 1.811, "issue_core_us": 3.391, "codec_stall_core_us": 0.629, "clipped_runs": 0.0}
+== BS1 dispatch_tail ==
+  {"quantized_rows": 1.0, "prepack_workers": 1.0, "active_qps": 1.0, "directory_qps": 1.0, "paired_wqes": 2.0, "paired_wire_bytes": 5120.0, "stripe_ticket_bytes": 0.0, "explicit_roce_quiets": 0.0, "local_route_bytes": 704.0, "route_first_post_us": 4.597, "paired_route_seen_us": 18.666, "pair_count_forward_us": 18.879, "receive_count_end_us": 24.118, "end_us": 32.278, "fold_issue_max_us": 1.134, "paired_first_arrive_us": null, "paired_last_arrive_us": null, "rdma_phase0_post_us": null, "rdma_phase1_post_us": null, "rdma_phase2_post_us": null, "after_submit_exposed_us": null}
+== BS1 dispatch_cores ==
+  quantized_rows: total=160.0
+  expanded_rows: total=1280.0
+  mirror_rows: total=0.0
+  rdma_wqes: total=320.0
+  rdma_payload_bytes: total=737280.0
+  paired_rdma_wqes: total=320.0
+  paired_wire_bytes: total=819200.0
+  local_route_bytes: total=112640.0
+  udma_requests: total=0.0
+  udma_batches: total=0.0
+  udma_expert_rows: total=0.0
+  contiguous_merges: total=0.0
+  sge_wqes: total=0.0
+  sge_rows: total=0.0
+  directory_prefetches: total=0.0
+  stripe_probes: total=4198.0
+  stream_probes: total=0.0
+
+== BS32 combine_tail (card_iters=160) ==
+  active_qps: mean=31.969 sum=-
+  return_wqes: mean=31.969 sum=5115.0
+  single_posts: mean=31.969 sum=5115.0
+  pair_posts: mean=0.0 sum=0.0
+  solo_rows: mean=0.0 sum=0.0
+  owner_rows: mean=31.969 sum=5115.0
+  return_bytes: mean=196416.0 sum=31426560.0
+  combined_payload_bytes: mean=196416.0 sum=31426560.0
+  explicit_roce_quiets: mean=0.0 sum=0.0
+  mixed_owners: mean=27.781 sum=4445.0
+  first_return_us: mean=19.262 sum=-
+  last_return_us: mean=24.562 sum=-
+  combined_first_us: mean=19.262 sum=-
+  combined_last_us: mean=24.562 sum=-
+  remote_last_submit_us: mean=11.498 sum=-
+  local_first_submit_us: mean=8.911 sum=-
+  first_local_fold_us: mean=18.73 sum=-
+  first_relay_frame_us: mean=12.244 sum=-
+  max_post_gap_us: mean=0.0 sum=-
+  gather_member_poll_max_us: mean=8.063 sum=-
+  gather_half_tail_us: mean=None sum=-
+  first_final_worker_us: mean=16.833 sum=-
+  final_first_us: mean=32.841 sum=-
+  final_last_us: mean=42.256 sum=-
+  output_done_us: mean=42.386 sum=-
+  end_us: mean=42.907 sum=-
+  end_after_output_us: mean=0.521 sum=-
+  last_core_output_us: mean=42.381 sum=-
+  last_core_remote7_us: mean=None sum=-
+== BS32 combine_cores (rows=8960) ==
+  roles: {'remote_reduce': 5120, 'scatter': 3840}
+  member_rows: total=40960.0
+  partial_tokens: total=9555.0
+  half_single: total=2680.0
+  mixed_owners: total=4445.0
+  incremental_steps: total=13166.0
+  partial_spills: total=0.0
+  relay_frame_rows: total=0.0
+  packed_members: total=40960.0
+  raw_members: total=0.0
+  packed_returns: total=5115.0
+  raw_returns: total=0.0
+  merged_returns: total=0.0
+  return_payload_bytes: total=31426560.0
+  cross_host_rdma_bytes: total=31426560.0
+  udma_bytes: total=0.0
+  udma_rows: total=0.0
+  udma_batches: total=0.0
+  udma_quiets: total=0.0
+  encoder_rows: total=40960.0
+  local_rows: total=5350.0
+  expert_read_bytes: total=0.0
+  local_mte_bytes: total=0.0
+  first_local_fold_us: mean=23.045
+  first_relay_frame_us: mean=15.294
+  fm_first_us: mean=7.831
+  fm_last_us: mean=12.958
+  clos_first_us: mean=7.506
+  clos_last_us: mean=13.611
+  return_max_post_gap_us: mean=0.0
+== BS32 roce_posts (posts=5115) ==
+  rows_hist={1: 5115} payload_total=31426560.0 max_rows_per_qp_iter=1 clipped=0
+  prepare_us=1.501 codec_stall_us=0.743 issue_us=2.397
+== BS32 roce_supply ==
+  {"active_qps": 31.969, "first_post_us": 18.858, "last_post_us": 24.435, "rows25_post_us": 21.18, "rows50_post_us": 21.916, "rows75_post_us": 22.533, "payload25_post_us": 21.18, "payload50_post_us": 21.916, "payload75_post_us": 22.533, "all_active_started_us": 24.435, "max_card_post_gap_us": 2.032, "model_service_us": 7.857, "model_idle_us": 1.332, "model_max_idle_us": 1.035, "idle_overlap_next_prep_us": 0.167, "idle_overlap_next_issue_us": 1.121, "prep_core_us": 47.99, "issue_core_us": 76.644, "codec_stall_core_us": 23.75, "clipped_runs": 0.0}
+== BS32 dispatch_tail ==
+  {"quantized_rows": 32.0, "prepack_workers": 32.0, "active_qps": 8.0, "directory_qps": 1.0, "paired_wqes": 9.0, "paired_wire_bytes": 148992.0, "stripe_ticket_bytes": 0.0, "explicit_roce_quiets": 0.0, "local_route_bytes": 6656.0, "route_first_post_us": 4.909, "paired_route_seen_us": 19.597, "pair_count_forward_us": 19.829, "receive_count_end_us": 24.685, "end_us": 42.116, "fold_issue_max_us": 1.329, "paired_first_arrive_us": null, "paired_last_arrive_us": null, "rdma_phase0_post_us": null, "rdma_phase1_post_us": null, "rdma_phase2_post_us": null, "after_submit_exposed_us": null}
+== BS32 dispatch_cores ==
+  quantized_rows: total=5120.0
+  expanded_rows: total=40960.0
+  mirror_rows: total=0.0
+  rdma_wqes: total=1440.0
+  rdma_payload_bytes: total=23592960.0
+  paired_rdma_wqes: total=1440.0
+  paired_wire_bytes: total=23838720.0
+  local_route_bytes: total=1064960.0
+  udma_requests: total=0.0
+  udma_batches: total=0.0
+  udma_expert_rows: total=0.0
+  contiguous_merges: total=0.0
+  sge_wqes: total=0.0
+  sge_rows: total=0.0
+  directory_prefetches: total=0.0
+  stripe_probes: total=24715.0
+  stream_probes: total=0.0
+
+== BS512 combine_tail (card_iters=160) ==
+  active_qps: mean=32.0 sum=-
+  return_wqes: mean=511.188 sum=81790.0
+  single_posts: mean=511.188 sum=81790.0
+  pair_posts: mean=0.0 sum=0.0
+  solo_rows: mean=0.0 sum=0.0
+  owner_rows: mean=511.188 sum=81790.0
+  return_bytes: mean=3140736.0 sum=502517760.0
+  combined_payload_bytes: mean=3140736.0 sum=502517760.0
+  explicit_roce_quiets: mean=0.0 sum=0.0
+  mixed_owners: mean=440.312 sum=70450.0
+  first_return_us: mean=35.228 sum=-
+  last_return_us: mean=169.804 sum=-
+  combined_first_us: mean=35.228 sum=-
+  combined_last_us: mean=169.804 sum=-
+  remote_last_submit_us: mean=119.222 sum=-
+  local_first_submit_us: mean=63.496 sum=-
+  first_local_fold_us: mean=148.571 sum=-
+  first_relay_frame_us: mean=20.901 sum=-
+  max_post_gap_us: mean=46.558 sum=-
+  gather_member_poll_max_us: mean=48.055 sum=-
+  gather_half_tail_us: mean=131.56 sum=-
+  first_final_worker_us: mean=145.93 sum=-
+  final_first_us: mean=156.516 sum=-
+  final_last_us: mean=247.531 sum=-
+  output_done_us: mean=247.67 sum=-
+  end_us: mean=248.691 sum=-
+  end_after_output_us: mean=1.02 sum=-
+  last_core_output_us: mean=247.659 sum=-
+  last_core_remote7_us: mean=251.758 sum=-
+== BS512 combine_cores (rows=8960) ==
+  roles: {'remote_reduce': 5120, 'scatter': 3840}
+  member_rows: total=655360.0
+  partial_tokens: total=152415.0
+  half_single: total=42965.0
+  mixed_owners: total=70450.0
+  incremental_steps: total=116947.0
+  partial_spills: total=116947.0
+  relay_frame_rows: total=0.0
+  packed_members: total=655360.0
+  raw_members: total=0.0
+  packed_returns: total=81790.0
+  raw_returns: total=0.0
+  merged_returns: total=0.0
+  return_payload_bytes: total=502517760.0
+  cross_host_rdma_bytes: total=502517760.0
+  udma_bytes: total=0.0
+  udma_rows: total=0.0
+  udma_batches: total=0.0
+  udma_quiets: total=0.0
+  encoder_rows: total=655360.0
+  local_rows: total=81350.0
+  expert_read_bytes: total=0.0
+  local_mte_bytes: total=0.0
+  first_local_fold_us: mean=176.247
+  first_relay_frame_us: mean=39.691
+  fm_first_us: mean=20.807
+  fm_last_us: mean=142.96
+  clos_first_us: mean=18.99
+  clos_last_us: mean=146.537
+  return_max_post_gap_us: mean=9.154
+== BS512 roce_posts (posts=81790) ==
+  rows_hist={1: 81790} payload_total=502517760.0 max_rows_per_qp_iter=16 clipped=0
+  prepare_us=1.762 codec_stall_us=0.847 issue_us=1.126
+== BS512 roce_supply ==
+  {"active_qps": 32.0, "first_post_us": 34.804, "last_post_us": 169.722, "rows25_post_us": 99.62, "rows50_post_us": 119.102, "rows75_post_us": 138.055, "payload25_post_us": 99.62, "payload50_post_us": 119.102, "payload75_post_us": 138.055, "all_active_started_us": 93.111, "max_card_post_gap_us": 13.754, "model_service_us": 125.629, "model_idle_us": 38.304, "model_max_idle_us": 13.227, "idle_overlap_next_prep_us": 4.952, "idle_overlap_next_issue_us": 19.643, "prep_core_us": 900.657, "issue_core_us": 575.526, "codec_stall_core_us": 433.043, "clipped_runs": 0.0}
+== BS512 dispatch_tail ==
+  {"quantized_rows": 512.0, "prepack_workers": 48.0, "active_qps": 8.0, "directory_qps": 0.0, "paired_wqes": 48.0, "paired_wire_bytes": 2386176.0, "stripe_ticket_bytes": 256.0, "explicit_roce_quiets": 0.0, "local_route_bytes": 0.0, "route_first_post_us": 11.174, "paired_route_seen_us": 27.56, "pair_count_forward_us": 27.774, "receive_count_end_us": 33.873, "end_us": 178.698, "fold_issue_max_us": 0.974, "paired_first_arrive_us": 32.854, "paired_last_arrive_us": 136.093, "rdma_phase0_post_us": 14.468, "rdma_phase1_post_us": 17.6, "rdma_phase2_post_us": 19.616, "after_submit_exposed_us": 0.57}
+== BS512 dispatch_cores ==
+  quantized_rows: total=81920.0
+  expanded_rows: total=655360.0
+  mirror_rows: total=163840.0
+  rdma_wqes: total=7680.0
+  rdma_payload_bytes: total=377487360.0
+  paired_rdma_wqes: total=7680.0
+  paired_wire_bytes: total=381788160.0
+  local_route_bytes: total=0.0
+  udma_requests: total=599800.0
+  udma_batches: total=311249.0
+  udma_expert_rows: total=574010.0
+  contiguous_merges: total=0.0
+  sge_wqes: total=0.0
+  sge_rows: total=0.0
+  directory_prefetches: total=17920.0
+  stripe_probes: total=8098.0
+  stream_probes: total=103861.0
+
