@@ -441,6 +441,12 @@ class PairedReduce {
     }
     __aicore__ inline uint32_t PackedFrames(uint32_t misses)
     {
+        // A short member can go straight into a framed return without
+        // re-encoding. Reserve room for the displaced generation words.
+        if (h == 4096U && DirectTeam()) {
+            const uint32_t frames = WaveCodec::FrameLength(WaveCodec::body + misses);
+            return frames == rawFrames ? 0U : frames;
+        }
         const uint32_t frames = (WaveCodec::body + misses + 511U) >> 9U;
         return frames > 1U && frames * 512U < rawBytes ? frames : 0U;
     }
@@ -576,10 +582,6 @@ class PairedReduce {
     // depends on the source token alone, even if ranks have different BS.
     __aicore__ inline void Direct(uint32_t peer, uint32_t key, uint32_t row)
     {
-        if (DirectTeam() && wire::DirectRemoteHalf(key)) {
-            peer ^= 8U;
-            key -= L::rows * L::slots;
-        }
         if (peer == rank_) {
             Publish(rank_, L::memberFlag + key * 32U, firstLocal + row);
             p_->Add(trace::local_rows);
@@ -703,8 +705,7 @@ class PairedReduce {
                 }
                 const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
                 if (h < 1024U || peer == rank_ ||
-                    (DirectTeam() && (job & 4095U) < 256U &&
-                     ((job & 8192U) != 0U || rows <= senders))) {
+                    (DirectTeam() && (job & 4095U) < 256U && rows <= senders)) {
                     Direct(peer, job & 16383U, first + r);
                     continue;
                 }
@@ -1392,10 +1393,6 @@ class PairedReduce {
     }
     __aicore__ inline bool HalfReady(uint32_t role, uint32_t j)
     {
-        if (role == 2U && DirectTeam() && lane_.token(j) < 32U) {
-            const uint32_t needed = Mask(j, 3U);
-            return Prefix(2U, j, needed) == needed;
-        }
         const uint32_t bit = 1U << (j & 7U);
         if (halfReady_ & bit) return true;
         if (!Probe(L::halfFlag + HalfKey(role, j) * 32U, prof::half_wait_ticks)) return false;
@@ -1451,10 +1448,7 @@ class PairedReduce {
             const uint32_t format = (directReady_ & (1ULL << i)) ? LocalRows().GetValue(i) :
                 Observed(L::memberFlag + slot * 32U, prof::member_poll_ticks);
             const uint32_t offset = lane_.part * width_ * 2U;
-            // A peer across the half boundary may share our low three
-            // bits, but its flag names a payload, never a local expert row.
-            const bool opposite = role == 2U && DirectTeam() && t < 32U && (Mask(j, 3U) & (1U << k));
-            if (p == (rank_ & 7U) && !opposite) {
+            if (p == (rank_ & 7U)) {
                 DataCopy(out, UbxTransport::Tensor(expert_ + uint64_t(format - firstLocal) * rawBytes + offset), width_ * 2U);
                 p_->Add(prof::local_mte_bytes, width_ * 2U);
             } else {
@@ -1557,7 +1551,7 @@ class PairedReduce {
         while (mask) {
             // The fourth pair aliases a saved K prefix or a pending final
             // accumulator. Reuse pair zero only on that long reduction.
-            const bool recycle = pair == 3U && (!activeRole_ || heldMask_ || !first || (role == 2U && lane_.token(row) < 32U));
+            const bool recycle = pair == 3U && (!activeRole_ || heldMask_ || !first);
             if (recycle) Fence<HardEvent::V_MTE2>();
             const uint32_t off = recycle ? 0U : (pair < 2U ? 0U : 65536U) + (pair & 1U) * (2U * L::raw);
             auto x = ub_[off];
@@ -1851,8 +1845,6 @@ class PairedReduce {
     }
     __aicore__ inline uint32_t LoadHalf(uint32_t role, uint32_t j, LocalTensor<uint8_t> out)
     {
-        if (role == 2U && DirectTeam() && lane_.token(j) < 32U)
-            return LoadMember(2U, j, __builtin_ctz(Mask(j, 3U)), out);
         while (!HalfReady(role, j)) {}
         const uint32_t packed = (halfPacked_ >> (4U * (j & 7U))) & 15U;
         const uint32_t offset = HalfOffsets().GetValue(j & 7U);
@@ -1893,23 +1885,6 @@ class PairedReduce {
     __aicore__ inline uint32_t PrepareReturn(uint32_t j, uint32_t pos)
     {
         const uint32_t own = Mask(j, 2U), other = Mask(j, 3U);
-        if (DirectTeam() && lane_.token(j) < 32U && other && !Single(other)) {
-            // Preserve the exact remote half's K order and BF16 rounding.
-            // The fourth accumulator is disjoint from saved prefixes, both
-            // packet banks and the live SQ workspace starting at retireUb.
-            if (own) Resume(2U, j, own);
-            auto primary = sum_;
-            sum_ = ub_[tableUb].template ReinterpretCast<float>();
-            ReduceHalf(2U, j, other);
-            if (!own) return IssueSum(pos);
-            PipeBarrier<PIPE_V>();
-            Cast(a_.template ReinterpretCast<bfloat16_t>(), sum_, RoundMode::CAST_RINT, width_);
-            PipeBarrier<PIPE_V>();
-            sum_ = primary;
-            FoldSubtotal(false, false);
-            Fence<HardEvent::V_MTE2>();
-            return IssueSum(pos);
-        }
         if (!own || (!other && Single(own))) {
             // Preserve the existing format and avoid re-encoding a forwarded row.
             auto data = RunRaw(pos);
@@ -2017,7 +1992,8 @@ class PairedReduce {
         const uint32_t off = lane_.ReturnSlot(j) * L::frameStride;
         auto data = RunRaw(0U);
         uint32_t n = rawFrames;
-        if (PrepareReturn(j, 0U) == UINT32_MAX) {
+        const uint32_t forwarded = PrepareReturn(j, 0U);
+        if (forwarded == UINT32_MAX) {
             const uint64_t wait = p_->Clock();
             WaitFlag<HardEvent::V_S>(4U);
             n = WaveCodec::FrameLength(WaveCodec::body + Format(0U).GetValue(0));
@@ -2029,7 +2005,8 @@ class PairedReduce {
             if (n != rawFrames) data = RunPacket(0U);
             PipeBarrier<PIPE_V>();
         } else {
-            // All short remote members enter the owner uncompressed.
+            // A sole remote member or a staged half retains its format.
+            n = forwarded ? forwarded : rawFrames;
             Fence<HardEvent::MTE2_V>();
         }
         asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data)), n, epoch_);
@@ -2116,8 +2093,7 @@ class PairedReduce {
             const uint32_t a = Source(lengths_[2]).count, b = Source(lengths_[3]).count;
             relayTeam = wire::RelayTeam(lengths_[3], team);
             ownerWork = wire::ReturnStart(a, team) < a;
-            relayWork = wire::ReturnStart(b, relayTeam) < b &&
-                        Source(lengths_[3]).token(b - 1U) >= 32U;
+            relayWork = wire::ReturnStart(b, relayTeam) < b;
             if (!ownerWork && !relayWork) return;
         }
         const uint32_t n = ownerWork ? ReadRoutes(2U) : 0U;
@@ -2135,7 +2111,7 @@ class PairedReduce {
             const uint32_t count = ReadRoutes(3U);
             relay.bs = activeBs_;
             relay.lane = lane_;
-            relay.work.todo = ActiveRows(3U, count) & wire::ReturnRows(count, relayTeam) & wire::RelayedRows(lane_);
+            relay.work.todo = ActiveRows(3U, count) & wire::ReturnRows(count, relayTeam);
         }
         bool posted = false, preferRelay = true;
         uint32_t limit = 1U;
