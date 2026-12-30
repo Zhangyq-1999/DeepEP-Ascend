@@ -1,0 +1,149 @@
+{
+  "protocol": "R51",
+  "protocol_doc": "tests/ubx/PROTOCOL_EP32_READY_STREAM_R51.md",
+  "protocol_branch": "agent1/ep32-ready-stream-r51",
+  "source_head": "9157dec30670cca156615e870ce3c6aba14236f0",
+  "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+  "shmem_ref": "release/v1.8.0",
+  "patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+  "libshmem_sha256": "3b8f02353c5d90e021864d4c4c7bf0c751ccf08a50cfa4e75a41a2f5a8229faf",
+  "wheels_by_node": {
+    "node0": "5660b4e1a336d5207acffbefeb11a38214fda0216a06217d3202434118d4c842",
+    "node1": "e0c687733dd611dc45a0b351ecf780e24afc1a605d76ae833c11769d04ed0941"
+  },
+  "wheels": {
+    "5660b4e1a336d5207acffbefeb11a38214fda0216a06217d3202434118d4c842": 16,
+    "e0c687733dd611dc45a0b351ecf780e24afc1a605d76ae833c11769d04ed0941": 16
+  },
+  "jit_headers_first_rank": {
+    "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "dc39c2f02fd838781d7289aca79d52f0a036977d078c632e91b8fb54e727436e",
+    "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "f33471d9f430928b4c8f373740a3c3203d0f71de447672a006d952b5f1862e72",
+    "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+    "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "78484cbd5e7a659647a40e3356f3a110b6f24d04588274c9fa65d388fa537dee",
+    "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+    "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+    "csrc/ubx/kernels/combine_entry.h": "9fa055378fbece6d1b094e1a9199735e49399d84a018342d7d68f5d845b40964",
+    "csrc/ubx/kernels/combine_ep32.h": "0046bd48315252b1e54d9eedea2922f3ac4ec1c8e50f3b901b849aa7ed47097d",
+    "csrc/ubx/kernels/combine_ep32_codec.h": "06ce982e197371cc1f2d749e1077108de20a155e527e28467e422980404d0f72"
+  },
+  "jit_headers_identical_across_32_ranks": true,
+  "loaded_ranks": 32,
+  "pkg_roots": {
+    "/data00/zyq/ep32-r51-tmp/ep32-ready-stream-r51-20261230T0950Z/node0/ep32-dc.jv32s2VA": 64,
+    "/data00/zyq/ep32-r51-tmp/ep32-ready-stream-r51-20261230T0950Z/node1/ep32-dc.c57lTfss": 64
+  },
+  "run_id": "12300952__grs6mm9",
+  "run_tag": "ep32-ready-stream-r51-20261230T0950Z",
+  "config": {
+    "world_size": 32,
+    "H": 4096,
+    "E": 640,
+    "topk": 8,
+    "cap": 512,
+    "seed": 0,
+    "B": [
+      1,
+      32,
+      512
+    ]
+  },
+  "cann": "/usr/local/Ascend/cann-9.2.T101",
+  "env": {
+    "DEEPEP_NATIVE_ROCE": "1",
+    "DEEPEP_NPU_ARCH": "Ascend950",
+    "DEEPEP_EP32_UDMA": "1",
+    "DEEPEP_LL_REFERENCE_PROFILE": "OFF"
+  },
+  "results": {
+    "combine_BS1": {
+      "mean": 45.5865,
+      "fastest": 39.025,
+      "slowest": 49.9038,
+      "spread": 10.8788,
+      "target": 30.324,
+      "margin": 15.2625,
+      "pass_": false,
+      "stages": 52.6555,
+      "r50": 43.9745,
+      "delta_r50": 1.6119,
+      "r49": 43.8814,
+      "delta_r49": 1.705
+    },
+    "dispatch_BS1": {
+      "mean": 32.6823,
+      "fastest": 30.93,
+      "slowest": 34.6898,
+      "spread": 3.7598,
+      "target": 31.462,
+      "margin": 1.2203,
+      "pass_": false,
+      "stages": 35.0245,
+      "r50": 32.1324,
+      "delta_r50": 0.5499,
+      "r49": 32.3876,
+      "delta_r49": 0.2947
+    },
+    "combine_BS32": {
+      "mean": 58.337,
+      "fastest": 55.7512,
+      "slowest": 63.6532,
+      "spread": 7.902,
+      "target": 39.341,
+      "margin": 18.996,
+      "pass_": false,
+      "stages": 67.2173,
+      "r50": 58.8356,
+      "delta_r50": -0.4986,
+      "r49": 58.0539,
+      "delta_r49": 0.2831
+    },
+    "dispatch_BS32": {
+      "mean": 43.3411,
+      "fastest": 42.1972,
+      "slowest": 45.4446,
+      "spread": 3.2474,
+      "target": 36.417,
+      "margin": 6.9241,
+      "pass_": false,
+      "stages": 44.4829,
+      "r50": 42.449,
+      "delta_r50": 0.892,
+      "r49": 41.9142,
+      "delta_r49": 1.4269
+    },
+    "combine_BS512": {
+      "mean": 257.3112,
+      "fastest": 252.7234,
+      "slowest": 262.75,
+      "spread": 10.0266,
+      "target": 224.899,
+      "margin": 32.4122,
+      "pass_": false,
+      "stages": 289.1979,
+      "r50": 263.8713,
+      "delta_r50": -6.5601,
+      "r49": 333.7662,
+      "delta_r49": -76.455
+    },
+    "dispatch_BS512": {
+      "mean": 172.6572,
+      "fastest": 169.3286,
+      "slowest": 175.6124,
+      "spread": 6.2838,
+      "target": 203.713,
+      "margin": -31.0558,
+      "pass_": true,
+      "stages": 181.7452,
+      "r50": 172.2034,
+      "delta_r50": 0.4539,
+      "r49": 172.3875,
+      "delta_r49": 0.2698
+    }
+  },
+  "targets_met": 1,
+  "cmp_bases": {
+    "R50": "12300923_0rvstfxr",
+    "R49": "12300849_sk9mz0mw",
+    "R46_BS512_combine": 240.3878
+  }
+}

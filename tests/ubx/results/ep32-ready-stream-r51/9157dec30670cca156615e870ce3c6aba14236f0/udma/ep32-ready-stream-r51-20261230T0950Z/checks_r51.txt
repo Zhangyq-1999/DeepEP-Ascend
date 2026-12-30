@@ -1,0 +1,168 @@
+OK BS1 dispatch tail rows=160 160
+OK BS1 quantized_rows==1 
+OK BS1 dispatch active_qps==1 [1]
+OK BS1 directory_qps==1 [1]
+OK BS1 paired_wqes==2 [2]
+OK BS1 stripe_ticket_bytes==0 [0]
+OK BS1 paired_wire_bytes==5120 [5120]
+OK BS1 explicit_roce_quiets==0 (dispatch) 
+OK BS1 dispatch local_route_bytes constant [704]
+OK BS1 paired_rdma_wqes total==2 on 2 cores each card-iter []
+OK BS1 directory route submitted only by core 15 (1 WQE) each card-iter []
+OK BS1 core15 route_directory_bytes all ==512 [512]
+OK BS32 dispatch tail rows=160 160
+OK BS32 quantized_rows==32 
+OK BS32 dispatch active_qps==8 [8]
+OK BS32 directory_qps==1 [1]
+OK BS32 paired_wqes==9 [9]
+OK BS32 stripe_ticket_bytes==0 [0]
+OK BS32 paired_wire_bytes==148992 [148992]
+OK BS32 explicit_roce_quiets==0 (dispatch) 
+OK BS32 dispatch local_route_bytes constant [6656]
+OK BS32 paired_rdma_wqes total==9 on 9 cores each card-iter []
+OK BS32 directory route submitted only by core 15 (1 WQE) each card-iter []
+OK BS32 core15 route_directory_bytes all ==1536 [1536]
+OK BS512 dispatch tail rows=160 160
+OK BS512 quantized_rows==512 
+OK BS512 dispatch active_qps==8 [8]
+OK BS512 directory_qps==0 [0]
+OK BS512 paired_wqes==48 [48]
+OK BS512 stripe_ticket_bytes==256 [256]
+OK BS512 paired_wire_bytes==2386176 [2386176]
+OK BS512 explicit_roce_quiets==0 (dispatch) 
+OK BS512 dispatch local_route_bytes constant [0]
+OK BS512 paired_rdma_wqes total==48 on 8 cores each card-iter []
+OK BS512 route_directory_bytes 2048 on cores 0-7 only, 0 elsewhere []
+OK BS512 dispatch three phases present on all 160 card-iters 
+OK BS1 combine tail rows=160 160
+OK BS1 active_qps==return_qps 
+OK BS1 route_exchanges==0 
+OK BS1 explicit_roce_quiets==0 (combine) 
+OK BS1 single_posts == owner_rows each card-iter 
+OK BS1 pair_posts == 0 each card-iter 
+OK BS1 return_wqes == owner_rows + solo_rows each card-iter 
+OK BS1 final_rows==bs every card [1]
+OK BS1 total owner_rows==32 each iter [32, 32, 32, 32, 32]
+OK BS1 total solo_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS1 total mixed_owners==30 each iter [30, 30, 30, 30, 30]
+OK BS1 total borrowed_rows==256 each iter [256, 256, 256, 256, 256]
+OK BS1 total solo_payload_bytes==0 each iter [0, 0, 0, 0, 0]
+OK BS1 total return_wqes==32 each iter [32, 32, 32, 32, 32]
+OK BS1 final_workers==1 every card [1]
+OK BS1 max_final_tokens==1 every card [1]
+OK BS1 active_qps==1 every card 
+OK BS1 scatter launch_rows total==0 each iter [0, 0, 0, 0, 0]
+OK BS1 return_runs_3==0 (cores) 
+OK BS1 return_nonadjacent_runs==0 (cores) 
+OK BS1 return_runs_2==0 (cores) 
+OK BS32 combine tail rows=160 160
+OK BS32 active_qps==return_qps 
+OK BS32 route_exchanges==0 
+OK BS32 explicit_roce_quiets==0 (combine) 
+OK BS32 single_posts == owner_rows each card-iter 
+OK BS32 pair_posts == 0 each card-iter 
+OK BS32 return_wqes == owner_rows + solo_rows each card-iter 
+OK BS32 final_rows==bs every card [32]
+OK BS32 total owner_rows==1023 each iter [1023, 1023, 1023, 1023, 1023]
+OK BS32 total solo_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS32 total mixed_owners==889 each iter [889, 889, 889, 889, 889]
+OK BS32 total borrowed_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS32 total solo_payload_bytes==0 each iter [0, 0, 0, 0, 0]
+OK BS32 total return_wqes==1023 each iter [1023, 1023, 1023, 1023, 1023]
+OK BS32 final_workers==32 every card [32]
+OK BS32 max_final_tokens==1 every card [1]
+OK BS32 per iter: 31 cards active_qps=32, 1 card=31 []
+OK BS32 scatter launch_rows total==0 each iter [0, 0, 0, 0, 0]
+OK BS32 return_runs_3==0 (cores) 
+OK BS32 return_nonadjacent_runs==0 (cores) 
+OK BS32 return_runs_2==0 (cores) 
+OK BS512 combine tail rows=160 160
+OK BS512 active_qps==return_qps 
+OK BS512 route_exchanges==0 
+OK BS512 explicit_roce_quiets==0 (combine) 
+OK BS512 single_posts == owner_rows each card-iter 
+OK BS512 pair_posts == 0 each card-iter 
+OK BS512 return_wqes == owner_rows + solo_rows each card-iter 
+OK BS512 final_rows==bs every card [512]
+OK BS512 total owner_rows==16088 each iter [16088, 16088, 16088, 16088, 16088]
+OK BS512 total solo_rows==270 each iter [270, 270, 270, 270, 270]
+OK BS512 total mixed_owners==14090 each iter [14090, 14090, 14090, 14090, 14090]
+OK BS512 total borrowed_rows==0 each iter [0, 0, 0, 0, 0]
+OK BS512 total solo_payload_bytes==2350080 each iter [2350080, 2350080, 2350080, 2350080, 2350080]
+OK BS512 total return_wqes==16358 each iter [16358, 16358, 16358, 16358, 16358]
+OK BS512 active_qps==32 every card 
+OK BS512 scatter launch_rows total==10781 each iter [10781, 10781, 10781, 10781, 10781]
+OK BS512 return_runs_3==0 (cores) 
+OK BS512 return_nonadjacent_runs==0 (cores) 
+OK BS1 relay_frame_rows total==0 each iter [0, 0, 0, 0, 0]
+OK BS1 core relay_pair_waves all zero 
+OK BS1 core relay_pair_batches all zero 
+OK BS1 no downstream relay pairs 
+OK BS32 relay_frame_rows total==0 each iter [0, 0, 0, 0, 0]
+OK BS32 core relay_pair_waves all zero 
+OK BS32 core relay_pair_batches all zero 
+OK BS32 no downstream relay pairs 
+OK BS512 relay_frame_rows total==15116 each iter [15116, 15116, 15116, 15116, 15116]
+OK BS512 relay_pair_waves 8-bit masks valid []
+OK BS512 popcount(relay_pair_waves)==relay_pair_batches per core row []
+OK BS512 sum popcount(waves) per iter == relay_pair_batches total 21120 vs 21120
+OK BS1 merged+split == upstream relay_pair_batches each iter [(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)]
+OK BS1 posts from_relay_pair all 0 
+OK BS1 roce_posts rows==1 on every post 
+OK BS32 merged+split == upstream relay_pair_batches each iter [(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)]
+OK BS32 posts from_relay_pair all 0 
+OK BS32 roce_posts rows==1 on every post 
+OK BS512 merged+split == upstream relay_pair_batches each iter [(0, 4166, 4166), (0, 4228, 4228), (0, 4277, 4277), (0, 4221, 4221), (0, 4228, 4228)]
+OK BS512 roce_posts rows==1 on every post {'1': 80440}
+OK BS512 posts from_relay_pair=1 == 2*split pairs 42240 vs 42240
+OK BS512 from_relay_pair matches upstream (rank^8, qp, wave) on all posts 0
+OK BS512 first post of prime QPs (0-7) is single row []
+OK BS512 member_helper_encoder_rows == packed_rows each card-iter 
+OK BS512 remote_helper_candidates == packed + late each card-iter 
+OK BS512 member_helper_late_rows >= remote_helper_late each card-iter 
+OK BS512 lookahead_hits <= lookahead_windows each card-iter 
+OK BS512 prefetch_ready <= owner_prefetches + relay_prefetches each card-iter 
+OK BS1 owner_prefetches all zero 
+OK BS1 relay_prefetches all zero 
+OK BS1 prefetch_ready all zero 
+OK BS1 lookahead_windows all zero 
+OK BS1 lookahead_hits all zero 
+OK BS32 owner_prefetches all zero 
+OK BS32 relay_prefetches all zero 
+OK BS32 prefetch_ready all zero 
+OK BS32 lookahead_windows all zero 
+OK BS32 lookahead_hits all zero 
+OK clock alignment 384/384 accepted {(True, True, True, 1, 10): 384}
+OK all stages files present 192 192
+OK all stages layout auto_roce=true 
+OK dispatch embedded_count=true 
+OK combine embedded_epoch=true 
+OK combine single_returns=true 
+OK combine short_probes=true 
+OK combine relay_pair_waves=true (layout) 
+OK combine return_pipeline/mixed_returns/remote_first/overlap_returns/return_supply=true 
+OK dispatch direct_stripes=true 
+OK dispatch shard_prefix=true 
+OK BS1 combine RoCE quiet timestamps blank {'last_core_quiet_us': 0, 'last_quiet_us': 0, 'solo_quiet_end_us': 0, 'last_core_quiet_begin_us': 0}
+OK BS1 combine scatter/half tokens_before_quiet nonnegative 
+OK BS32 combine RoCE quiet timestamps blank {'last_core_quiet_us': 0, 'last_quiet_us': 0, 'solo_quiet_end_us': 0, 'last_core_quiet_begin_us': 0}
+OK BS32 combine scatter/half tokens_before_quiet nonnegative 
+OK BS512 combine RoCE quiet timestamps blank {'last_core_quiet_us': 0, 'last_quiet_us': 0, 'solo_quiet_end_us': 0, 'last_core_quiet_begin_us': 0}
+OK BS512 combine scatter/half tokens_before_quiet nonnegative 
+OK BS1 short probe counts present on all 160 card-iterations {'short_polls': 160, 'short_inputs': 160, 'short_forwarded': 160, 'short_prefetches': 160}
+OK BS1 short card-level probe<=owner_ready []
+OK BS1 same-rank same-iter core paired short-probe order (probe<=half<=owner) []
+OK BS32 short probe counts present on all 160 card-iterations {'short_polls': 160, 'short_inputs': 160, 'short_forwarded': 160, 'short_prefetches': 160}
+OK BS32 short card-level probe<=owner_ready []
+OK BS32 same-rank same-iter core paired short-probe order (probe<=half<=owner) []
+OK BS512 short probe fields all zero/blank {'short_polls': 0, 'short_inputs': 0, 'short_forwarded': 0, 'short_prefetches': 0, 'short_first_probe_us': 0, 'short_owner_ready_us': 0, 'short_half_ready_us': 0}
+OK BS1 witness_sent == witness_received each iter []
+OK BS32 witness_sent == witness_received each iter []
+OK BS512 member_helper_cores==14 every card-iter [14]
+OK BS512 first_publish <= last_member_helper <= end []
+OK loaded_rank count==32 32
+OK jit headers identical across 32 ranks 1
+OK libshmem single hash across 32 ranks {'3b8f02353c5d90e021864d4c4c7bf0c751ccf08a50cfa4e75a41a2f5a8229faf': 32}
+OK node0 ranks use one wheel build 
+OK node1 ranks use one wheel build 
+TOTAL 167 checks, FAIL 0
