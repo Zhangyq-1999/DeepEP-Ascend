@@ -487,7 +487,11 @@ class PairedReduce {
         auto raw = Raw(s);
         DataCopy(raw, UbxTransport::Tensor(expert_ + uint64_t(row) * rawBytes), rawBytes);
         UbxTransport::Sync<HardEvent::MTE2_V>(s);
-        WaveCodec::Encode<!Dense>(Ptr(raw), Ptr(Packet(s)), reinterpret_cast<__ubuf__ uint32_t*>(Format(s).GetPhyAddr()));
+        if (domainRows_) {
+            WaveCodec::Encode<true, true>(Ptr(raw), Ptr(Packet(s)),
+                reinterpret_cast<__ubuf__ uint32_t*>(Format(s).GetPhyAddr()), epoch_);
+            SetFlag<HardEvent::V_MTE3>(s + 1U);
+        } else WaveCodec::Encode<!Dense>(Ptr(raw), Ptr(Packet(s)), reinterpret_cast<__ubuf__ uint32_t*>(Format(s).GetPhyAddr()));
         if constexpr (!Dense) SetFlag<HardEvent::V_S>(s + 1U);
         p_->Add(prof::expert_read_bytes, rawBytes);
         p_->Add(trace::encoder_rows);
@@ -664,9 +668,12 @@ class PairedReduce {
         }
         const uint32_t frames = WaveCodec::FrameLength(WaveCodec::body + misses);
         p_->Elapsed(prof::encode_ticks, start);
-        auto data = frames == rawFrames ? Raw(s) : Packet(s);
-        asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(data.GetPhyAddr()), frames, epoch_);
-        Fence<HardEvent::V_MTE3>();
+        auto data = domainRows_ || frames != rawFrames ? Packet(s) : Raw(s);
+        if (domainRows_) WaitFlag<HardEvent::V_MTE3>(s + 1U);
+        else {
+            asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(data.GetPhyAddr()), frames, epoch_);
+            Fence<HardEvent::V_MTE3>();
+        }
         DataCopy(Gm(peer, L::frames + uint64_t(key) * L::frameStride), data, frames * 512U);
         SetFlag<HardEvent::MTE3_MTE2>(s);
         storing_ |= 1U << s;
@@ -1666,8 +1673,10 @@ class PairedReduce {
             return 0U;
         }
         PipeBarrier<PIPE_V>();
-        WaveCodec::Encode<false>(Ptr(data), Ptr(RunPacket(pos)),
-                                reinterpret_cast<__ubuf__ uint32_t*>(Format(pos).GetPhyAddr()));
+        if (domainRows_) WaveCodec::Encode<false, true>(Ptr(data), Ptr(RunPacket(pos)),
+            reinterpret_cast<__ubuf__ uint32_t*>(Format(pos).GetPhyAddr()), epoch_);
+        else WaveCodec::Encode<false>(Ptr(data), Ptr(RunPacket(pos)),
+                                     reinterpret_cast<__ubuf__ uint32_t*>(Format(pos).GetPhyAddr()));
         SetFlag<HardEvent::V_S>(pos + 4U);
         SetFlag<HardEvent::V_MTE3>(pos + 4U);
         return UINT32_MAX;
@@ -2061,15 +2070,17 @@ class PairedReduce {
                 p_->Add(prof::encode_ticks, returnWait_);
             }
             WaitFlag<HardEvent::V_MTE3>(4U);
-            if (n != rawFrames) data = RunPacket(0U);
+            if (domainRows_ || n != rawFrames) data = RunPacket(0U);
             PipeBarrier<PIPE_V>();
         } else {
             // A sole remote member or a staged half retains its format.
             n = forwarded ? forwarded : rawFrames;
             Fence<HardEvent::MTE2_V>();
         }
-        asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data)), n, epoch_);
-        Fence<HardEvent::V_MTE3>();
+        if (!domainRows_ || forwarded != UINT32_MAX) {
+            asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data)), n, epoch_);
+            Fence<HardEvent::V_MTE3>();
+        }
         const uint32_t bytes = n * 512U;
         DataCopy(Payload(rank_, (domainRows_ ? L::pairTx : L::shortTx) + off), data, bytes);
         const uint64_t begin = p_->Clock();
@@ -2634,9 +2645,7 @@ class PairedReduce {
             IssueSum(0U);
             const uint32_t packed = ConsumeSum<false>(0U, data);
             n = packed ? packed : rawFrames;
-            PipeBarrier<PIPE_V>();
-            asc_vf_call<StampFrames>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data)), n, epoch_);
-            Fence<HardEvent::V_MTE3>();
+            data = RunPacket(0U);
             if constexpr (Profile) {
                 if (GetBlockIdx() < groupCores) {
                     p_->Add(packed ? trace::half_packed : trace::half_raw);

@@ -66,8 +66,9 @@ __simd_callee__ inline void SamplePalette(__ubuf__ uint8_t* raw, vector_uint8_t&
 }
 // Keep all eight low bits. The sign bit plus two indices encode either
 // six signed matches or those same six and the fourth positive bin.
-template <bool Framed>
-__simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, __ubuf__ uint32_t* count)
+template <bool Framed, bool Seal = false>
+__simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, __ubuf__ uint32_t* count,
+                              uint32_t generation = 0U)
 {
     const auto bytes = asc_create_mask_b8(PAT_ALL);
     const auto magnitude = asc_duplicate_scalar(uint8_t(127));
@@ -117,6 +118,40 @@ __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, 
     // Snapshot the existing counter before finalizing. No packet reload.
     asc_storealign_squeeze_status(count);
     asc_squeeze_and_storeunalign_finalize(residual, residualState);
+    if constexpr (Seal) {
+        // Finish the frame inside the encoding VF. Even a raw escape
+        // resides in the packet buffer, never in an in-flight input row.
+        asc_mem_bar(VST_LD);
+        const uint32_t candidate = (body + count[0] + 503U) / 504U;
+        const uint32_t rawCount = candidate < 16U ? 0U : 32U;
+        const uint32_t n = rawCount ? 17U : candidate;
+        asc_mem_bar(VST_VST);
+        for (uint32_t part=0; part<rawCount; ++part) {
+            vector_uint8_t input;
+            asc_loadalign(input, raw + part * 256U);
+            asc_storealign(packet + part * 256U, input, bytes);
+        }
+        for (uint32_t part=32U; part<rawCount+2U; ++part)
+            asc_storealign(packet + part * 256U, padding, bytes);
+        // Move the two displaced words of each earlier sector to the
+        // spare space before the terminal tag. Write all tags together.
+        const auto mask = asc_create_mask_b32(PAT_ALL);
+        auto index = asc_arange(int32_t(0));
+        auto x = reinterpret_cast<vector_uint32_t&>(index);
+        auto pair = asc_shiftright_scalar(x, uint16_t(1), mask);
+        auto end = asc_add_scalar(asc_mul_scalar(pair, 126U, mask), 126U, mask);
+        auto positions = asc_add(end, x, mask);
+        auto live = asc_lt_scalar(x, n * 2U, mask);
+        auto moved = asc_lt_scalar(x, n * 2U - 2U, mask);
+        auto even = asc_eq_scalar(asc_and(x, asc_duplicate_scalar(1U), mask), 0U, mask);
+        auto fields = asc_select(asc_duplicate_scalar(generation), asc_duplicate_scalar(~generation ^ n), even);
+        auto* dst = reinterpret_cast<__ubuf__ uint32_t*>(packet);
+        asc_mem_bar(VST_LD);
+        auto tail = asc_gather(dst, positions, moved);
+        asc_mem_bar(VLD_VST);
+        asc_scatter(dst, tail, asc_add_scalar(x, 126U * n, mask), moved);
+        asc_scatter(dst, fields, positions, live);
+    }
 }
 __simd_callee__ inline void LoadPalette(__ubuf__ uint8_t* packet, vector_uint8_t& p0, vector_uint8_t& p1,
                                         vector_uint8_t& p2, vector_uint8_t& p3)
