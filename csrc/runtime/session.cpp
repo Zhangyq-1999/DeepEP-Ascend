@@ -225,8 +225,12 @@ Session::Session(int rank, int size, uint64_t bytes, const std::string& endpoint
     bool runtime_started = false;
     try {
 #ifdef DEEPEP_LL_RDMA
-        if (ep32_udma_)
-            check(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, low_latency_cores_ - 32U), "EP32 local UDMA QPs");
+        if (ep32_udma_) {
+            // Combine uses 24 initiators. Dispatch has four additional
+            // local mirror readers, each with an independent physical SQ.
+            const uint32_t queues = low_latency_cores_ == 56U ? 28U : low_latency_cores_ - 32U;
+            check(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, queues), "EP32 local UDMA QPs");
+        }
         if (cross_host_roce) check(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_ROCE, ll_rdma_qps_), "ROCE QP configuration");
 #endif
         if (ep16_pair8_urma) {

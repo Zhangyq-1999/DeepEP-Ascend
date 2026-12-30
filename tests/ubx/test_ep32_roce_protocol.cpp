@@ -380,7 +380,23 @@ static void directRemoteHalf() {
                 assert(bool((RelayedRows(lane) >> j) & 1ULL) == (lane.token(j) >= 32));
         }
 }
+static void localMirrorOwners() {
+    for (unsigned count = 256; count <= 512; ++count) {
+        std::array<unsigned, 512> visits{};
+        for (unsigned core = 0; core < 28; ++core) {
+            if (core >= 8 && core < 24) continue;
+            const bool helper = core >= 24;
+            for(unsigned q = helper ? core - 24 : core; q < 8; q += helper ? 4 : 8) {
+                const auto span = LocalMirrorPiece(Partition(count,q), helper);
+                assert(span.end > span.begin && span.end <= count);
+                for(unsigned i=span.begin; i<span.end; ++i) assert(++visits.at(i)==1);
+            }
+        }
+        for(unsigned t=0;t<count;++t) assert(visits[t]==1);
+    }
+}
 int main() {
+    localMirrorOwners();
     directRemoteHalf();
     returnSchedule();
     // Every possible set of K holes. Include repeated ranks, same low

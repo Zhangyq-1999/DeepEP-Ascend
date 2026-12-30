@@ -2845,16 +2845,19 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
     uint32_t fm = 0, clos = 0, self = 0;
     constexpr uint32_t senders = Layout::kNumVecCores / 2U;
 #ifdef DEEPEP_EP32_UDMA
-    // The same SHMEM session already owns AIVs-32 UDMA queues for Combine.
-    // Dispatch and Combine are separate kernels. Keep one writer per queue.
+    // Keep the original 24 primary assignments. In the 56-AIV build,
+    // SQs 24..27 have separate writers for the second local stripe.
     ep32_roce::Fanout<Layout, DispatchContext> fanout{ctx, ub};
     constexpr uint32_t workers = decltype(fanout)::supported
         ? math::min<uint32_t>(senders, Layout::kNumVecCores - 32U) : senders;
-    if (ctx.core.index >= workers) return;
+    constexpr bool sharedMirror = Layout::kPairCount && workers == 24U && senders == 28U;
+    const bool helper = sharedMirror && ctx.core.index >= workers;
+    if (ctx.core.index >= workers && !helper) return;
 #else
     constexpr uint32_t workers = senders;
+    constexpr bool helper = false;
 #endif
-    for (uint32_t task = ctx.core.index; task < 4U * qps; task += workers) {
+    for (uint32_t task = ctx.core.index; task < 4U * qps; task += helper ? 4U : workers) {
         const uint32_t qp = task % qps, role = ep32_roce::ExpandRole(task);
         const bool mirror = (role & 1U) != 0U;
         const uint32_t host = role >> 1U, source = rank ^ (role << 3U);
@@ -2902,6 +2905,7 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
 #ifdef DEEPEP_EP32_STAGES
         ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
+        if (helper && count < 256U) continue;
         if (direct) {
             if (mirror || stripe.begin == stripe.end)
                 save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
@@ -2926,8 +2930,12 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
                 }
             }
             if (count >= 32U) {
-                fanout.Expand(role, source, qp, stripe, input, image, done);
-                save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
+                const auto part = sharedMirror && role == 1U && count >= 256U ?
+                    ep32_roce::LocalMirrorPiece(stripe, helper) : stripe;
+                fanout.Expand(role, source, qp, part, input, image, done);
+                // The rows can be phase-permuted. Keep one fold owner for
+                // the entire stripe and never duplicate the length store.
+                if (!helper) save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
                 continue;
             }
         }

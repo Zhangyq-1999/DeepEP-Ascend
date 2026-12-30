@@ -17,6 +17,13 @@ constexpr __aicore__ __forceinline__ Stripe Partition(uint32_t tokens, uint32_t 
 {
     return {uint32_t(uint64_t(tokens) * qp / qps), uint32_t(uint64_t(tokens) * (qp + 1U) / qps)};
 }
+// A primary already processes a complete TX stripe. Keep three eighths
+// of its local mirror, and let each spare worker take two five-eighths.
+constexpr __aicore__ __forceinline__ Stripe LocalMirrorPiece(Stripe s, bool helper)
+{
+    const uint32_t cut = s.begin + ((s.end - s.begin) * 3U + 7U) / 8U;
+    return helper ? Stripe{cut, s.end} : Stripe{s.begin, cut};
+}
 constexpr __aicore__ __forceinline__ Stripe Producer(uint32_t b, uint32_t i, uint32_t n)
 {
     const uint32_t extra = b % n;
