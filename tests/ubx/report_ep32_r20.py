@@ -721,6 +721,17 @@ def combine_tails(path):
                        final_first_us=edge(rows, "final_first_token_us", min),
                        final_last_us=edge(rows, "final_last_token_us"),
                        output_done_us=edge(rows, "output_done_us"))
+            # Include overlapped loads, SIMD/SIMT and writeback. encode_ticks alone
+            # only measures the exposed wait when the scalar reads the lengths.
+            helpers = [r for r in rows if r["role"] == "compressor"
+                       and r.get("helper_end_us") and r.get("index_end_us")]
+            attempts = total(helpers, "encoder_rows")
+            core_us = sum(float(r["helper_end_us"]) - float(r["index_end_us"]) for r in helpers)
+            out.update(member_helper_cores=len(helpers), member_helper_encoder_rows=attempts,
+                       member_helper_window_core_us=core_us,
+                       member_helper_ns_per_row=1000 * core_us / attempts if attempts else "",
+                       member_helper_first_publish_us=edge(helpers, "helper_first_publish_us", min),
+                       udma_wqes=total(rows, "udma_wqes"), udma_bytes=total(rows, "udma_bytes"))
             if "witness_sent" in rows[0]:
                 for field in ("witness_sent", "witness_escapes", "witness_received", "relay_frame_rows",
                               "remote_map_leads", "remote_prefix_reads", "lookahead_windows", "lookahead_hits",

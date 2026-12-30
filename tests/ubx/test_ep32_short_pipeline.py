@@ -47,16 +47,18 @@ uint32_t asc_ballot(bool b) {
     if (b) word |= 1U << threadIdx.x;
     return word;
 }
+void asc_atomic_or(uint32_t* dst, uint32_t bits) { *dst |= bits; }
 namespace WaveCodec {
 struct Row { static inline uint32_t payload = 8192; };
-constexpr uint32_t rawFrames = 17, firstFrame = 12;
+constexpr uint32_t rawFrames = 17, firstFrame = 12, body = 5704;
+constexpr uint32_t FrameLength(uint32_t bytes) { return FrameCount(bytes); }
 }
 """
     source += function(dispatch, "ScanFourExperts")
     source += "template<uint32_t Groups, uint32_t Capacity, uint32_t Stride>\n"
     source += function(dispatch, "MapRelativeRows")
     source += function(combine, "StampFrames") + function(combine, "UnstampFrames")
-    source += function(combine, "RestorePair")
+    source += function(combine, "DescribeBatch") + function(combine, "RestorePair")
     source += "constexpr uint32_t probeWords = WaveCodec::rawFrames * 8U;\n"
     source += "constexpr uint32_t escapeBit = 1U << 16U;\n"
     for name in ("MarkWitness", "RestoreWitness", "WitnessMask", "FrameMask"):
@@ -204,6 +206,46 @@ int main() {
         for (threadIdx.x=0;threadIdx.x<32; ++threadIdx.x)
             UnstampFrames(data,data+128*(n-1),n);
         assert(std::equal(ref,ref+std::min(n*126,2048U),data));
+    }
+    // The URMA directory must keep remote helper rows consumable before SO.
+    // Exercise one and two warps, shared directory words and mixed raw rows.
+    for (unsigned g = 3; g < 32; ++g) for (unsigned rows : {1U, 2U})
+    for (unsigned first : {0U, 31U, 510U}) for (unsigned a = 12; a <= 16; ++a)
+    for (unsigned b = 12; b <= 16; ++b) {
+        uint32_t data[2][2048], ref[2][2048], sizes[16]{}, flags[48]{}, expected[48]{};
+        uint32_t lengths = 0;
+        const unsigned frames[] = {a, b};
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            for (unsigned i = 0; i < 2048; ++i) data[slot][i] = ref[slot][i] = i ^ (slot << 17);
+            const unsigned n = frames[slot], key = first + slot;
+            sizes[slot * 8] = n * 504U - WaveCodec::body;
+            if (slot >= rows || n == 16) continue;
+            lengths |= n << (slot * 8);
+            for (unsigned plane = 0; plane < 3; ++plane)
+                if (!plane || ((n-12) & plane))
+                    expected[plane * 16 + key / 32] |= 1U << (key % 32);
+        }
+        for (unsigned t = 32 * rows; t-- > 0;) {
+            threadIdx.x = t;
+            DescribeBatch(data[0], data[1], sizes, flags, first | ((first + 1) << 9),
+                          rows, generation, OrderedDense(g));
+        }
+        assert(sizes[1] == lengths && std::equal(flags, flags + 48, expected));
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            auto* row = data[slot];
+            const unsigned n = frames[slot];
+            if (slot >= rows || n == 16 || (Assisted(g) && !RemoteFrames(g))) {
+                assert(std::equal(ref[slot], ref[slot] + 2048, row));
+                continue;
+            }
+            for (unsigned i = 0; i < n; ++i) {
+                assert(row[i*128 + 126] == generation);
+                assert(row[i*128 + 127] == (~generation ^ n));
+            }
+            for (threadIdx.x = 0; threadIdx.x < 32; ++threadIdx.x)
+                UnstampFrames(row, row + (n-1)*128, n);
+            assert(std::equal(ref[slot], ref[slot] + n*126, row));
+        }
     }
     // Simulate the exact two DMA ranges in FetchFrames. An unframed
     // neighbor may be self-owned or released by an ordered notification.

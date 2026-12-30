@@ -66,9 +66,9 @@ __simd_callee__ inline void SamplePalette(__ubuf__ uint8_t* raw, vector_uint8_t&
 }
 // Keep all eight low bits. The sign bit plus two indices encode either
 // six signed matches or those same six and the fourth positive bin.
-template <bool Framed, bool Members = false>
+template <bool Framed, bool Stamp = false>
 __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, __ubuf__ uint32_t* count,
-                               uint32_t epoch = 0U, bool stamp = false)
+                               uint32_t epoch = 0U)
 {
     const auto bytes = asc_create_mask_b8(PAT_ALL);
     const auto magnitude = asc_duplicate_scalar(uint8_t(127));
@@ -118,28 +118,26 @@ __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, 
     // Snapshot the existing counter before finalizing. No packet reload.
     asc_storealign_squeeze_status(count);
     asc_squeeze_and_storeunalign_finalize(residual, residualState);
-    if constexpr (Members) {
-        if (stamp) {
-            asc_mem_bar(VST_LD);
-            const uint32_t n = (body + count[0] + 503U) / 504U;
-            if (n < firstFrame + 4U && n * 512U < Row::payload) {
-                // Each trailer overwrites two words. Pack the displaced
-                // words immediately before the last trailer in one VF.
-                const auto all = asc_create_mask_b32(PAT_ALL);
-                auto seq = asc_arange(int32_t(0));
-                const auto u = reinterpret_cast<vector_uint32_t&>(seq);
-                auto odd = asc_and(u, asc_duplicate_scalar(1U), all);
-                auto frame = asc_shiftright_scalar(u, uint16_t(1), all);
-                auto where = asc_add(asc_add_scalar(asc_mul_scalar(frame, 128U, all), 126U, all), odd, all);
-                auto* words = reinterpret_cast<__ubuf__ uint32_t*>(packet);
-                auto move = asc_lt_scalar(frame, n - 1U, all);
-                auto payload = asc_gather(words, where, move);
-                auto values = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch ^ n),
-                                         asc_eq_scalar(odd, 0U, all));
-                asc_mem_bar(VLD_VST);
-                asc_scatter(words, payload, asc_add_scalar(u, 126U * n, all), move);
-                asc_scatter(words, values, where, asc_lt_scalar(frame, n, all));
-            }
+    if constexpr (Stamp) {
+        asc_mem_bar(VST_LD);
+        const uint32_t n = (body + count[0] + 503U) / 504U;
+        if (n < firstFrame + 4U && n * 512U < Row::payload) {
+            // Each trailer overwrites two words. Pack the displaced
+            // words immediately before the last trailer in one VF.
+            const auto all = asc_create_mask_b32(PAT_ALL);
+            auto seq = asc_arange(int32_t(0));
+            const auto u = reinterpret_cast<vector_uint32_t&>(seq);
+            auto odd = asc_and(u, asc_duplicate_scalar(1U), all);
+            auto frame = asc_shiftright_scalar(u, uint16_t(1), all);
+            auto where = asc_add(asc_add_scalar(asc_mul_scalar(frame, 128U, all), 126U, all), odd, all);
+            auto* words = reinterpret_cast<__ubuf__ uint32_t*>(packet);
+            auto move = asc_lt_scalar(frame, n - 1U, all);
+            auto payload = asc_gather(words, where, move);
+            auto values = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch ^ n),
+                                     asc_eq_scalar(odd, 0U, all));
+            asc_mem_bar(VLD_VST);
+            asc_scatter(words, payload, asc_add_scalar(u, 126U * n, all), move);
+            asc_scatter(words, values, where, asc_lt_scalar(frame, n, all));
         }
     }
 }

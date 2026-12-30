@@ -333,12 +333,14 @@ __simt_vf__ __launch_bounds__(32) inline void StampFrames(__ubuf__ uint32_t* dat
     tag[0] = epoch;
     tag[1] = ~epoch ^ n;
 }
-// The encoder has finished the packet. Only update the length words
-// and the bit planes shared by the two rows.
-__simt_vf__ __launch_bounds__(32) inline void DescribeBatch(__ubuf__ uint32_t* sizes,
-        __ubuf__ uint32_t* flags, uint32_t keys, uint32_t rows)
+// One warp per active slot. Build the directory for both formats,
+// displacing payload bytes only for independently consumable frames.
+__simt_vf__ __launch_bounds__(64) inline void DescribeBatch(__ubuf__ uint32_t* first, __ubuf__ uint32_t* second,
+        __ubuf__ uint32_t* sizes, __ubuf__ uint32_t* flags, uint32_t keys, uint32_t rows, uint32_t epoch, bool ordered)
 {
-    const uint32_t i = threadIdx.x;
+    const uint32_t i = threadIdx.x, slot = i >> 5U, lane = i & 31U;
+    if (slot >= rows) return;
+    const uint32_t n = WaveCodec::FrameLength(WaveCodec::body + sizes[slot * 8U]);
     if (!i) {
         uint32_t lengths = 0U;
         for (uint32_t j = 0; j < rows; ++j) {
@@ -347,10 +349,19 @@ __simt_vf__ __launch_bounds__(32) inline void DescribeBatch(__ubuf__ uint32_t* s
         }
         sizes[1] = lengths;
     }
-    if (i < rows) {
-        const uint32_t slot = i;
-        const uint32_t n = WaveCodec::FrameLength(WaveCodec::body + sizes[slot * 8U]);
-        if (n == WaveCodec::rawFrames) return;
+    if (n == WaveCodec::rawFrames || lane >= n) return;
+    if (!ordered) {
+        auto* row = slot ? second : first;
+        auto* tag = row + lane * 128U + 126U;
+        if (lane + 1U < n) {
+            auto* dst = row + n * 126U + lane * 2U;
+            dst[0] = tag[0];
+            dst[1] = tag[1];
+        }
+        tag[0] = epoch;
+        tag[1] = ~epoch ^ n;
+    }
+    if (!lane) {
         const uint32_t key = (keys >> (slot * 9U)) & 511U, bit = 1U << (key & 31U);
         auto* word = flags + key / 32U;
         asc_atomic_or(word, bit);
@@ -566,7 +577,7 @@ class PairedReduce {
     __aicore__ inline LocalTensor<uint8_t> Packet(uint32_t s) { return Raw(s)[L::raw]; }
     __aicore__ inline LocalTensor<uint32_t> Format(uint32_t s) { return status_[8U * (s + 1U)]; }
     template<bool Dense>
-    __aicore__ inline void IssueCodec(uint32_t row, uint32_t s, bool rawOnly, bool stamp)
+    __aicore__ inline void IssueCodec(uint32_t row, uint32_t s, bool rawOnly)
     {
         if (storing_ & (1U << s)) {
             const uint64_t start = p_->Clock();
@@ -591,9 +602,15 @@ class PairedReduce {
                 return;
             }
         }
-        WaveCodec::Encode<!Dense, true>(Ptr(raw), Ptr(Packet(s)),
-            reinterpret_cast<__ubuf__ uint32_t*>(Format(s).GetPhyAddr()), epoch_, stamp);
-        if constexpr (!Dense) SetFlag<HardEvent::V_S>(s + 1U);
+        auto* count = reinterpret_cast<__ubuf__ uint32_t*>(Format(s).GetPhyAddr());
+        if constexpr (Dense) {
+            // Dense rows share one directory pass. Keeping epoch handling
+            // there avoids a compiler-generated V-to-S wait per encoder call.
+            WaveCodec::Encode<false>(Ptr(raw), Ptr(Packet(s)), count);
+        } else {
+            WaveCodec::Encode<true, true>(Ptr(raw), Ptr(Packet(s)), count, epoch_);
+            SetFlag<HardEvent::V_S>(s + 1U);
+        }
         p_->Add(trace::encoder_rows);
     }
     static constexpr uint32_t maxRows = 1024U;
@@ -888,7 +905,7 @@ class PairedReduce {
                 }
                 desc[queued % slots] = job;
                 const bool raw = (job & 4095U) < 32U * L::slots;
-                IssueCodec<false>(first + r, queued++ % slots, raw, true);
+                IssueCodec<false>(first + r, queued++ % slots, raw);
                 if (raw) {
                     // Launch the raw payload before reading the escape word.
                     for (; sent < queued; ++sent) SendFrame(desc[sent % slots], sent % slots);
@@ -922,8 +939,7 @@ class PairedReduce {
             const uint32_t pos = word * 64U + uint32_t(__builtin_ctzll(todo));
             todo &= todo - 1U;
             batch.keys |= pos << (9U * batch.size);
-            IssueCodec<true>(Index().GetValue(group * 512U + pos) - 1U, base + batch.size,
-                             false, !wire::OrderedDense(group));
+            IssueCodec<true>(Index().GetValue(group * 512U + pos) - 1U, base + batch.size, false);
             ++batch.size;
             ++queued;
         }
@@ -949,11 +965,14 @@ class PairedReduce {
         uint64_t todo = Bits(group).GetValue(0);
         DenseSize packed;
         Duplicate(ub_[formatUb].template ReinterpretCast<uint32_t>(), 0U, 48U);
+        const bool ordered = wire::OrderedDense(group);
         auto current = IssuePair(group, base, word, queued, todo);
         while (current.size) {
             PipeBarrier<PIPE_V>();
-            asc_vf_call<DescribeBatch>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(Format(base).GetPhyAddr()),
-                    reinterpret_cast<__ubuf__ uint32_t*>(Ptr(ub_[formatUb])), current.keys, current.size);
+            asc_vf_call<DescribeBatch>(dim3(current.size * 32U), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(Packet(base))),
+                    reinterpret_cast<__ubuf__ uint32_t*>(Ptr(Packet(base + 1U))),
+                    reinterpret_cast<__ubuf__ uint32_t*>(Format(base).GetPhyAddr()),
+                    reinterpret_cast<__ubuf__ uint32_t*>(Ptr(ub_[formatUb])), current.keys, current.size, epoch_, ordered);
             SetFlag<HardEvent::V_S>(4U);
             SetFlag<HardEvent::V_MTE3>(4U);
             // Queue the next two GM loads and VFs before reading this pair.
@@ -2189,7 +2208,7 @@ class PairedReduce {
             PipeBarrier<PIPE_V>();
             if (activeBs_ < 256U || j >= 8U) {
                 WaveCodec::Encode<false, true>(Ptr(row), Ptr(RunPacket(1U)),
-                    reinterpret_cast<__ubuf__ uint32_t*>(Format(1U).GetPhyAddr()), epoch_, true);
+                    reinterpret_cast<__ubuf__ uint32_t*>(Format(1U).GetPhyAddr()), epoch_);
                 const uint64_t start = p_->Clock();
                 Fence<HardEvent::V_S>();
                 count = WaveCodec::FrameLength(WaveCodec::body + Format(1U).GetValue(0));
