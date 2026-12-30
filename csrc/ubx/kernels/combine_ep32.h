@@ -1319,6 +1319,9 @@ class PairedReduce {
         loaded_ = encoded_ = halfReady_ = halfPacked_ = completeRows_ = 0U;
         frames_ = prefixes_ = 0U;
         directReady_ = 0U;
+        // A short worker needs only the K slots of its own token.
+        // Prefix and HalfReady probe those slots directly.
+        if (planned_ && DirectTeam() && lane_.step) return;
         const uint64_t begin = p_->Clock();
         if (!queuedWindow_) IssueWindow(j, role, lane_, routes_);
         Fence<HardEvent::V_S>();
@@ -1758,7 +1761,7 @@ class PairedReduce {
         Resume(role, j, mask, pos);
         return IssueSum<false>(pos, activeBs_ <= 32U || (role == 3U && activeBs_ >= 256U && j < 8U));
     }
-    uint32_t halfFormat_ = 0U;
+    uint32_t halfFormat_ = 0U, halfTag_ = 0U;
     __aicore__ inline uint32_t StoreHalf(uint32_t role, uint32_t j, uint32_t pos, uint32_t offset,
                                        bool queue, uint32_t packed)
     {
@@ -1876,7 +1879,7 @@ class PairedReduce {
     // Its pending set cannot change until the next Choose on this core.
     __aicore__ inline void PrefetchOther(RouteSet& next, uint32_t role)
     {
-        if (!next.work.todo || !DirectTeam()) return;
+        if (!next.work.todo || !DirectTeam() || (planned_ && next.lane.step)) return;
         const uint32_t first = next.work.Next();
         IssueWindow(first, role, next.lane, ub_[role == 2U ? hostRoutesUb : halfRoutesUb]);
         queuedWindow_ = true;
@@ -1909,32 +1912,36 @@ class PairedReduce {
         const uint32_t rows = r - j;
         // Snapshot DMA uses neither the codec status nor the row buffers.
         bytes += StoreHalf(role, r - 1U, rows - 1U, offset + bytes, queue, previous);
+        if (!queue) SetFlag<HardEvent::MTE3_S>(2U);
         if (owner) PrefetchOther(*owner, 2U);
         work.Finish(first, ((1U << rows) - 1U) << (j & 7U));
         const uint32_t marks = rows * 32U;
-        // MTE-only relays publish a single contiguous ready range after
-        // all its payloads. Never wait for a second token to fill a pair.
-        if (!queue) {
-            const uint64_t start = p_->Clock();
-            Fence<HardEvent::MTE3_S>();
-            p_->Elapsed(trace::stage_fence_ticks, start);
-        }
+        // Two 128 B banks in the unused upper half of tag_. The previous
+        // payload fence retired the older bank. Prepare this notification
+        // during the payload store and publish only after its completion.
+        auto tags = tag_[64U + halfTag_];
+        halfTag_ ^= 32U;
         uint32_t at = offset;
         for (uint32_t i = 0; i < rows; ++i) {
             const uint32_t frames = (halfFormat_ >> (4U * i)) & 15U;
-            auto mark = tag_[i * 8U];
+            auto mark = tags[i * 8U];
             mark.SetValue(0, epoch_);
             mark.SetValue(1, ~epoch_);
             mark.SetValue(2, frames);
             mark.SetValue(3, at);
             at += frames ? frames * 512U : width_ * 2U;
         }
+        if (!queue) {
+            const uint64_t start = p_->Clock();
+            WaitFlag<HardEvent::MTE3_S>(2U);
+            p_->Elapsed(trace::stage_fence_ticks, start);
+        }
         Fence<HardEvent::S_MTE3>();
         if (!queue)
-            DataCopy(Gm(rank_ ^ 8U, L::halfFlag + key * 32U), tag_.template ReinterpretCast<uint8_t>(), marks);
+            DataCopy(Gm(rank_ ^ 8U, L::halfFlag + key * 32U), tags.template ReinterpretCast<uint8_t>(), marks);
 #if defined(DEEPEP_EP32_UDMA)
         else {
-            DataCopy(Gm(rank_, L::halfTxFlag + key * 32U), tag_.template ReinterpretCast<uint8_t>(), marks);
+            DataCopy(Gm(rank_, L::halfTxFlag + key * 32U), tags.template ReinterpretCast<uint8_t>(), marks);
             aclshmemx_submit_state_t state{};
             uint32_t count = 0U;
             QueueData(peer, L::halfData + offset, args_->peerMems[rank_] + bank_ + L::halfTx + offset,
@@ -2062,7 +2069,7 @@ class PairedReduce {
         auto* work = Ptr(scratch_[issued_]);
         issued_ += 128U;
         const uint64_t begin = p_->Clock();
-        Fence<HardEvent::MTE3_S>();
+        WaitFlag<HardEvent::MTE3_S>(1U);
         p_->Elapsed(trace::stage_fence_ticks, begin);
         aclshmemx_roce_qp_put_nbi(dst, src, work, bytes, peer, GetBlockIdx(), 7U);
         p_->Elapsed(trace::udma_issue_ticks, begin);
@@ -2083,8 +2090,8 @@ class PairedReduce {
         }
     }
     __aicore__ inline bool DirectTeam() { return GetBlockNum() == 56U; }
-    // Only combine siblings from the current ready snapshot. A first
-    // send, a sparse row or an incomplete sibling always proceeds alone.
+    // Prime eight QPs immediately. Other owners can pair on wave zero.
+    // A stale snapshot gets one sibling probe, never a wait for a pair.
     __aicore__ inline void ReturnReady(Pending& work, uint32_t j, RouteSet& relay)
     {
         const uint32_t first = j & ~7U;
@@ -2095,14 +2102,24 @@ class PairedReduce {
             returnWait_ = 0U;
         }
         const uint32_t a = PrepareReturn(j, 0U);
-        const bool pair = issued_ && DirectTeam() && activeBs_ >= 256U && width_ == h &&
-            wire::OrderedDense(L::Group(2U, lane_.token(first))) &&
-            L::CanPair(j, work.Rows(first) & completeRows_);
+        const bool pair = (issued_ || GetBlockIdx() >= lanes) && DirectTeam() &&
+            activeBs_ >= 256U && width_ == h && L::CanPair(j, work.Rows(first)) &&
+            (L::CanPair(j, completeRows_) || Ready(2U, j + 1U));
         const uint32_t b = pair ? PrepareReturn(j + 1U, 1U) : 0U;
-        work.Finish(first, (pair ? 3U : 1U) << (j & 7U));
+        // The next metadata DMA is independent of both encoder outputs.
+        // Keep its SIMT result live until the next Choose on this core.
+        PrefetchOther(relay, 3U);
         const uint32_t slot = lane_.ReturnSlot(j);
         const uint32_t bytes = StageReturn(slot * L::txStride, a, b, pair);
-        PrefetchOther(relay, 3U);
+        SetFlag<HardEvent::MTE3_S>(1U);
+        work.Finish(first, (pair ? 3U : 1U) << (j & 7U));
+        if (!relay.work.todo && work.todo) {
+            const uint32_t next = work.Next();
+            if (next != first) {
+                IssueWindow(next, 2U, lane_, routes_);
+                queuedWindow_ = true;
+            }
+        }
         PostReturn(slot, bytes, pair ? 2U : 1U);
         WaveEnd(prof::subtotal_post0, first / 8U);
     }
@@ -2210,21 +2227,22 @@ class PairedReduce {
     struct Returns {
         uint32_t formats = 0U, predecessors = 0U;
     };
-    __aicore__ inline void ObserveRuns(Returns& runs, uint32_t first, uint32_t count)
+    __aicore__ inline void ObserveRuns(Returns& runs, uint32_t first, uint32_t count, uint32_t base)
     {
         const uint64_t start = p_->Clock();
         auto record = ub_[flagScratch].template ReinterpretCast<uint32_t>();
         Fence<HardEvent::S_MTE2>();
         // In-order delivery inside one WRITE is required here. Never
         // infer the visibility of any other token or another QP.
-        const uint32_t at = L::ReturnOffset(lane_.ReturnSlot(first), 32U);
+        const uint32_t at = L::ReturnOffset(lane_.ReturnSlot(first + base), 32U);
         DataCopy(ub_[flagScratch], Gm(rank_, L::rx + at),
                  DataCopyParams{uint16_t(count), 1U, uint16_t(L::returnStride / 32U - 1U), 0U});
         Fence<HardEvent::MTE2_S>();
-        for (uint32_t i = 0; i < count; ++i) {
+        for (uint32_t word = 0; word < count; ++word) {
+            const uint32_t i = base + word;
             if (wire::RunFormat(runs.formats, i)) continue;
-            if (record.GetValue(i * 8U + 6U) != epoch_) continue;
-            const uint32_t code = record.GetValue(i * 8U + 7U) ^ epoch_;
+            if (record.GetValue(word * 8U + 6U) != epoch_) continue;
+            const uint32_t code = record.GetValue(word * 8U + 7U) ^ epoch_;
             runs.formats |= wire::RunField(i, code & 15U);
             if (code >> 4U) {
                 // Only odd slots can terminate an adjacent pair.
@@ -2360,7 +2378,10 @@ class PairedReduce {
     }
     __aicore__ inline bool Progress(OutputTile& t, uint32_t window, uint32_t& busy, bool ahead)
     {
-        if (t.refresh) ObserveRuns(t.runs, t.first, t.count);
+        if (t.refresh) {
+            const bool single = planned_ && DirectTeam() && lane_.step;
+            ObserveRuns(t.runs, t.first, single ? 1U : t.count, single ? t.work[0].j : 0U);
+        }
         bool progress = false;
         t.refresh = false;
         for (uint32_t todo = t.live; todo; todo &= todo - 1U) {
@@ -2392,11 +2413,14 @@ class PairedReduce {
         }
         return progress;
     }
-    __aicore__ inline void Final(uint32_t worker)
+    __aicore__ inline void Final(uint32_t worker, bool compact)
     {
-        // Short lanes fit in the four resident accumulators. Start the first
-        // tile on the early team and keep both windows live on a stall.
-        if (worker && bs_ <= 64U) return;
+        const bool single = planned_ && DirectTeam() && lengths_[0] <= 32U;
+        const uint32_t row = wire::OutputRow(GetBlockIdx() / lanes, compact);
+        if (single) {
+            if (row >= Source(lengths_[0]).count) return;
+            worker = 0U;
+        } else if (worker && bs_ <= 64U) return;
         routes_ = ub_[halfRoutesUb];
         const uint32_t n = ReadRoutes(0U);
         if (!n || (worker && n <= 8U)) return;
@@ -2413,7 +2437,10 @@ class PairedReduce {
         uint32_t busy = 0U, live = 0U, w = 0U;
         bool exhausted = n <= 8U;
         constexpr uint32_t residentRows = (returnWorkUb - tableUb) / (sizeof(float) * h) + 3U;
-        if (exhausted) {
+        if (single) {
+            BeginTile(tiles[0], 0U, n, 1U << row);
+            live = 1U;
+        } else if (exhausted) {
             const bool all = n > 2U && n <= residentRows && n <= 4U;
             BeginTile(tiles[0], 0U, n, all ? 3U : 255U);
             if (all) BeginTile(tiles[1], 0U, n, 12U);
@@ -2423,22 +2450,23 @@ class PairedReduce {
             auto& tile = tiles[w];
             if (!(live & (1U << w))) {
                 const uint32_t job = __asc_aicore::asc_atomic_add(ticket, 1U);
-                if (job * 4U >= n) {
+                const uint32_t start = wire::OutputStart(job);
+                if (start >= n) {
                     exhausted = true;
                     w ^= 1U;
                     continue;
                 }
-                BeginTile(tile, (job / 2U) * 8U, n, (job & 1U) ? 240U : 15U);
+                BeginTile(tile, start & ~7U, n, wire::OutputMask(start));
                 live |= 1U << w;
             } else StartWave(tile.first, n, 0U);
             const bool ahead = Profile && live == 3U && tiles[w ^ 1U].first < tile.first;
             const bool progress = Progress(tile, w, busy, ahead);
             if (!tile.live) {
 #if defined(DEEPEP_EP32_UDMA)
-                // By the middle of Final the member SQ has had time to
-                // progress. Retire it once, before taking a later tile.
-                if (drainPeer_ != UINT32_MAX && GetBlockIdx() < 5U * lanes &&
-                    !exhausted && 2U * (tile.first + 8U) >= n) {
+                // Give each local relay one output tile to cover its last
+                // PUT. Earlier scatter senders retire midway through Final.
+                if (drainPeer_ != UINT32_MAX && !exhausted &&
+                    (GetBlockIdx() >= 5U * lanes || 2U * (tile.first + 8U) >= n)) {
                     Drain(drainPeer_);
                     drainPeer_ = UINT32_MAX;
                 }
@@ -2485,7 +2513,8 @@ public:
         // Borrow QP owners only while each active owner has at most one
         // return. Otherwise use all four teams to feed the remote card.
         const bool compact = DirectTeam() && planned_ && bs_ <= 2U * lanes &&
-            lengths_[1] <= 2U * lanes && lengths_[2] <= 2U * lanes && lengths_[3] <= 2U * lanes;
+            lengths_[0] <= 2U * lanes && lengths_[1] <= 2U * lanes &&
+            lengths_[2] <= 2U * lanes && lengths_[3] <= 2U * lanes;
         const uint32_t active = compact ? wire::ShortGatherMask(lengths_[2], lengths_[3]) : UINT32_MAX;
         const bool gather = compact ? (core < 16U && (active & (1U << core))) :
                                      core < lanes || (DirectTeam() && core < groupCores);
@@ -2495,14 +2524,14 @@ public:
         else if (send) {
             SendRows(rows, limit, active);
             if (DirectTeam() && core >= 5U * lanes)
-                Relay(1U, wire::LocalRelayRows(core / lanes - 5U));
+                Relay(1U, wire::LocalRelayRows(core / lanes - 5U, planned_ ? lengths_[1] : UINT32_MAX));
         } else if (core < 3U * lanes) {
             Relay(core < 2U * lanes ? 3U : 1U, ~0ULL);
         }
-        // On full short teams, lane senders 32..39 reach Final without
-        // waiting for the other half. Retire each member SQ only at exit.
+        // Select the original resident for unplanned and medium lanes.
+        // Short planned lanes distribute work by row inside Final.
         const uint32_t resident = !DirectTeam() || compact ? 3U : bs_ <= 32U ? 4U : 0U;
-        Final(core / lanes == resident ? 0U : 1U);
+        Final(core / lanes == resident ? 0U : 1U, compact);
         if constexpr (Profile) p_->Add(prof::rdma_packets, uint64_t(__builtin_popcount(soloPeers_)) << 16U);
 #if defined(DEEPEP_EP32_UDMA)
         if (drainPeer_ != UINT32_MAX) Drain(drainPeer_);

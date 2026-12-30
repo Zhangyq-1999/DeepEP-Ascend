@@ -86,6 +86,46 @@ static void returnSchedule() {
     }
     for (unsigned g=3; g<32; ++g)
         if (g & 2U) assert((EncoderBuckets(g % 3) & (1U << g)) != 0U);
+    for (uint32_t e : {0U, 1U, 65535U, 65536U, 0x98765432U, UINT32_MAX}) {
+        const uint32_t lo = GenerationWord(e), hi = GenerationWord(e >> 16U);
+        assert(CurrentStripe(lo, hi, e));
+        assert(!CurrentStripe(lo, hi, e ^ 1U));
+        assert(!CurrentStripe(lo, hi, e ^ 65536U));
+        assert(!CurrentStripe(0, 0, e));
+        float a, b;
+        std::memcpy(&a, &lo, sizeof(a));
+        std::memcpy(&b, &hi, sizeof(b));
+        assert((2.5f + a - a + b - b + 6.0f) == 8.5f);
+    }
+    for (unsigned bs = 1; bs <= 512; ++bs) {
+        for (unsigned q = 0; q < 8; ++q) {
+            const auto n = SourceLane(bs, q).count;
+            for (unsigned j = 0; j < n; ++j) {
+                unsigned assigned = 0;
+                for (unsigned team = 0; team < 2; ++team)
+                    assigned += (LocalRelayRows(team, bs) >> j) & 1U;
+                assert(assigned == 1);
+                if (bs > 32U) continue;
+                for (bool compact : {false, true}) {
+                    if (compact && bs > 16U) continue;
+                    unsigned writers = 0;
+                    for (unsigned team = 0; team < 7; ++team)
+                        writers += OutputRow(team, compact) == j;
+                    assert(writers == 1);
+                }
+            }
+            uint64_t claimed = 0;
+            for (unsigned job = 0; OutputStart(job) < n; ++job) {
+                const unsigned start = OutputStart(job);
+                const uint64_t bits = uint64_t(OutputMask(start)) << (start & ~7U);
+                assert(!(bits & claimed) && !(start & 1U));
+                assert((bits & 0x5555555555555555ULL) * 3U == bits);
+                claimed |= bits;
+            }
+            const uint64_t live = n == 64U ? ~0ULL : (1ULL << n) - 1U;
+            assert((claimed & live) == live);
+        }
+    }
     // Even and odd local relay waves stay whole. A run crossing a block
     // boundary would overlap the other relay's SQ reservation.
     assert((LocalRelayRows(0) | LocalRelayRows(1)) == ~0ULL);

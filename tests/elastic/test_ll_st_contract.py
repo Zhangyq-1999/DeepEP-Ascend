@@ -1315,6 +1315,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     reporter["write_rows"](path, cores)
     tail, = reporter["combine_tails"](path)
     assert tail["active_qps"] == tail["return_qps"] == 1
+    assert (tail["final_workers"], tail["final_rows"], tail["max_final_tokens"]) == (2, 7, 4)
+    assert tail["end_after_output_us"] == float(tail["end_us"]) - tail["output_done_us"]
     assert tail["solo_rows"] == 1 and tail["solo_payload_bytes"] == 8704 and tail["solo_sqs"] == 1
     assert tail["return_input_prefetches"] == 1
     assert tail["combined_first_us"] == 5 and tail["combined_last_us"] == 22
@@ -1359,6 +1361,17 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     supply, = reporter["supply_report"](posts)
     assert supply["runs"] == 2 and supply["rows"] == 3 and supply["payload_bytes"] == 18432
     assert [supply[f"rows{q}_post_us"] for q in (25, 50, 75)] == [18, 22, 22]
+    # R46 primes QPs 0..7, but QP 19 can post two rows on its first WRITE.
+    put(19, helper_begin=pair - (1 << 64), helper_end=0, push_end=1, helper_rows=65536,
+        rdma_packets=1, packed_returns=2, push_begin=12288)
+    st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
+    posts = []
+    list(reporter["core_rows"](p, "combine", 512, 1, posts))
+    assert len(posts) == 1 and posts[0]["wave"] == 0 and posts[0]["rows"] == 2
+    for batch, prime in [(32, 8), (512, 32)]:
+        st.save_ep32_stages(p, dict(layout, prime_qps=prime), 7, [records], dispatch=False, expect_paired=True)
+        with pytest.raises(ValueError, match="ready pair counts"):
+            list(reporter["core_rows"](p, "combine", batch, 1, []))
     put(19, quiet_end=28000)
     with pytest.raises(AssertionError, match="Unexpected explicit RoCE Quiet"):
         st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)

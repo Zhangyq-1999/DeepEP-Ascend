@@ -346,7 +346,9 @@ def core_rows(path, operation, batch, tail, posts=None):
                             sum(p["rows"] for p in run) != row["packed_returns"] + row["raw_returns"]):
                         raise ValueError(f"Inconsistent RoCE trace in {path}, sample {iteration}, QP {core}")
                     if layout.get("ready_pairs") and (
-                        len(run) != row["rdma_packets"] or (run and run[0]["rows"] != 1)
+                        len(run) != row["rdma_packets"]
+                        or (run and core < layout.get("prime_qps", 32) and run[0]["rows"] != 1)
+                        or (batch < 256 and any(p["rows"] != 1 for p in run))
                         or any(p["rows"] not in (1, 2) for p in run)
                         or sum(p["rows"] == 2 for p in run) != (row["helper_rows"] >> 16) & 65535
                     ):
@@ -392,10 +394,12 @@ def core_rows(path, operation, batch, tail, posts=None):
                 extra = not layout.get("auto_roce") and row["pair_count_bytes"] != 0
                 out["paired_rdma_wqes"] = row["rdma_wqes"] + int(extra)
                 if layout.get("embedded_count"):
-                    # Each active QP has one separate ticket (stripe for
-                    # short sources, directory for long ones).
+                    # Old records used a separate 32 B ticket for every
+                    # active QP. New records report the actual extra bytes.
+                    ticket = row.get("stripe_ticket_bytes", 32 * int(row["rdma_wqes"] > 0))
+                    out["stripe_ticket_bytes"] = ticket if role == "stripe" else 0
                     out["paired_wire_bytes"] = (row["rdma_payload_bytes"] + row["route_directory_bytes"] +
-                                                row["pair_count_bytes"] + 32 * int(row["rdma_wqes"] > 0))
+                                                row["pair_count_bytes"] + out["stripe_ticket_bytes"])
             if not dispatch and "udma_wqes" in fields:
                 scatter = role == "scatter"
                 # Scatter and remote reducers reuse the same trace words.
@@ -563,6 +567,7 @@ def dispatch_tails(path):
                                                  for r in rows))
             if "paired_wire_bytes" in rows[0]:
                 out["paired_wire_bytes"] = sum(int(r["paired_wire_bytes"]) for r in rows if int(r["core"]) < 8)
+                out["stripe_ticket_bytes"] = sum(int(r["stripe_ticket_bytes"]) for r in rows if int(r["core"]) < 8)
             if "pair_count_post_us" in rows[0]:
                 out.update(pair_count_post_us=latest(rows, "pair_count_post_us"),
                            pair_count_bytes=sum(int(r["pair_count_bytes"]) for r in rows),
@@ -676,6 +681,12 @@ def combine_tails(path):
                        final_first_us=edge(rows, "final_first_token_us", min),
                        final_last_us=edge(rows, "final_last_token_us"),
                        output_done_us=edge(rows, "output_done_us"))
+            writers = [r for r in rows if int(r.get("final_tokens") or 0)]
+            out["final_workers"] = len(writers)
+            out["final_rows"] = total(writers, "final_tokens")
+            out["max_final_tokens"] = max((int(r["final_tokens"]) for r in writers), default=0)
+            out["end_after_output_us"] = (float(last["end_us"]) - out["output_done_us"]
+                                           if out["output_done_us"] != "" else "")
             # Separate member sends from half returns. A core can enter
             # Final but get no ticket. Only credit tokens when the entire
             # core finished output before Quiet. Partial overlap has no per-token timestamps.

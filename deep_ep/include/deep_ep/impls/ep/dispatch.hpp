@@ -2242,7 +2242,7 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
     const uint32_t n = stripe.end - stripe.begin;
     const uint64_t offset = uint64_t(stripe.begin) * stride;
     const uint32_t bytes = (stripe.end - stripe.begin) * stride;
-    const uint64_t done = ctx.window_offset + Layout::kPrepack.done + qp * 512U + (direct ? 32U : 0U);
+    const uint64_t done = ctx.window_offset + Layout::kPrepack.done + qp * 512U;
     auto* ready = local + Layout::kPrepack.mirror - (qps - qp) * 512U;
     auto* work = st.rdma_workspace;
 #ifdef DEEPEP_EP32_STAGES
@@ -2344,7 +2344,7 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
         comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer,
                   ctx.window_offset + Layout::kSameCardPayloadOffset + offset),
                   local + Layout::kPrepackWireOffset + offset, bytes, work);
-    if (!stream) {
+    if (!stream && !direct) {
         words[0] = ctx.magic;
         words[1] = ctx.num_tokens;
         words[2] = ~ctx.magic;
@@ -2360,7 +2360,8 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
     ctx.profile->Detail(114U, bytes);
     // Include the independent directory or paired histogram PUT.
     const uint32_t countPosts = direct ? uint32_t(!qp) : uint32_t(Layout::kPairCount);
-    ctx.profile->Detail(115U, countPosts + (stream ? 2U + ep32_roce::phases : bytes ? 2U : 1U));
+    ctx.profile->Detail(106U, direct ? 0U : 32U);
+    ctx.profile->Detail(115U, countPosts + (stream ? 2U + ep32_roce::phases : uint32_t(bytes != 0U) + !direct));
 #endif
 }
 
@@ -2432,11 +2433,14 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
                 }
                 asc_copy_ub2gm_align(local + Layout::kPrepack.routeReady + worker * 32U, ticket, 1U, 32U,
                                       asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
+            }
+            // Direct stripes use the same cancellable generation as long
+            // stripes. Both carry the keep-flags marker in the first frame.
+            if (Layout::kPairCount || stream)
                 asc_vf_call<ep32_roce::FillGeneration>(dim3(32), reinterpret_cast<__ubuf__ uint32_t*>(out),
                                                        uint32_t(data.blockCount), ctx.magic);
-            }
         }
-        if (!stream)
+        if (!Layout::kPairCount && !stream)
 #endif
             ub::FillPacketFlags(out, uint32_t(data.blockCount));
         uint32_t phase = 0U;
@@ -2504,7 +2508,7 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             }
 #endif
 #ifdef DEEPEP_EP32_UDMA
-            if (!stream)
+            if (!Layout::kPairCount && !stream)
 #endif
                 ub::SetPacketMarker(out, PacketReceiveLayout::kKeepFlags);
             asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
@@ -2879,13 +2883,19 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
                 ctx.profile->Detail(93U, ctx.profile->Clock());
 #endif
                 expand_paired_counts<Layout>(ctx, ub, qp, count);
+#ifdef DEEPEP_EP32_UDMA
                 if (direct && stripe.begin != stripe.end) {
+                    // One aligned, ordered HNS WRITE per short stripe. Its
+                    // tail covers only this QP. Expert MTE and long fanout
+                    // still check every frame independently.
+                    auto* tail = local + input + uint64_t(stripe.end) * stride - 32U;
                     do {
-                        asc_copy_gm2ub_align(wire, local + plan.done + qp * 512U + 32U, 1U, 32U, 0U, 0U, false,
+                        asc_copy_gm2ub_align(wire, tail, 1U, 32U, 0U, 0U, false,
                                              asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
                         Sync<PIPE_MTE2, PIPE_S>();
-                    } while (words[0] != ctx.magic || words[2] != ~ctx.magic);
+                    } while (!ep32_roce::CurrentStripe(words[2], words[4], ctx.magic));
                 }
+#endif
             }
         }
 #ifdef DEEPEP_EP32_STAGES

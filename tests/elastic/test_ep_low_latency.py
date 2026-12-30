@@ -2146,6 +2146,7 @@ def dispatch_stage_layout(native):
         "udma_first_submit", "udma_last_submit", "udma_batches", "udma_expert_rows", "udma_mirror_runs",
         "udma_issue_ticks", "directory_wait_ticks", "directory_prefetches", "udma_quiet_begin", "udma_quiet_end",
     ]
+    fields[106] = "stripe_ticket_bytes"
     fields[107] = "rdma_quiet_begin"
     fields[108:128] = [
         "prepack_begin", "prepack_end", "stripe_ready", "rdma_first_issue",
@@ -2171,7 +2172,7 @@ def ep32_combine_stage_layout(layout):
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
-                return_supply=True, ready_pairs=True, embedded_epoch=True, auto_roce=True,
+                return_supply=True, ready_pairs=True, prime_qps=8, embedded_epoch=True, auto_roce=True,
                 fields=[names.get(key, key) for key in layout["fields"]])
 
 
@@ -3569,6 +3570,11 @@ def worker(local_rank, args):
             try:
                 if buffer is not None:
                     buffer.destroy()
+                    if args.ep32_stages:
+                        # Release graph closures before Python tears down warn_unclosed.
+                        import gc
+                        buffer = None
+                        gc.collect()
                 if control is not None:
                     control.close()
             except Exception as error:

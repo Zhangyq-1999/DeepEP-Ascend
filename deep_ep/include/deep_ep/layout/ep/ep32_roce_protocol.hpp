@@ -12,6 +12,16 @@ constexpr __aicore__ __forceinline__ uint32_t ExpandRole(uint32_t task)
     const uint32_t phase = task / qps;
     return phase < 2U ? 2U * phase : (phase == 2U ? 3U : 1U);
 }
+// The two generations are exactly representable in FP32. Their negative
+// partners cancel in the expert receiver's eight-word frame sum.
+constexpr __aicore__ __forceinline__ uint32_t GenerationWord(uint32_t half)
+{
+    return 0x47800000U | ((half & 65535U) << 7U);
+}
+constexpr __aicore__ __forceinline__ bool CurrentStripe(uint32_t low, uint32_t high, uint32_t epoch)
+{
+    return low == GenerationWord(epoch) && high == GenerationWord(epoch >> 16U);
+}
 struct Stripe { uint32_t begin, end; };
 constexpr __aicore__ __forceinline__ Stripe Partition(uint32_t tokens, uint32_t qp)
 {
@@ -76,9 +86,8 @@ constexpr __aicore__ __forceinline__ PrepackLayout PlanPrepack(EpServerDedupData
                                                                 uint32_t senders)
 {
     const uint64_t rx = data.relayOffset;
-    // Short routes end with the common QP0 ticket. Keep the first byte
-    // after it free for the separate stripe-completion records. Long
-    // routes still write disjoint segments from the front of routeRx.
+    // Short routes end with the common QP0 ticket. Long routes still
+    // write disjoint segments from the front of routeRx.
     const uint64_t routeRx = rx + uint64_t(capacity) * data.tokenStride;
     const uint64_t size = DispatchDedupAlign(capacity * 32U + 32U, 512U);
     const uint64_t done = routeRx + size - 32U;
@@ -220,9 +229,29 @@ constexpr __aicore__ __forceinline__ uint32_t ShortSender(uint32_t core, uint32_
 
 // Local relays keep full windows for UDMA aggregation. Split early and
 // late work between them instead of giving one team the entire tail.
-constexpr __aicore__ __forceinline__ uint64_t LocalRelayRows(uint32_t team)
+constexpr __aicore__ __forceinline__ uint64_t LocalRelayRows(uint32_t team, uint32_t tokens = UINT32_MAX)
 {
+    // Short sources send one MTE row at a time. Stripe the four rows
+    // of a lane over both teams without splitting any aggregated PUT.
+    if (tokens <= 32U) return 5ULL << team;
     return 0x00ff00ff00ff00ffULL << (8U * team);
+}
+constexpr __aicore__ __forceinline__ uint32_t OutputRow(uint32_t team, bool compact)
+{
+    // On compact teams 24..31 have no preceding scatter. On full teams
+    // 32..39 finish scatter without a relay. Both can start row zero.
+    if (compact) return team == 3U ? 0U : team == 4U ? 1U : 4U;
+    return team == 4U ? 0U : team + 1U;
+}
+// Keep four-row claims for throughput. In the second half of a full
+// lane take one pair per claim, never splitting a shared return footer.
+constexpr __aicore__ __forceinline__ uint32_t OutputStart(uint32_t job)
+{
+    return job < 8U ? 4U * job : 32U + 2U * (job - 8U);
+}
+constexpr __aicore__ __forceinline__ uint32_t OutputMask(uint32_t start)
+{
+    return (start < 32U ? 15U : 3U) << (start & 7U);
 }
 // After probing a younger wave, revisit the oldest pending one before
 // looking farther ahead. Every live wave still gets a turn on a stall.

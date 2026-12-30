@@ -9,13 +9,6 @@
 namespace deep_ep::ep32_roce {
 inline constexpr aclshmemx_udma_op_config_t deferRo{0U, 0U, 0U, ACLSHMEMX_UDMA_ODR_RO};
 
-// Each generation half is encoded as an exact FP32 integer in [65536,131071].
-// Opposite pairs cancel in the existing eight-word flag sum. No frame clear,
-// extra wire bytes or change to the expert receive decoder.
-constexpr __aicore__ __forceinline__ uint32_t GenerationWord(uint32_t half)
-{
-    return 0x47800000U | ((half & 65535U) << 7U);
-}
 __simt_vf__ __launch_bounds__(32) inline void FillGeneration(__ubuf__ uint32_t* words, uint32_t blocks, uint32_t epoch)
 {
     const uint32_t i = threadIdx.x;
@@ -39,7 +32,7 @@ __simt_vf__ __launch_bounds__(32) inline void Arrived(__ubuf__ uint32_t* flags, 
     if (!pending) {
         for (uint32_t b = i & 3U; b < Blocks; b += 4U) {
             const auto* f = flags + (row * Blocks + b) * 8U;
-            pending |= f[2] != GenerationWord(epoch) || f[4] != GenerationWord(epoch >> 16U);
+            pending |= !CurrentStripe(f[2], f[4], epoch);
         }
     }
     uint32_t mask = asc_ballot(pending);
