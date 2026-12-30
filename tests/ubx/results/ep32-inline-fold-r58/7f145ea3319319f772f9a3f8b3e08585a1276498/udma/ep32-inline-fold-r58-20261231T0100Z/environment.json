@@ -1,0 +1,219 @@
+{
+ "protocol": "R58",
+ "protocol_doc": "tests/ubx/PROTOCOL_EP32_INLINE_FOLD_R58.md",
+ "branch": "agent1/ep32-inline-fold-r58",
+ "commit": "7f145ea3319319f772f9a3f8b3e08585a1276498",
+ "parent_r57": "60dc31e6ac2d54d132e0c52b9975327906fa825f",
+ "results_branch": "agent1/ep32-inline-fold-r58-results",
+ "run_id": "12301659_qnahmarp",
+ "run_tag": "ep32-inline-fold-r58-20261231T0100Z",
+ "archive_dir": "tests/ubx/results/ep32-inline-fold-r58/7f145ea3319319f772f9a3f8b3e08585a1276498/udma/ep32-inline-fold-r58-20261231T0100Z/",
+ "date_start": "2026-12-31T00:58:48+08:00",
+ "date_end": "2026-12-31T01:08:42+08:00",
+ "devices": "2 nodes x 16 Ascend 950 (EP32, 56-core Cube, E640 = 20 experts/card)",
+ "network_env": "R27 SHMEM network environment; CANN /usr/local/Ascend/cann-9.2.T101; venv /data00/zyq/ep32-round5-venv; TMPDIR local",
+ "build": {
+  "source_dir": "/data00/zyq/ep32-r58-src",
+  "submodules": {
+   "third-party/shmem": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+   "third-party/deep_jit": "65f513952b8771408a19202f65e36398522db6db",
+   "third-party/fmt": "40626af88bd7df9a5fb80be7b25ac85b122d6c21",
+   "third-party/catlass": "2b4bd7cbf7e67ebab23d7d5a99d472c83f90d9a1"
+  },
+  "patch": {
+   "path": "third-party/patches/shmem-ep16-udma.patch",
+   "sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289"
+  },
+  "libshmem_sha256_build": {
+   "node0": "682a63d05aef3494209d8b393577ae224f1227f951593b43d9f6e6528b040429",
+   "node1": "682a63d05aef3494209d8b393577ae224f1227f951593b43d9f6e6528b040429"
+  },
+  "libshmem_sha256_loaded": {
+   "node0": "682a63d05aef3494209d8b393577ae224f1227f951593b43d9f6e6528b040429",
+   "node1": "682a63d05aef3494209d8b393577ae224f1227f951593b43d9f6e6528b040429"
+  },
+  "wheel_sha256": {
+   "node0": "a543dd471204757a47441f10b622a988508623aab41483c1af8b6ea26c7be97c",
+   "node1": "d0c16fe9cd92c7e8a8eaebb4d634e428db12007836cc68d24a5e184273b705b9"
+  },
+  "jit_headers": {
+   "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "682817651d3af10707f8016994bd86c65d39c2c2b9c7b412d607b0041a42f9a1",
+   "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "a8d385aef3fee0fb9b239bf22015866fbe3de75f0086b6c7a5850117cc802ca9",
+   "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+   "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "a14d12fb26903c6df0e3c169b0092159511593ed3260ca2ea818cfa59647b381",
+   "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+   "csrc/ubx/launch.hpp": "9a4aebd640d544e7e087273bb04eee33664979eaa8fdcddea473e5baa50c3815",
+   "csrc/ubx/kernels/combine_entry.h": "5efbd7e8a32bafa802d4aad21f2a69f2fa21dc373c3e526fe193ff0f45388667",
+   "csrc/ubx/kernels/combine_ep32.h": "9f9d8477a01421635c96bc5f4236bd382b5e31803319491d5f87e2f4f023ea17",
+   "csrc/ubx/kernels/combine_ep32_codec.h": "c0b82931a83aa327f5f9243b79434a43c57e3da0a3fa308d0ec67aac9c379bb2"
+  },
+  "jit_headers_node1_equal": true,
+  "loaded_libraries": {
+   "node0": {
+    "_C.cpython-311-x86_64-linux-gnu.so": "660b16d92f9332eb7b37cc6d2ec912f207e5a209f60558074acb9ab0d87fc9ab",
+    "libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+    "libshmem.so": "682a63d05aef3494209d8b393577ae224f1227f951593b43d9f6e6528b040429",
+    "aclshmem_bootstrap_config_store.so": "ae41a787de08f77f122834ecba294debab1984f9ae829cecf7c1450fa2d6e650"
+   },
+   "node1": {
+    "_C.cpython-311-x86_64-linux-gnu.so": "660b16d92f9332eb7b37cc6d2ec912f207e5a209f60558074acb9ab0d87fc9ab",
+    "libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+    "libshmem.so": "682a63d05aef3494209d8b393577ae224f1227f951593b43d9f6e6528b040429",
+    "aclshmem_bootstrap_config_store.so": "ae41a787de08f77f122834ecba294debab1984f9ae829cecf7c1450fa2d6e650"
+   }
+  },
+  "import_root_node0": "/data00/zyq/ep32-r58-tmp/ep32-inline-fold-r58-20261231T0100Z/node0/ep32-dc.L6sHyVMI",
+  "import_root_node1": "/data00/zyq/ep32-r58-tmp/ep32-inline-fold-r58-20261231T0100Z/node1/ep32-dc.ZIjwwOXm",
+  "compile_flags": "DEEPEP_NATIVE_ROCE=1 DEEPEP_NPU_ARCH=Ascend950 DEEPEP_LL_REFERENCE_PROFILE=OFF DEEPEP_EP32_UDMA=1",
+  "virtual_topology_sha256": "07cd5d92925f6fab2c1132fb1aa41a9c2367542f74973589526605a86d685212",
+  "spot_cache_lib_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250"
+ },
+ "run": {
+  "plan_cmd": "bash tests/ubx/run_ep32_r20.sh --plan 1 32 512",
+  "run_cmd": "bash tests/ubx/run_ep32_r20.sh 1 32 512",
+  "bs_order": [
+   1,
+   32,
+   512
+  ],
+  "world_size": 32,
+  "local_world": 16,
+  "config": {
+   "B": [
+    1,
+    32,
+    512
+   ],
+   "H": 4096,
+   "E": 640,
+   "K": 8,
+   "cap": 512,
+   "seed": 0,
+   "route": "normal",
+   "dtype": "bf16",
+   "dispatch": "shared_smooth_int8",
+   "modes": [
+    "clean",
+    "stages"
+   ],
+   "cold_iters": 1,
+   "warmup_iters": 0,
+   "measure_iters": 10,
+   "selected_iterations": [
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  "combine_input": "dispatch",
+  "master_port": 51371,
+  "shmem_endpoint": "tcp://<MASTER_ADDR>:51372",
+  "startup_gap_s": 0,
+  "runner_exit": {
+   "node0": 0,
+   "node1": 0
+  }
+ },
+ "lock": {
+  "path": "/data01/tiger/ep32.device.lock",
+  "node0_inode_before": "66309:173015098",
+  "node0_inode_after": "66309:173015098",
+  "node1_inode_before": "66307:159913091",
+  "node1_inode_after": "66307:159913091",
+  "node0_locked_at": "2026-12-31T00:58:31+08:00",
+  "node1_locked_at": "2026-12-31T00:58:31+08:00",
+  "launch_at": "2026-12-31T00:58:48+08:00",
+  "node0_done_at": "2026-12-31T01:08:41+08:00",
+  "node1_done_at": "2026-12-31T01:08:42+08:00",
+  "released_at": "2026-12-31T01:08:50+08:00",
+  "inode_changed": false,
+  "note": "shared flock helper with external ep32-grid; both hosts locked before launch; lock held until both node runners exited"
+ },
+ "results": {
+  "acceptance_pass": "2/6",
+  "bs": {
+   "1": {
+    "case_id": 0,
+    "correctness": "passed",
+    "operator_status": {
+     "dispatch": "passed",
+     "combine": "passed"
+    },
+    "combine_input": "dispatch",
+    "dispatch_clean_us": 32.27173125,
+    "dispatch_stages_us": 34.4757625,
+    "combine_clean_us": 33.33034375,
+    "combine_stages_us": 41.61291875,
+    "waits_verified": {
+     "dispatch": 10,
+     "combine": 10
+    }
+   },
+   "32": {
+    "case_id": 1,
+    "correctness": "passed",
+    "operator_status": {
+     "dispatch": "passed",
+     "combine": "passed"
+    },
+    "combine_input": "dispatch",
+    "dispatch_clean_us": 39.74486875,
+    "dispatch_stages_us": 42.16616875,
+    "combine_clean_us": 43.129675,
+    "combine_stages_us": 50.54413125,
+    "waits_verified": {
+     "dispatch": 10,
+     "combine": 10
+    }
+   },
+   "512": {
+    "case_id": 2,
+    "correctness": "passed",
+    "operator_status": {
+     "dispatch": "passed",
+     "combine": "passed"
+    },
+    "combine_input": "dispatch",
+    "dispatch_clean_us": 172.64910625,
+    "dispatch_stages_us": 181.9987625,
+    "combine_clean_us": 193.2799625,
+    "combine_stages_us": 205.6608,
+    "waits_verified": {
+     "dispatch": 10,
+     "combine": 10
+    }
+   }
+  },
+  "evidence": {
+   "cache.json": 384,
+   "clock_alignment.json": 384,
+   "replay_00.json": 384,
+   "stages_00.json": 192,
+   "stages_valid_json": 192
+  },
+  "clock_verified": 384,
+  "clock_fail": 0,
+  "activation_bytes": {
+   "BSBS3BS512_combine_clean": 65536,
+   "BSBS3BS512_combine_stages": 65536,
+   "BSBS3BS512_dispatch_clean": 8192,
+   "BSBS3BS512_dispatch_stages": 8192,
+   "BS3BS512_combine_clean": 2097152,
+   "BS3BS512_combine_stages": 2097152,
+   "BS3BS512_dispatch_clean": 262144,
+   "BS3BS512_dispatch_stages": 262144,
+   "BS512_combine_clean": 33554432,
+   "BS512_combine_stages": 33554432,
+   "BS512_dispatch_clean": 4194304,
+   "BS512_dispatch_stages": 4194304
+  },
+  "fold_checks": "3 BS x 32 ranks x 10 replay outputs = 960 four-source fold checks, all passed by correctness assertions"
+ },
+ "raw_paths_on_test_hosts": {
+  "merged_run_dir": "/data00/zyq/r58-merged-12301659_qnahmarp",
+  "node0_benchmark_run": "/data00/zyq/ep32-r58-src/benchmark-runs/12301659_qnahmarp",
+  "node1_benchmark_run": "/data00/zyq/ep32-r58-src/benchmark-runs/12301659_qnahmarp"
+ }
+}

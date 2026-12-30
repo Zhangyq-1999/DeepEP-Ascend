@@ -1,0 +1,109 @@
+EP32 R58 (inline-fold) checks
+run=12301659_qnahmarp tag=ep32-inline-fold-r58-20261231T0100Z commit=7f145ea3319319f772f9a3f8b3e08585a1276498
+OK   9 JIT/launch headers equal on both nodes: identical sha256 maps
+OK   loaded library hashes equal on both nodes: libshmem 682a63d0... both; kernels/_C equal
+OK   wheel sha differs per node as built: node0 a543dd47... / node1 d0c16fe9...
+OK   workers import from isolated per-run temp dirs: node0/node1 import roots under ep32-r58-tmp/<tag>/nodeX/
+OK   node0 lock inode unchanged: 66309:173015098
+OK   node1 lock inode unchanged: 66307:159913091
+OK   both nodes launched simultaneously: gap <=10s
+OK   summary.status completed: completed
+OK   summary world_size 32: 32
+OK   3 results for BS 1/32/512: 3
+OK   BS1 correctness passed: passed
+OK   BS1 combine_input=dispatch: dispatch
+OK   BS1 config H4096 E640 K8 M512 shared_smooth bf16: {"B": 1, "M": 512, "H": 4096, "num_topk": 8, "num_experts": 640, "dtype": "bf16", "do_cpu_sync": false, "fp8_scale_dtype": "int32", "smooth": "shared"}
+OK   BS1 route normal: normal
+OK   BS1 dispatch waits_verified=10: 10
+OK   BS1 dispatch profiled_replay=0: 0
+OK   BS1 combine waits_verified=10: 10
+OK   BS1 combine profiled_replay=0: 0
+OK   BS32 correctness passed: passed
+OK   BS32 combine_input=dispatch: dispatch
+OK   BS32 config H4096 E640 K8 M512 shared_smooth bf16: {"B": 32, "M": 512, "H": 4096, "num_topk": 8, "num_experts": 640, "dtype": "bf16", "do_cpu_sync": false, "fp8_scale_dtype": "int32", "smooth": "shared"}
+OK   BS32 route normal: normal
+OK   BS32 dispatch waits_verified=10: 10
+OK   BS32 dispatch profiled_replay=0: 0
+OK   BS32 combine waits_verified=10: 10
+OK   BS32 combine profiled_replay=0: 0
+OK   BS512 correctness passed: passed
+OK   BS512 combine_input=dispatch: dispatch
+OK   BS512 config H4096 E640 K8 M512 shared_smooth bf16: {"B": 512, "M": 512, "H": 4096, "num_topk": 8, "num_experts": 640, "dtype": "bf16", "do_cpu_sync": false, "fp8_scale_dtype": "int32", "smooth": "shared"}
+OK   BS512 route normal: normal
+OK   BS512 dispatch waits_verified=10: 10
+OK   BS512 dispatch profiled_replay=0: 0
+OK   BS512 combine waits_verified=10: 10
+OK   BS512 combine profiled_replay=0: 0
+OK   evidence cache.json count 384: 384
+OK   evidence clock_alignment.json count 384: 384
+OK   evidence replay_00.json count 384: 384
+OK   evidence stages_00.json count 192: 192
+OK   all stages_00.json valid JSON: 192
+OK   384/384 clock alignment records verified: verified 384 fail 0
+OK   cache mode full on 384/384: {"full": 384}
+OK   activation refill bytes 0_dispatch_clean == 8192: min=8192 max=8192
+OK   activation refill bytes 0_dispatch_stages == 8192: min=8192 max=8192
+OK   activation refill bytes 0_combine_clean == 65536: min=65536 max=65536
+OK   activation refill bytes 0_combine_stages == 65536: min=65536 max=65536
+OK   activation refill bytes 1_dispatch_clean == 262144: min=262144 max=262144
+OK   activation refill bytes 1_dispatch_stages == 262144: min=262144 max=262144
+OK   activation refill bytes 1_combine_clean == 2097152: min=2097152 max=2097152
+OK   activation refill bytes 1_combine_stages == 2097152: min=2097152 max=2097152
+OK   activation refill bytes 2_dispatch_clean == 4194304: min=4194304 max=4194304
+OK   activation refill bytes 2_dispatch_stages == 4194304: min=4194304 max=4194304
+OK   activation refill bytes 2_combine_clean == 33554432: min=33554432 max=33554432
+OK   activation refill bytes 2_combine_stages == 33554432: min=33554432 max=33554432
+OK   four-source fold checks 960: 3 BS x 32 ranks x 10 replay outputs; correctness passed and waits_verified=10
+OK   BS1 dispatch active_qps == 1 on 160/160: mean=1.000000 min=1.0 max=1.0
+OK   BS1 dispatch paired_wqes == 2 on 160/160: mean=2.000000 min=2.0 max=2.0
+OK   BS1 dispatch paired_wire_bytes == 5120 on 160/160: mean=5120.000000 min=5120.0 max=5120.0
+OK   BS1 dispatch local_route_bytes == 704 on 160/160: mean=704.000000 min=704.0 max=704.0
+OK   BS1 dispatch quantized_rows == 1 on 160/160: mean=1.000000 min=1.0 max=1.0
+OK   BS1 dispatch explicit_roce_quiets=0: 0.0
+OK   BS32 dispatch active_qps == 8 on 160/160: mean=8.000000 min=8.0 max=8.0
+OK   BS32 dispatch paired_wqes == 9 on 160/160: mean=9.000000 min=9.0 max=9.0
+OK   BS32 dispatch paired_wire_bytes == 148992 on 160/160: mean=148992.000000 min=148992.0 max=148992.0
+OK   BS32 dispatch local_route_bytes == 8192 on 160/160: mean=8192.000000 min=8192.0 max=8192.0
+OK   BS32 dispatch quantized_rows == 32 on 160/160: mean=32.000000 min=32.0 max=32.0
+OK   BS32 dispatch explicit_roce_quiets=0: 0.0
+OK   BS512 dispatch active_qps == 8 on 160/160: mean=8.000000 min=8.0 max=8.0
+OK   BS512 dispatch paired_wqes == 48 on 160/160: mean=48.000000 min=48.0 max=48.0
+OK   BS512 dispatch paired_wire_bytes == 2386176 on 160/160: mean=2386176.000000 min=2386176.0 max=2386176.0
+OK   BS512 dispatch local_route_bytes == 0 on 160/160: mean=0.000000 min=0.0 max=0.0
+OK   BS512 dispatch quantized_rows == 512 on 160/160: mean=512.000000 min=512.0 max=512.0
+OK   BS512 dispatch explicit_roce_quiets=0: 0.0
+OK   BS512 three-phase rdma_phase0_post_us present on 160/160: mean=14.6676 n=160
+OK   BS512 three-phase rdma_phase1_post_us present on 160/160: mean=17.7854 n=160
+OK   BS512 three-phase rdma_phase2_post_us present on 160/160: mean=19.7843 n=160
+OK   BS1 combine return_wqes_eq_single: True
+OK   BS1 combine return_wqes_eq_owner_rows: True
+OK   BS1 combine single_eq_owner_rows: True
+OK   BS1 combine pair_posts_all_zero: True
+OK   BS1 combine solo_rows_all_zero: True
+OK   BS1 combine explicit_roce_quiets_zero: True
+OK   BS32 combine return_wqes_eq_single: True
+OK   BS32 combine return_wqes_eq_owner_rows: True
+OK   BS32 combine single_eq_owner_rows: True
+OK   BS32 combine pair_posts_all_zero: True
+OK   BS32 combine solo_rows_all_zero: True
+OK   BS32 combine explicit_roce_quiets_zero: True
+OK   BS512 combine return_wqes_eq_single: True
+OK   BS512 combine return_wqes_eq_owner_rows: True
+OK   BS512 combine single_eq_owner_rows: True
+OK   BS512 combine pair_posts_all_zero: True
+OK   BS512 combine solo_rows_all_zero: True
+OK   BS512 combine explicit_roce_quiets_zero: True
+OK   roce_posts rows=1 for every request: all rows=1
+OK   roce_posts counts BS1/32/512 = 160/5115/81790: {"1": 160, "32": 5115, "512": 81790}
+OK   BS512 max 16 rows per QP per card-iter: {"1": 1, "32": 1, "512": 16}
+OK   roce_posts count == return_wqes on 160/160 each BS: {"1": "160/160", "32": "160/160", "512": "160/160"}
+OK   final_rows == valid length on 160/160 each BS: final_rows constant 1/32/512 for BS1/32/512
+OK   acceptance BS1 dispatch fail: clean=32.2717 target=31.462 margin=0.8097
+OK   acceptance BS1 combine fail: clean=33.3303 target=30.324 margin=3.0063
+OK   acceptance BS32 dispatch fail: clean=39.7449 target=36.417 margin=3.3279
+OK   acceptance BS32 combine fail: clean=43.1297 target=39.341 margin=3.7887
+OK   acceptance BS512 dispatch pass: clean=172.6491 target=203.713 margin=-31.0639
+OK   acceptance BS512 combine pass: clean=193.2800 target=200.0 margin=-6.7200
+
+
+SUMMARY 104/104 OK

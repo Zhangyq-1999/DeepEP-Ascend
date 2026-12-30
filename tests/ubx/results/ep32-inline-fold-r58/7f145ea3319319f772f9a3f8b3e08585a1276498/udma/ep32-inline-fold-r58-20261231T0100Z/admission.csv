@@ -1,0 +1,7 @@
+bs,operator,input_source,correctness,clean_mean_us,target_us,margin_us,target_pass,admission,reason
+1,dispatch,benchmark_dispatch,passed,32.2717,31.462,0.8097,fail,fail,clean mean not strictly below target (+0.8097 us)
+1,combine,dispatch,passed,33.3303,30.324,3.0063,fail,fail,clean mean not strictly below target (+3.0063 us)
+32,dispatch,benchmark_dispatch,passed,39.7449,36.417,3.3279,fail,fail,clean mean not strictly below target (+3.3279 us)
+32,combine,dispatch,passed,43.1297,39.341,3.7887,fail,fail,clean mean not strictly below target (+3.7887 us)
+512,dispatch,benchmark_dispatch,passed,172.6491,203.713,-31.0639,pass,pass,
+512,combine,dispatch,passed,193.2800,200.0,-6.7200,pass,pass,
