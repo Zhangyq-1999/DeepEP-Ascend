@@ -1224,7 +1224,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     put(19, init_done=3000, helper_begin=raw_post - (1 << 64), push_end=3,
         expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 4,
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
-    put(19, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
+    put(19, merged_returns=1, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
         helper_rows=1 << 16, push_begin=14336, partial_send_first=23000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
         half_sent0=13500, first_wqe=23000, last_wqe=23000, udma_issue_ticks=1200)
@@ -1245,6 +1245,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     post, = posts
     assert post["post_us"] == 22 and post["codec_stall_us"] == 0.4 and post["payload_bytes"] == 14336
     assert post["wave"] == 2
+    assert cores[19]["return_input_prefetches"] == 1 and cores[19]["merged_returns"] == 0
     assert cores[40]["solo_rows"] == 2 and cores[40]["solo_first_us"] == 5
     assert cores[40]["solo_last_us"] == 6.9 and cores[40]["streamed_first_us"] == ""
     assert cores[19]["helper_begin_us"] == "" and cores[19]["fm_bytes"] == 0
@@ -1271,6 +1272,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     tail, = reporter["combine_tails"](path)
     assert tail["active_qps"] == tail["return_qps"] == 1
     assert tail["solo_rows"] == 2 and tail["solo_payload_bytes"] == 16384 and tail["solo_sqs"] == 1
+    assert tail["return_input_prefetches"] == 1
     assert tail["combined_first_us"] == 5 and tail["combined_last_us"] == 22
     assert tail["combined_payload_bytes"] == 16384 + 14336
     assert cores[19]["expert_read_bytes"] == 0 and cores[33]["expert_read_bytes"] == 32768

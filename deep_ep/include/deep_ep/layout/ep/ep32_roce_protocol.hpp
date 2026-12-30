@@ -136,12 +136,11 @@ constexpr __aicore__ __forceinline__ uint32_t LaneRows(uint32_t bs, uint32_t qp)
     const uint32_t tail = bs % 64U, first = qp * 8U;
     return bs / 64U * 8U + (tail <= first ? 0U : tail - first < 8U ? tail - first : 8U);
 }
-// Give the local relay an early start but put remote W2 ahead of the
-// per-row local W0 direct sends. Then interleave the two streams.
+// Two remote waves prime the inter-host path. Interleave a local wave
+// before the next remote wave so neither local half starves behind W7.
 // Both the compressor and the SQ owner visit buckets in this order.
 constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
 {
-    if (g >= 5U && g <= 7U) return g == 7U ? 3U : g + 3U;
     const uint32_t pair = g >> 1U;
     const uint32_t bucket = pair == 0U || pair == 15U ? pair :
                             (pair & 1U) ? pair + 1U : pair - 1U;
@@ -246,10 +245,8 @@ struct ReduceLayout {
     static constexpr uint64_t routeFlag = routes + 4ULL * qps * planStride;
     static constexpr uint64_t tx = routeFlag + 4ULL * qps * 32U;
     static constexpr uint64_t rx = tx + rows * raw;
-    // The owner packs variable-size runs starting at its own cursor.
-    // Solo returns must never alias a run even if its first slot is empty.
-    static constexpr uint64_t soloRx = rx + rows * raw;
-    static constexpr uint64_t txFlag = soloRx + rows * raw;
+    // Single-hit and paired senders own disjoint tokens in one receive bank.
+    static constexpr uint64_t txFlag = rx + rows * raw;
     static constexpr uint64_t rxFlag = txFlag + rows * 32U;
     // Raw rows keep their original slot. The dense region contains only
     // encodable rows, in (token,K) order, for one producer and one wave.
@@ -296,8 +293,7 @@ struct Lane {
     constexpr __aicore__ __forceinline__ uint32_t index(uint32_t j) const {
         return token(j) * slices + part;
     }
-    // Up to four interleaved tokens per QP for a short source. Keep their
-    // return slots together without changing expert, half or output indices.
+    // Keep the short-source tags contiguous for a single receive snapshot.
     constexpr __aicore__ __forceinline__ uint32_t ReturnSlot(uint32_t j) const {
         return step == qps ? first * (32U / qps) + j : index(j);
     }

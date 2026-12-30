@@ -51,9 +51,8 @@ static void returnSchedule() {
         unsigned g = MemberOrder(step);
         assert(g < 32 && !(visited & (1U << g)));
         visited |= 1U << g;
-        constexpr unsigned start[] = {0,1,4,5,2,8,9,3,6,7};
-        if (step < 10) assert(g == start[step]);
-        if (g >= 4) assert(visited & (1U << (g - 4U)));
+        constexpr unsigned order[] = {0,4,2,8,6,12,10,16,14,20,18,24,22,28,26,30};
+        assert(g == order[step / 2] + step % 2);
     }
     assert(visited == UINT32_MAX);
     // Complete, exclusive ownership. For relay and owner rows in
@@ -109,8 +108,8 @@ static void returnSchedule() {
         }
         assert(visitedWaves == live);
     }
-    // Delayed rows may be packed later than higher row IDs. Physical
-    // offsets must still point to distinct, consecutive reservations.
+    // Both one-hop and paired returns keep their original slots even
+    // when a higher token becomes ready before an earlier token.
     std::mt19937 rng(29);
     for (unsigned bs = 0; bs <= 512; ++bs) {
         std::array<bool, ReduceLayout::rows> slots{};
@@ -151,23 +150,20 @@ static void returnSchedule() {
                 for (uint64_t todo = group; todo;) {
                     uint64_t ready = todo & ((uint64_t(rng()) << 32) | rng());
                     if (!ready) ready = todo;
-                    const unsigned j = __builtin_ctzll(ready), first = j & ~7U;
-                    unsigned rows = (ready >> first) & 255U;
-                    unsigned pos = first + ReturnStart(lane.count, team) + __builtin_popcount(unsigned((group ^ todo) >> first) & 255U);
-                    const unsigned head = lane.ReturnSlot(pos);
-                    const unsigned limit = todo == group ? 1U : 2U;
-                    for (unsigned i = 0; rows && i < limit; ++i, rows &= rows - 1U) {
-                        const unsigned at = pos++;
-                        assert(head + i == lane.ReturnSlot(at));
-                        assert(at < lane.count && !(used & (1ULL << at)));
-                        assert(lane.token(at) < bs);
-                        used |= 1ULL << at;
-                        todo &= ~(1ULL << (first + __builtin_ctz(rows)));
-                    }
+                    const unsigned j = __builtin_ctzll(ready);
+                    const auto slot = lane.ReturnSlot(j);
+                    const auto token = lane.token(j);
+                    assert(token < bs && !(used & (1ULL << j)));
+                    assert(slot == (bs <= 32 ? (token & 7U) * 4U + token / 8U : token));
+                    const unsigned frames = bs <= 32 ? 0U : 12U + rng() % 4U;
+                    const auto format = RunFormat(RunField(j, frames), j);
+                    assert(RowBytes(format, 4096) == (frames ? frames * 512U : 8192U));
+                    used |= 1ULL << j;
+                    todo &= ~(1ULL << j);
                 }
             }
             assert(relayCoverage == live);
-            assert(seen == valid && __builtin_popcountll(used) == __builtin_popcountll(valid));
+            assert(seen == valid && used == valid);
         }
     }
 }
@@ -294,37 +290,21 @@ static void scheduling() {
             assert((owner ^ (8 * (role & 1))) == (src ^ (role >= 2 ? 16 : 0)));
         }
     }
-    // Replay all 6^8 length combinations in reverse arrival order. A
-    // missing, masked or merged-interior slot has no separate signal.
+    // All 6^8 combinations, including holes. Each arriving tag releases
+    // exactly one fixed slot regardless of the other lengths.
     for (unsigned code = 0; code < 1679616; ++code) {
         constexpr unsigned alphabet[] = {0, 1, 12, 13, 14, 15};
         unsigned type[8], digits = code;
         for (auto& value : type) { value = alphabet[digits % 6]; digits /= 6; }
-        for (unsigned limit = 1; limit <= 3; ++limit) {
-            unsigned tag[8]{}, offset[8]{};
-            for (unsigned start = 0; start < 8;) {
-                if (!type[start]) { ++start; continue; }
-                unsigned j = start, dst = start * ReduceLayout::raw;
-                while (j < 8 && type[j] && j - start < limit) {
-                    offset[j] = dst;
-                    tag[start] |= RunField(j, type[j] == 1 ? 0 : type[j]);
-                    dst += type[j] == 1 ? 8192 : type[j] * 512;
-                    ++j;
-                }
-                assert(dst <= j * ReduceLayout::raw);
-                start = j;
-            }
-            unsigned formats = 0;
-            for (unsigned start = 8; start-- > 0;) {
-                assert(!(formats & tag[start]));
-                formats |= tag[start];
-                unsigned cursor = start * ReduceLayout::raw;
-                for (unsigned i = start; i < 8 && RunFormat(tag[start], i); ++i) {
-                    assert(cursor == offset[i]);
-                    cursor += RowBytes(RunFormat(tag[start], i), bf16Hidden);
-                }
-            }
-            for (unsigned i = 0; i < 8; ++i) assert(RunFormat(formats, i) == type[i]);
+        unsigned formats = 0U, ready = 0U;
+        for (unsigned i = 8; i-- > 0;) {
+            if (!type[i]) continue;
+            const unsigned tag = RunField(i, type[i] == 1 ? 0 : type[i]);
+            assert(!(formats & tag));
+            formats |= tag;
+            ready |= 1U << i;
+            assert(RunMask(formats) == ready && RunFormat(formats, i) == type[i]);
+            assert(RowBytes(type[i], bf16Hidden) <= ReduceLayout::raw);
         }
     }
     for (unsigned bytes = 5704; bytes <= 5704 + 4096; ++bytes) {
@@ -396,7 +376,7 @@ static void singleHostReturns() {
         const auto lane = SourceLane(512, (t >> 3U) & 7U);
         const unsigned j = t / 64U * 8U + t % 8U;
         assert(lane.ReturnSlot(j) == t && RunFormat(RunField(t, 0), j) == 1U);
-        assert(L::rx + (L::rows + t + 1U) * L::raw <= L::txFlag);
+        assert(L::rx + (t + 1U) * L::raw <= L::txFlag);
     }
 }
 int main() {

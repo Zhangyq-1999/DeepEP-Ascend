@@ -407,6 +407,10 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out["shared_index_bytes"] = row["partial_begin"] if scatter else 0
                     if layout.get("overlap_returns"):
                         direct_returns(out, row, role, core, len(records), stamp, cycles)
+                        ahead = layout.get("single_returns") and role == "remote_reduce"
+                        out["return_input_prefetches"] = row["merged_returns"] if ahead else 0
+                        if ahead:
+                            out["merged_returns"] = 0
                         yield out
                         continue
                     out["incremental_steps"] = row["scatter_read_end_or_prefix_steps"] if not final else 0
@@ -595,6 +599,7 @@ def combine_tails(path):
                        last_core_quiet_us=last["quiet_end_us"],
                        remote_last_submit_us=edge(rows, "remote_member_last_submit_us"),
                        local_first_submit_us=edge(rows, "local_member_first_submit_us", min),
+                       return_input_prefetches=total(owners, "return_input_prefetches"),
                        solo_rows=total(rows, "solo_rows"),
                        solo_first_us=edge(rows, "solo_first_us", min),
                        solo_last_us=edge(rows, "solo_last_us"),
