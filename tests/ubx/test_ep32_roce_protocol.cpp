@@ -554,7 +554,54 @@ static void embeddedEpoch() {
     }
 }
 
+// Dispatch writes per-expert source prefixes. Check that splitting on
+// host boundaries preserves every physical row even with empty experts.
+template<unsigned Experts>
+static void checkHostSlices() {
+    struct Prefix {
+        unsigned ends[2 * Experts];
+        unsigned GetValue(unsigned i) const { assert(i < 2 * Experts); return ends[i]; }
+    } prefix{};
+    std::mt19937 rng(4096 + Experts);
+    for (unsigned sample = 0; sample < 192; ++sample) {
+        std::vector<unsigned> source;
+        unsigned counts[2]{};
+        for (unsigned i = 0; i < 2 * Experts; ++i) {
+            unsigned n = sample < 2 ? (i % 2 == sample ? 1024 : 0) :
+                         sample < 4 ? (i == sample ? 8192 : 0) :
+                         sample < 8 ? 0 : (rng() % 3 ? rng() % 384 : 0);
+            counts[i % 2] += n;
+            source.insert(source.end(), n, i % 2);
+            prefix.ends[i] = source.size();
+        }
+        for (unsigned host : {0U, 1U}) {
+            std::vector<unsigned> visits(source.size());
+            const unsigned lanes = 24U + rng() % 33;
+            const unsigned local = lanes - (lanes + 2) / 3;
+            for (unsigned lane = 0; lane < lanes; ++lane) {
+                for (unsigned h : {host ^ 1U, host}) {
+                    const unsigned workers = h == host ? local : lanes;
+                    const auto range = HostRows<Experts>(prefix, h, lane, workers, counts[h]);
+                    assert(range.begin <= range.end && range.end <= source.size());
+                    unsigned active = 0;
+                    for (unsigned i = range.begin; i < range.end; ++i) {
+                        if (source[i] != h) continue;
+                        ++visits[i];
+                        assert(visits[i] == 1);
+                        ++active;
+                    }
+                    const auto expected = lane < workers ? Producer(counts[h], lane, workers) : Stripe{};
+                    assert(active == expected.end - expected.begin);
+                }
+            }
+            for (unsigned v : visits) assert(v == 1);
+        }
+    }
+}
+
 int main() {
+    checkHostSlices<20>();
+    checkHostSlices<12>();
     shortTeam();
     embeddedEpoch();
     embeddedPairs();

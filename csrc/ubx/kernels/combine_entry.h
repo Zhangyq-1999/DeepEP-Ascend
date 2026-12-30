@@ -32,7 +32,7 @@ __aicore__ inline void CombinePut(
         if (args->rankSize == 32 && args->reserved0 == 16 && sourceIds != nullptr &&
             td->dtype == UbxDispatch::DISPATCH_DEDUP_DATA_TYPE_BFP16 && td->numMaxTokensPerRank <= 512U &&
             AscendC::GetBlockNum() > 32U) {
-            UbxCombine::Ep32::PairedReduce<Experts, Profile> paired;
+            UbxCombine::Ep32::PairedReduce<Experts, Profile, UbBytes> paired;
             paired.Run(args, expert, destination, counts, weights, sourceIds, output, td->bs, rowLimit, magic, &profiler, relay, td->numMaxTokensPerRank);
             profiler.Mark(UbxCombineProfile::end);
             profiler.Save();

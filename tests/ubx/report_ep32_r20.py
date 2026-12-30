@@ -473,6 +473,15 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out["paired_wire_bytes"] = (row["rdma_payload_bytes"] + row["route_directory_bytes"] +
                                                 row["pair_count_bytes"] + out["stripe_ticket_bytes"])
             if not dispatch and layout.get("wire_reference"):
+                if layout.get("wire_stream"):
+                    # The framed path doesn't exchange routes. Count complete
+                    # register pairs separately from cross-host WRITE runs.
+                    word = row["route_wait_ticks"]
+                    out.update(fused_pairs=word & 65535, single_inputs=(word >> 16) & 65535,
+                               posts_after_prefetch=word >> 32, route_wait_ticks_us=0,
+                               local_half_begin_us=out["member_ready_first_us"],
+                               local_half_end_us=out["member_ready_last_us"])
+                    out["member_ready_first_us"] = out["member_ready_last_us"] = ""
                 qp = role == "remote_reduce"
                 # Gather owns the timestamp slots and the two repurposed push words.
                 out.update(direct_qp=int(qp), return_runs_1=row["rdma_packets"], return_runs_2=0,
@@ -802,6 +811,11 @@ def combine_tails(path):
                        member_helper_ns_per_row=1000 * core_us / attempts if attempts else "",
                        member_helper_first_publish_us=edge(helpers, "helper_first_publish_us", min),
                        udma_wqes=total(rows, "udma_wqes"), udma_bytes=total(rows, "udma_bytes"))
+            if "fused_pairs" in rows[0]:
+                for field in ("fused_pairs", "single_inputs", "posts_after_prefetch"):
+                    out[field] = total(rows, field)
+                out["local_half_begin_us"] = edge(rows, "local_half_begin_us", min)
+                out["local_half_end_us"] = edge(rows, "local_half_end_us")
             if "partial_spills" in rows[0]:
                 for field in ("partial_spills", "incremental_steps", "member_rows", "partial_tokens",
                               "half_single", "half_payload_bytes", "fm_bytes", "clos_bytes"):

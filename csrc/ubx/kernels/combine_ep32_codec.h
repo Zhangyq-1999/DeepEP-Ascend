@@ -275,9 +275,7 @@ __simd_callee__ inline void DecodeBody(__ubuf__ uint8_t* packet, __ubuf__ float*
 }
 // The stash is in the last frame. Restore the displaced words in
 // registers in the same VF that decodes the row and consumes the gate.
-template <bool First, bool Last>
-__simd_vf__ inline void ConsumeWire(__ubuf__ uint8_t* packet, __ubuf__ float* sum, float gate,
-                                    uint32_t frames, __ubuf__ uint16_t* result)
+__simd_callee__ inline void RestoreWire(__ubuf__ uint8_t* packet, uint32_t frames)
 {
     auto* words = reinterpret_cast<__ubuf__ uint32_t*>(packet);
     const auto all = asc_create_mask_b32(PAT_ALL);
@@ -289,6 +287,12 @@ __simd_vf__ inline void ConsumeWire(__ubuf__ uint8_t* packet, __ubuf__ float* su
     auto saved = asc_gather(words, asc_add_scalar(u, frames * 126U, all), valid);
     asc_mem_bar(VLD_VST);
     asc_scatter(words, saved, asc_add_scalar(offset, 126U, all), valid);
+}
+template <bool First, bool Last>
+__simd_vf__ inline void ConsumeWire(__ubuf__ uint8_t* packet, __ubuf__ float* sum, float gate,
+                                    uint32_t frames, __ubuf__ uint16_t* result)
+{
+    RestoreWire(packet, frames);
     asc_mem_bar(VST_VLD);
     asc_mem_bar(VST_LD);
     DecodeBody<First, false, Last>(packet, sum, gate, frames != rawFrames, result);
@@ -365,6 +369,28 @@ __simd_callee__ inline void DecodePairBody(__ubuf__ uint8_t* a, __ubuf__ uint8_t
         DecodeFoldTwo128<First, Final>(accum + col, aLeft, bLeft, weightA, weightB, out, col);
         DecodeFoldTwo128<First, Final>(accum + col + 128U, aRight, bRight, weightA, weightB, out, col + 128U);
     }
+}
+__simd_vf__ inline void RestoreWirePair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, uint32_t frames)
+{
+    // Equal frame counts share both index vectors. Read the two
+    // trailers before restoring either packet's displaced words.
+    const auto mask = asc_create_mask_b32(PAT_ALL);
+    auto seq = asc_arange(int32_t(0));
+    const auto u = reinterpret_cast<vector_uint32_t&>(seq);
+    const auto valid = asc_lt_scalar(u, 2U * (frames - 1U), mask);
+    const auto chunk = asc_shiftright_scalar(u, uint16_t(1), mask);
+    const auto index = asc_add(asc_mul_scalar(chunk, 128U, mask), asc_and(u, asc_duplicate_scalar(1U), mask), mask);
+    const auto offset = asc_add_scalar(index, 126U, mask);
+    const auto saved = asc_add_scalar(u, frames * 126U, mask);
+    auto* left = reinterpret_cast<__ubuf__ uint32_t*>(a);
+    auto* right = reinterpret_cast<__ubuf__ uint32_t*>(b);
+    auto la = asc_gather(left, saved, valid);
+    auto lb = asc_gather(right, saved, valid);
+    asc_mem_bar(VLD_VST);
+    asc_scatter(left, la, offset, valid);
+    asc_scatter(right, lb, offset, valid);
+    asc_mem_bar(VST_VLD);
+    asc_mem_bar(VST_LD);
 }
 template <bool PackedA, bool PackedB, bool First>
 __simd_vf__ inline void DecodeAddPair(__ubuf__ uint8_t* a, __ubuf__ uint8_t* b, __ubuf__ float* accum, float wa,

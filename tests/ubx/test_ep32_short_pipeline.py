@@ -540,10 +540,12 @@ template<class T> struct DataCopyPadExtParams {bool pad; unsigned a,b,c;};
 enum class HardEvent { MTE2_S,S_MTE2,V_MTE2,MTE3_V };
 template<HardEvent> void Fence(){}
 template<HardEvent> void WaitFlag(unsigned){}
-namespace prof { enum tag {role,route_arrive,partial_begin,partial_end,source_begin,output_done}; }
+namespace prof { enum tag {role,route_arrive,partial_begin,partial_end,source_begin,output_done,
+                             member_ready_first,member_ready_last}; }
 struct Stats { void Mark(prof::tag){} void Set(prof::tag,unsigned){} };
 struct Schedule {
     unsigned core, lengths_[4], visits[4][512], offsets[64], capacity_=512, folds_=0;
+    unsigned loads[56][4];
     unsigned readLive_=0, outputLive_=0, outputTurn_=0, scatter, team;
     static constexpr unsigned listMax=32;
     unsigned GetBlockIdx(){return core;}
@@ -568,6 +570,7 @@ struct Schedule {
         assert(t<lengths_[role] && count<32 && j<32);
         assert(offsets[PlanRow(role,j).id]==wire::FoldRow(capacity_,role,lengths_[role],t));
         assert(!visits[role][t]++);
+        ++loads[core][role];
         if(role==2) assert(core==t%32 && j<16);
         ++count;
     }
@@ -579,14 +582,22 @@ struct Schedule {
     model += "\n".join(line for line in schedule.splitlines()
                        if "scratch_ =" not in line and "status_ =" not in line)
     model += r"""
-    void check(unsigned a,unsigned b,unsigned c,unsigned d) {
+    void check(unsigned a,unsigned b,unsigned c,unsigned d,unsigned rows=0) {
         lengths_[0]=a; lengths_[1]=b; lengths_[2]=c; lengths_[3]=d;
         std::memset(visits,0,sizeof visits);
+        std::memset(loads,0,sizeof loads);
         team=56-std::min(32u,std::max(c,d));
         scatter=0;
         for(core=0;core<56;++core) {
             std::memset(offsets,0xff,sizeof offsets);
-            PairSchedule(0);
+            PairSchedule(rows);
+            if(rows+a+b+d<=team){
+                unsigned active=0;
+                for (unsigned r=0;r<4;++r) active+=loads[core][r];
+                assert(active<=1);
+                if(core>=56-team && core<56-team+rows) assert(!active);
+            }
+            if(b>56) assert(loads[core][1]>=b/56 && loads[core][1]<=(b+55)/56);
         }
         assert(scatter==team);
         for(unsigned r=0;r<4;++r)
@@ -597,6 +608,8 @@ int main(){
     Schedule s;
     for(unsigned n=0;n<=512;++n){
         s.check(n,n,n,n);
+        s.check(n,n,n,n,8*n);
+        if(n<=56) for(unsigned r=0;r<=56;++r) s.check(n,n/2,n/3,n/4,r);
         for(unsigned m=0;m<=32;++m) s.check(512-n,n,m,m/2);
         s.check(1,512,n,512-n);
     }

@@ -1303,6 +1303,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     original = [record.copy() for record in records]
     records[19][fields.index("same_host_peer_mte_bytes")] = 6144
     records[19][fields.index("local_mte_bytes")] = 1
+    put(19, member_ready_first=24000, member_ready_last=29000,
+        route_wait_ticks=(1 << 32) | (5 << 16) | 7)
     put(32, role=4, members_pushed=8, packed_members=6, raw_members=2, partial_tokens=1,
         same_host_peer_mte_bytes=8704, final_tokens=1, output_done=28000)
     sample_path = tmp_path / "wire.json"
@@ -1316,6 +1318,9 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     wire_csv = tmp_path / "wire.csv"
     reporter["write_rows"](wire_csv, wire_cores)
     framed, = reporter["combine_tails"](wire_csv)
+    assert framed["fused_pairs"] == 7 and framed["single_inputs"] == 5
+    assert framed["posts_after_prefetch"] == 1
+    assert framed["local_half_begin_us"] == 23 and framed["local_half_end_us"] == 28
     assert framed["half_payload_bytes"] == 14848 and framed["half_single"] == 1
     assert framed["partial_tokens"] == 2 and framed["partial_spills"] == 1
     assert framed["single_posts"] == 2 and framed["pair_posts"] == 0
