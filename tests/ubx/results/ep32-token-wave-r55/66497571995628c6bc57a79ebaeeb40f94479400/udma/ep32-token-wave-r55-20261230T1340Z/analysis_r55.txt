@@ -1,0 +1,85 @@
+=== R55 analysis ===
+summary status completed world 32 case_count 3 result_count 3
+case B1 correctness passed combine_input dispatch operator_status {'dispatch': 'passed', 'combine': 'passed'} errors {}
+  dispatch B1 mean=32.8815 fastest=31.6394 slowest=33.6174 spread=1.9780 target<31.4620 margin=+1.4195 FAIL stages=34.5403 R54=32.6620 d54=+0.2195 R52ref=32.8014 dRef=+0.0801 R52seven=32.7777 dSeven=+0.1038
+  combine  B1 mean=34.3134 fastest=31.9272 slowest=36.5466 spread=4.6194 target<30.3240 margin=+3.9894 FAIL stages=42.6117 R54=34.0082 d54=+0.3052 R52ref=37.7048 dRef=-3.3914 R52seven=45.8967 dSeven=-11.5833
+  BS1 D+C=67.1949
+case B32 correctness passed combine_input dispatch operator_status {'dispatch': 'passed', 'combine': 'passed'} errors {}
+  dispatch B32 mean=42.9366 fastest=41.8372 slowest=43.8990 spread=2.0618 target<36.4170 margin=+6.5196 FAIL stages=44.8273 R54=43.1157 d54=-0.1791 R52ref=42.9283 dRef=+0.0083 R52seven=43.2530 dSeven=-0.3164
+  combine  B32 mean=43.9146 fastest=42.5404 slowest=45.2728 spread=2.7324 target<39.3410 margin=+4.5736 FAIL stages=52.0167 R54=43.4018 d54=+0.5128 R52ref=43.8032 dRef=+0.1114 R52seven=58.2165 dSeven=-14.3019
+  BS32 D+C=86.8513
+case B512 correctness passed combine_input dispatch operator_status {'dispatch': 'passed', 'combine': 'passed'} errors {}
+  dispatch B512 mean=172.1641 fastest=167.9478 slowest=176.7842 spread=8.8364 target<203.7130 margin=-31.5489 PASS stages=180.9895 R54=172.4884 d54=-0.3243 R52ref=171.9900 dRef=+0.1741 R52seven=172.4573 dSeven=-0.2932
+  combine  B512 mean=193.5074 fastest=188.9488 slowest=199.5842 spread=10.6354 target<200.0000 margin=-6.4926 PASS stages=206.4984 R54=201.2590 d54=-7.7516 R52ref=246.4946 dRef=-52.9872 R52seven=255.2666 dSeven=-61.7592
+  BS512 D+C=365.6715
+targets_met=2/6
+
+=== dispatch stage means (tail, 160 card-iterations) ===
+BS1: route_first_post_us=4.6817 paired_route_seen_us=18.7389 pair_count_forward_us=19.0724 receive_count_end_us=24.2531 prefix_ready_us=26.5165 rx_last_output_us=30.9766 end_us=31.6563 fold_issue_max_us=1.0900 receive_buffers_ready_us=27.8209 direct_fanout_end_us=26.0345 prefix_join_end_us=24.2592
+BS32: route_first_post_us=4.9702 paired_route_seen_us=19.6695 pair_count_forward_us=19.9996 receive_count_end_us=24.7854 prefix_ready_us=27.1564 rx_last_output_us=41.1413 end_us=41.9325 fold_issue_max_us=1.0193 receive_buffers_ready_us=28.8975 direct_fanout_end_us=35.5924 prefix_join_end_us=24.7915
+BS512: route_first_post_us=11.5920 paired_route_seen_us=27.8392 pair_count_forward_us=28.1586 receive_count_end_us=34.2263 prefix_ready_us=36.6069 rx_last_output_us=164.3693 end_us=178.0231 fold_issue_max_us=0.8697 receive_buffers_ready_us=38.6366 paired_first_arrive_us=33.3251 paired_last_arrive_us=136.1453 rdma_phase0_post_us=14.3642 rdma_phase1_post_us=17.7370 rdma_phase2_post_us=19.7481 prefix_join_end_us=34.2324
+
+=== BS32 prefix fanout ===
+tail extra: {"lanes_dist": {"1": 5, "2": 10, "3": 37, "4": 34, "5": 54, "6": 17, "7": 3}, "prefix_fanout_first_us": {"count": 160, "max": 28.394, "mean": 24.4617, "min": 22.225}, "prefix_fanout_lanes": {"count": 160, "max": 7.0, "mean": 4.15625, "min": 1.0}, "prefix_fanout_last_us": {"count": 160, "max": 31.469, "mean": 29.49841875, "min": 26.802}, "prefix_fanout_rows": {"count": 160, "max": 14.0, "mean": 8.3125, "min": 2.0}, "rows_dist": {"10": 54, "12": 17, "14": 3, "2": 5, "4": 10, "6": 37, "8": 34}}
+early count=665: prefix_fanout_seen_us=26.3463 prefix_fanout_issue_us=27.7216 paired_stripe_arrive_us=27.7678 direct_fanout_end_us=33.8447 end_us=38.3237
+not_early count=615: paired_stripe_arrive_us=26.1351 direct_fanout_end_us=31.2660 end_us=37.2302
+
+=== dispatch latest receive core per card-iter (receive cores 28-55) ===
+BS1: rx_last_output_us=30.9766 receive_buffers_ready_us=27.5728 first_packet_ready_us=29.1178 rx_last_ready_us=29.1178 receive_packet_poll_accum_cycles_us=1.2129 receive_load_consume_submit_accum_cycles_us=1.7518
+  latest-core counts 28-55: 28:9 29:19 30:31 31:29 32:17 33:18 34:17 35:20 36:0 37:0 38:0 39:0 40:0 41:0 42:0 43:0 44:0 45:0 46:0 47:0 48:0 49:0 50:0 51:0 52:0 53:0 54:0 55:0
+  top=[(30, 31), (31, 29), (35, 20), (29, 19), (33, 18), (32, 17), (34, 17), (28, 9)]
+BS32: rx_last_output_us=41.1413 receive_buffers_ready_us=28.4328 first_packet_ready_us=29.6060 rx_last_ready_us=40.4500 receive_packet_poll_accum_cycles_us=6.7609 receive_load_consume_submit_accum_cycles_us=5.5717
+  latest-core counts 28-55: 28:6 29:9 30:3 31:8 32:3 33:5 34:4 35:4 36:5 37:5 38:2 39:7 40:5 41:4 42:7 43:3 44:1 45:2 46:8 47:10 48:14 49:11 50:6 51:4 52:7 53:7 54:4 55:6
+  top=[(48, 14), (49, 11), (47, 10), (29, 9), (46, 8), (31, 8), (53, 7), (39, 7)]
+BS512: rx_last_output_us=164.3693 receive_buffers_ready_us=38.1631 first_packet_ready_us=41.3990 rx_last_ready_us=162.3687 receive_packet_poll_accum_cycles_us=69.4131 receive_load_consume_submit_accum_cycles_us=55.7758
+  latest-core counts 28-55: 28:9 29:8 30:3 31:7 32:6 33:7 34:1 35:7 36:6 37:13 38:5 39:5 40:2 41:2 42:6 43:3 44:8 45:6 46:6 47:4 48:3 49:8 50:8 51:10 52:2 53:5 54:7 55:3
+  top=[(37, 13), (51, 10), (28, 9), (50, 8), (29, 8), (44, 8), (49, 8), (31, 7)]
+
+=== combine timing means (tail, 160 card-iterations) ===
+BS1: first_return_us=20.8951 last_return_us=20.9088 remote_last_submit_us=6.2434 local_first_submit_us=6.1689 first_local_fold_us=8.9626 last_observed_us=33.8194 final_first_us=34.4924 final_last_us=34.5025 output_done_us=34.7152 end_us=35.0306 local_half_begin_us=5.0511 local_half_end_us=13.2385 last_lane_load_us=4.7428 gather_member_poll_max_us=1.9781 max_post_gap_us=0.0000 first_final_worker_us=4.6318
+  fused_pairs_mean=2.550 single_inputs_mean=4.900 paired_ratio=0.5100
+BS32: first_return_us=20.5060 last_return_us=25.3316 remote_last_submit_us=11.6124 local_first_submit_us=9.0248 first_local_fold_us=18.8215 last_observed_us=42.9299 final_first_us=34.2402 final_last_us=43.5845 output_done_us=43.8200 end_us=44.1536 local_half_begin_us=14.9517 local_half_end_us=23.7736 last_lane_load_us=5.7453 gather_member_poll_max_us=6.8932 max_post_gap_us=0.0000 first_final_worker_us=16.7878
+  fused_pairs_mean=98.744 single_inputs_mean=131.044 paired_ratio=0.6011
+BS512: first_return_us=29.8361 last_return_us=131.1873 remote_last_submit_us=80.8185 local_first_submit_us=64.4476 first_local_fold_us=140.4580 last_observed_us=193.8485 final_first_us=145.4939 final_last_us=194.7791 output_done_us=195.1846 end_us=198.6881 local_half_begin_us=113.8019 local_half_end_us=178.2531 last_lane_load_us=5.8430 gather_member_poll_max_us=31.2763 gather_half_tail_us=161.9026 max_post_gap_us=29.9897 first_final_worker_us=137.2680
+  fused_pairs_mean=2096.438 single_inputs_mean=1057.875 paired_ratio=0.7985
+
+=== combine BS512 core-level ===
+busiest-all: mean=end_us=198.6881 push_end_us=155.1378 remote_member_last_submit_us=76.9307 local_member_first_submit_us=77.8157 local_half_begin_us=150.7840 local_half_end_us=174.5827 final_last_token_us=194.5302 output_done_us=194.9670 remote_ready_last_us=193.5328 fused_pairs=30.0875 single_inputs=9.3812 member_rows=142.8375 posts_after_prefetch=1.8813 partial_spills=0.0000
+busiest-all dist=[(('31', 'remote_reduce'), 26), (('55', 'scatter'), 21), (('52', 'scatter'), 15), (('43', 'scatter'), 12), (('38', 'scatter'), 12), (('53', 'scatter'), 8), (('40', 'scatter'), 8), (('34', 'scatter'), 7)]
+busiest-scatter: mean=end_us=198.2322 push_end_us=154.1462 remote_member_last_submit_us=76.7202 local_member_first_submit_us=77.6227 local_half_begin_us=154.7741 local_half_end_us=177.7984 final_last_token_us=193.8069 output_done_us=194.2795 remote_ready_last_us=192.7906 fused_pairs=25.3750 single_inputs=6.6500 member_rows=170.5687 posts_after_prefetch=0.0000 partial_spills=0.0000
+busiest-scatter top=[(('55', 'scatter'), 23), (('52', 'scatter'), 18), (('43', 'scatter'), 14), (('38', 'scatter'), 13), (('40', 'scatter'), 10)]
+busiest-remote: mean=end_us=193.1326 push_end_us=None remote_member_last_submit_us=None local_member_first_submit_us=None local_half_begin_us=123.7558 local_half_end_us=155.5527 final_last_token_us=190.8749 output_done_us=191.1613 remote_ready_last_us=190.0421 fused_pairs=52.2687 single_inputs=25.6438 member_rows=0.0000 posts_after_prefetch=12.2937 partial_spills=0.0000
+busiest-remote top=[(('31', 'remote_reduce'), 129), (('24', 'remote_reduce'), 4), (('27', 'remote_reduce'), 4), (('29', 'remote_reduce'), 4), (('25', 'remote_reduce'), 3)]
+max-core-per-card-iter means: {"1": {"final_last_token_us": 34.5025, "local_half_end_us": 13.2385, "member_ready_last_us": null, "output_done_us": 34.7152, "remote_ready_last_us": 33.8194}, "32": {"final_last_token_us": 43.5845, "local_half_end_us": 23.7736, "member_ready_last_us": null, "output_done_us": 43.82, "remote_ready_last_us": 42.9299}, "512": {"final_last_token_us": 194.7791, "local_half_end_us": 178.2531, "member_ready_last_us": null, "output_done_us": 195.1846, "remote_ready_last_us": 193.8485}}
+
+=== supply means ===
+BS1: first_post_us=20.5091 last_post_us=20.5091 payload25_post_us=20.5091 payload50_post_us=20.5091 payload75_post_us=20.5091 rows25_post_us=20.5091 rows50_post_us=20.5091 rows75_post_us=20.5091 max_card_post_gap_us=0.0000 prep_core_us=2.0385 codec_stall_core_us=0.5304 issue_core_us=3.6888 model_service_us=0.2458 model_idle_us=0.0000 model_max_idle_us=0.0000 idle_overlap_next_prep_us=0.0000 idle_overlap_next_issue_us=0.0000 clipped_runs=0.0000
+  per_row={"codec_per_member_row": 0.0663, "codec_per_return_row": 0.5304, "issue_per_member_row": 0.4611, "issue_per_return_row": 3.6888, "prep_per_member_row": 0.254813, "prep_per_return_row": 2.0385}
+BS32: first_post_us=20.1188 last_post_us=25.1903 payload25_post_us=22.0380 payload50_post_us=22.7770 payload75_post_us=23.3245 rows25_post_us=22.0380 rows50_post_us=22.7770 rows75_post_us=23.3245 max_card_post_gap_us=1.6311 prep_core_us=49.4615 codec_stall_core_us=21.1705 issue_core_us=79.3687 model_service_us=7.8566 model_idle_us=1.0270 model_max_idle_us=0.7494 idle_overlap_next_prep_us=0.1359 idle_overlap_next_issue_us=0.8707 clipped_runs=0.0000
+  per_row={"codec_per_member_row": 0.082697, "codec_per_return_row": 0.662225, "issue_per_member_row": 0.310034, "issue_per_return_row": 2.482696, "prep_per_member_row": 0.193209, "prep_per_return_row": 1.547183}
+BS512: first_post_us=29.4074 last_post_us=131.0817 payload25_post_us=62.3259 payload50_post_us=87.5289 payload75_post_us=106.7760 rows25_post_us=62.3259 rows50_post_us=87.5289 rows75_post_us=106.7760 max_card_post_gap_us=3.6198 prep_core_us=1141.5006 codec_stall_core_us=449.9644 issue_core_us=547.0844 model_service_us=125.6294 model_idle_us=10.6629 model_max_idle_us=2.9276 idle_overlap_next_prep_us=0.7232 idle_overlap_next_issue_us=9.6956 clipped_runs=0.0000
+  per_row={"codec_per_member_row": 0.109855, "codec_per_return_row": 0.880234, "issue_per_member_row": 0.133566, "issue_per_return_row": 1.070223, "prep_per_member_row": 0.278687, "prep_per_return_row": 2.233037}
+
+=== BS512 supply group rows25 ===
+R55 group= {"0": 62.3175, "1": 61.6212, "2": 62.62, "3": 62.745} max_gap=1.1238 overall=62.3259
+R54 group= {"0": 79.7307, "1": 79.0063, "2": 82.8045, "3": 84.285} max_gap=5.2787
+BS1 worst_idle: {"rank": "0", "iteration": "5", "first_post_us": "19.892000000000003", "last_post_us": "19.892000000000003", "rows25_post_us": "19.892000000000003", "rows50_post_us": "19.892000000000003", "rows75_post_us": "19.892000000000003", "max_card_post_gap_us": "0.0", "model_service_us": "0.24576", "model_idle_us": "0.0", "model_max_idle_us": "0.0"}
+BS1 worst_gap: {"rank": "0", "iteration": "5", "first_post_us": "19.892000000000003", "last_post_us": "19.892000000000003", "max_card_post_gap_us": "0.0", "model_idle_us": "0.0"}
+BS1 worst_end: {"rank": "10", "iteration": "9", "last_return_us": "22.039", "last_observed_us": "37.107", "end_us": "38.297", "return_wqes": "1", "return_qps": "1"}
+BS32 worst_idle: {"rank": "7", "iteration": "6", "first_post_us": "16.156000000000002", "last_post_us": "30.209", "rows25_post_us": "21.929", "rows50_post_us": "22.817", "rows75_post_us": "23.353", "max_card_post_gap_us": "5.637999999999998", "model_service_us": "7.86432", "model_idle_us": "6.434439999999977", "model_max_idle_us": "4.205239999999996"}
+BS32 worst_gap: {"rank": "10", "iteration": "7", "first_post_us": "18.75", "last_post_us": "30.988", "max_card_post_gap_us": "7.1889999999999965", "model_idle_us": "4.61943999999998"}
+BS32 worst_end: {"rank": "26", "iteration": "7", "last_return_us": "23.952", "last_observed_us": "45.574", "end_us": "46.783", "return_wqes": "32", "return_qps": "32"}
+BS512 worst_idle: {"rank": "31", "iteration": "7", "first_post_us": "16.966", "last_post_us": "129.966", "rows25_post_us": "63.658", "rows50_post_us": "89.664", "rows75_post_us": "106.663", "max_card_post_gap_us": "12.959", "model_service_us": "125.3376", "model_idle_us": "23.49108000000003", "model_max_idle_us": "12.713239999999999"}
+BS512 worst_gap: {"rank": "31", "iteration": "5", "first_post_us": "17.344", "last_post_us": "128.572", "max_card_post_gap_us": "13.563999999999997", "model_idle_us": "23.306560000000044"}
+BS512 worst_end: {"rank": "0", "iteration": "8", "last_return_us": "133.275", "last_observed_us": "206.789", "end_us": "212.721", "return_wqes": "512", "return_qps": "32"}
+BS512 bandwidth: return_bytes=3140736.0 interval=164.4411us bw_card=19.10GB/s bw32=611.2GB/s
+
+=== clean selected iteration means ===
+dispatch_BS1: 5:32.69875 6:33.50484375 7:32.49725 8:32.99253125 9:32.714125
+combine_BS1: 5:34.22309375 6:34.30134375 7:34.41153125 8:34.40721875 9:34.223875
+dispatch_BS32: 5:42.87521875 6:42.6716875 7:42.9913125 8:43.47771875 9:42.66725
+combine_BS32: 5:43.83859375 6:43.8923125 7:43.93515625 8:43.999249999999996 9:43.90778125
+dispatch_BS512: 5:171.60853125 6:171.9803125 7:172.2223125 8:173.0373125 9:171.97184375
+combine_BS512: 5:193.839 6:193.85528125 7:193.71028125 8:193.28709375 9:192.84553125
+
+TOTAL CHECKS 149 FAIL 0
