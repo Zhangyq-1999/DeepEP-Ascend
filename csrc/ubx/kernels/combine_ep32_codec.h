@@ -235,6 +235,31 @@ __simd_callee__ inline void DecodeBody(__ubuf__ uint8_t* packet, __ubuf__ float*
         }
     }
 }
+// Short rows already occupy their final UB slot. Move only the two
+// overwritten words per frame, leaving all other BF16 bits in place.
+__simd_vf__ inline void StampRaw(__ubuf__ uint8_t* packet, uint32_t epoch)
+{
+    const auto all = asc_create_mask_b32(PAT_ALL);
+    auto seq = asc_arange(int32_t(0));
+    const auto u = reinterpret_cast<vector_uint32_t&>(seq);
+    auto frame = asc_shiftright_scalar(u, uint16_t(1), all);
+    auto where = asc_add(asc_mul_scalar(frame, 126U, all), asc_add_scalar(u, 126U, all), all);
+    auto* words = reinterpret_cast<__ubuf__ uint32_t*>(packet);
+    auto move = asc_lt_scalar(u, 2U * (rawFrames - 1U), all);
+    auto saved = asc_gather(words, where, move);
+    auto odd = asc_and(u, asc_duplicate_scalar(1U), all);
+    auto tags = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch), asc_eq_scalar(odd, 0U, all));
+    tags = asc_select(asc_duplicate_scalar(~epoch ^ rawFrames), tags, asc_eq_scalar(u, 1U, all));
+    // The last frame has a gap before the stash. Do not send stale UB data.
+    uint32_t gap = rawFrames * 126U - Row::payload / 4U;
+    auto zeros = asc_duplicate_scalar(0U);
+    asc_storealign(words + Row::payload / 4U, zeros, asc_update_mask_b32(gap));
+    asc_storealign(words + Row::payload / 4U + 64U, zeros, asc_update_mask_b32(gap));
+    asc_mem_bar(VLD_VST);
+    asc_scatter(words, saved, asc_add_scalar(u, 126U * rawFrames, all), move);
+    asc_scatter(words, tags, where, asc_lt_scalar(u, rawFrames * 2U, all));
+}
+
 // The stash is in the last frame. Restore the displaced words in
 // registers in the same VF that decodes the row and consumes the gate.
 __simd_callee__ inline void RestoreWire(__ubuf__ uint8_t* packet, uint32_t frames)

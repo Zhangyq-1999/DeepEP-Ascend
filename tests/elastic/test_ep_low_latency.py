@@ -218,7 +218,8 @@ def validate_native_cases(native, cases, world):
             )
             if layout is None:
                 raise ValueError("dispatch layout rejected")
-            native.low_latency_combine_tiling(*shape, "bfloat16", capacity)
+            if world != 32 or getattr(case, "smooth", "none") == "none":
+                native.low_latency_combine_tiling(*shape, "bfloat16", capacity)
         except (ValueError, RuntimeError) as exc:
             raise ValueError(
                 f"Unsupported LL combination {case_config(case, validate_args(case, world))}: {exc}"
@@ -715,7 +716,7 @@ def validate_args(args, world):
     if args.num_bytes != 8 << 30:
         raise ValueError("LL ST requires --num-bytes 8589934592 (exactly 8 GiB)")
     if getattr(args, "smooth", "none") != "none":
-        paired = world == 32 and args.backend == "rdma"
+        paired = world == 32 and args.backend != "mte"
         if args.dtype != "bf16" or (not paired and not args.dispatch_only):
             raise ValueError("Smooth ST requires BF16 and supports combined execution on EP32 RoCE")
         if paired and (args.num_topk != 8 or args.hidden % 32 or not 32 <= args.hidden <= 8192):

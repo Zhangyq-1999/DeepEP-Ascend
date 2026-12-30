@@ -4,6 +4,13 @@
 
 namespace deep_ep::ep32_roce {
 constexpr uint32_t qps = 8U;
+// The first word of each core's control line keeps its original bank bit.
+// Only paired kernels advance the second word, which tags reusable packets.
+constexpr __aicore__ __forceinline__ uint32_t NextEpoch(uint32_t previous, uint32_t bank)
+{
+    const uint32_t generation = (previous & ~1U) + 2U;
+    return (generation ? generation : 2U) | bank;
+}
 // Start primary stripes before mirror consumers even when AIVs are shared.
 constexpr __aicore__ __forceinline__ uint32_t ExpandRole(uint32_t task)
 {

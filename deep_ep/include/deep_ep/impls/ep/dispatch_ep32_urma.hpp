@@ -178,6 +178,9 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
         directory[i] = key;
         if (i < 8U) directory[n * 8U + i] = i ? ~epoch : epoch;
     }
+    if constexpr (SlotPlanes) {
+        if (!directory && !t) row[24U + k] = k ? ~epoch : epoch;
+    }
     if (k >= __popc(mask)) row[8U + k * 2U] = row[9U + k * 2U] = 0U;
 }
 

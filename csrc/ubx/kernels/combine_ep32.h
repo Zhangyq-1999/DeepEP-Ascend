@@ -18,7 +18,7 @@ using L = wire::ReduceLayout;
 // remote-node members first to start the return path as soon as possible.
 __simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_t* triples, __ubuf__ uint32_t* jobs,
                                                            uint32_t rank, uint32_t phase, uint32_t a, uint32_t b,
-                                                           uint32_t c, uint32_t d)
+                                                           uint32_t c, uint32_t d, uint32_t strips)
 {
     const uint32_t i = threadIdx.x;
     const uint32_t strip = (i & 128U) ? ((i & 64U) ? d : c) : ((i & 64U) ? b : a);
@@ -27,16 +27,30 @@ __simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_
     const uint32_t row = offset < n ? offset : offset - n;
     const uint32_t pos = ((i & ~63U) + row) * 3U;
     const uint32_t owner = lane < n ? uint32_t(triples[pos]) : rank;
+    const uint32_t token = lane < n ? uint32_t(triples[pos + 1U]) : 0U;
     const uint32_t far = asc_ballot(((owner ^ rank) & 16U) != 0U);
-    if (!(i & 31U)) {
+    const uint32_t warp = i / 32U, bit = i & 31U;
+    auto* masks = jobs + 256U;
+    // Each warp writes one word per wave. The three ballots split the
+    // remote set by source token without sorting or moving any payload.
+    if (strips == 4U) {
+        const uint32_t lo = asc_ballot((token & 64U) != 0U);
+        const uint32_t mid = asc_ballot((token & 128U) != 0U);
+        const uint32_t hi = asc_ballot((token & 256U) != 0U);
+        if (bit < 8U)
+            masks[bit * 8U + warp] =
+                far & ((bit & 1U) ? lo : ~lo) & ((bit & 2U) ? mid : ~mid) & ((bit & 4U) ? hi : ~hi);
+    } else if (!bit) {
+        masks[warp] = far;
+    }
+    if (!bit) {
         const uint32_t left = n > lane ? n - lane : 0U;
         const uint32_t valid = left >= 32U ? ~0U : (1U << left) - 1U;
-        jobs[256U + i / 32U] = far;
-        jobs[264U + i / 32U] = valid & ~far;
+        masks[(strips == 4U ? 64U : 2U) + warp] = valid & ~far;
     }
     if (lane < n)
         jobs[i] = (((strip >> 8U) + row) << 17U) | ((owner & 7U) << 14U) | (((rank ^ owner) >> 3U) << 12U) |
-                  (uint32_t(triples[pos + 1U]) << 3U) | uint32_t(triples[pos + 2U]);
+                  (token << 3U) | uint32_t(triples[pos + 2U]);
 }
 
 template <uint32_t Experts, uint32_t UbBytes, uint32_t Hidden, uint32_t Offset>
@@ -153,26 +167,29 @@ class PairedReduce {
         SetFlag<HardEvent::V_S>(s + 1U);
         SetFlag<HardEvent::V_MTE3>(s + 1U);
     }
-    __aicore__ inline void EncodeInput(LocalTensor<uint8_t> src, LocalTensor<uint8_t> packet, uint32_t s)
+    __aicore__ inline void PadInput(LocalTensor<uint8_t> src)
     {
         if constexpr (columns < h) {
             Duplicate(src.template ReinterpretCast<uint16_t>()[columns], uint16_t(0), h - columns);
             PipeBarrier<PIPE_V>();
         }
-        WireEncode(src, packet, s);
     }
+    template <bool Raw>
     __aicore__ inline void SendWireRow(uint32_t job, uint32_t s)
     {
         const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
-        const uint32_t bytes = 512U * WireLength(s);
+        const uint32_t bytes = 512U * (Raw ? rawFrames : WireLength(s));
         WaitFlag<HardEvent::V_MTE3>(s + 1U);
         DataCopy(Gm(peer, L::frames + uint64_t(job & 16383U) * L::frameStride), WireSlot(s), bytes);
-        SetFlag<HardEvent::MTE3_V>(s);
+        if constexpr (Raw)
+            SetFlag<HardEvent::MTE3_MTE2>(s);
+        else
+            SetFlag<HardEvent::MTE3_V>(s);
     }
     static constexpr uint32_t tileRows = 64U;
     static constexpr uint32_t pageRows = 4U * tileRows;
     static constexpr uint32_t workBase = sumBase + 2U * pageRows * 12U;
-    static_assert(workBase + (pageRows + 16U) * 4U <= arenaBytes);
+    static_assert(workBase + (pageRows + 9U * 8U) * 4U <= arenaBytes);
 
     __aicore__ inline void ReadSlice(uint32_t start, uint32_t n, uint32_t segment)
     {
@@ -193,17 +210,29 @@ class PairedReduce {
             if (rows) ReadSlice(start + span.begin, rows, page * 4U + j);
         }
     }
+    template <bool Raw>
     __aicore__ inline void EncodeNext(LocalTensor<uint32_t> targets, uint32_t& encoded, uint32_t& sent)
     {
         const uint32_t s = encoded % slots;
-        if (encoded >= slots) WaitFlag<HardEvent::MTE3_V>(s);
-        WaitFlag<HardEvent::MTE2_V>(s);
-        EncodeInput(WireSlot(slots + s), WireSlot(s), s);
-        SetFlag<HardEvent::V_MTE2>(s);
-        ++encoded;
-        if (encoded - sent >= 2U) {
-            SendWireRow(targets.GetValue(sent % slots), sent % slots);
+        if constexpr (Raw) {
+            WaitFlag<HardEvent::MTE2_V>(s);
+            PadInput(WireSlot(s));
+            WaveCodec::StampRaw(Ptr(WireSlot(s)), epoch_);
+            SetFlag<HardEvent::V_MTE3>(s + 1U);
+            SendWireRow<true>(targets.GetValue(s), s);
+            ++encoded;
             ++sent;
+        } else {
+            if (encoded >= slots) WaitFlag<HardEvent::MTE3_V>(s);
+            WaitFlag<HardEvent::MTE2_V>(s);
+            PadInput(WireSlot(slots + s));
+            WireEncode(WireSlot(slots + s), WireSlot(s), s);
+            SetFlag<HardEvent::V_MTE2>(s);
+            ++encoded;
+            if (encoded - sent >= 2U) {
+                SendWireRow<false>(targets.GetValue(sent % slots), sent % slots);
+                ++sent;
+            }
         }
     }
     __aicore__ inline uint32_t RowTarget(LocalTensor<int32_t> rows, uint32_t i, uint32_t src)
@@ -211,70 +240,96 @@ class PairedReduce {
         return ((src & 7U) << 14U) |
                L::Slot(wire::Role(rank_, src), rows.GetValue(3U * i + 1U), rows.GetValue(3U * i + 2U));
     }
+    template <bool Raw>
     __aicore__ inline void SendOneRow(uint32_t row)
     {
         // The input address is known before the route arrives. Queue both
         // reads and start the codec before resolving the target on Scalar.
         ReadSlice(row, 1U, 0U);
         SetFlag<HardEvent::MTE2_S>(0U);
-        DataCopy(WireSlot(slots), UbxTransport::Tensor(expert_ + uint64_t(row) * stride), columns * 2U);
+        DataCopy(WireSlot(Raw ? 0U : slots), UbxTransport::Tensor(expert_ + uint64_t(row) * stride), columns * 2U);
         Fence<HardEvent::MTE2_V>();
-        EncodeInput(WireSlot(slots), WireSlot(0U), 0U);
+        if constexpr (Raw) {
+            PadInput(WireSlot(0U));
+            WaveCodec::StampRaw(Ptr(WireSlot(0U)), epoch_);
+            SetFlag<HardEvent::V_MTE3>(1U);
+        } else {
+            PadInput(WireSlot(slots));
+            WireEncode(WireSlot(slots), WireSlot(0U), 0U);
+        }
         WaitFlag<HardEvent::MTE2_S>(0U);
         auto table = ub_[sumBase].template ReinterpretCast<int32_t>();
-        SendWireRow(RowTarget(table, 0U, table.GetValue(0U)), 0U);
-        WaitFlag<HardEvent::MTE3_V>(0U);
+        SendWireRow<Raw>(RowTarget(table, 0U, table.GetValue(0U)), 0U);
+        if constexpr (Raw)
+            WaitFlag<HardEvent::MTE3_MTE2>(0U);
+        else
+            WaitFlag<HardEvent::MTE3_V>(0U);
     }
+    template <bool Raw>
     __aicore__ inline void WireScatter(uint32_t rows, uint32_t worker, uint32_t team)
     {
         const auto first = wire::Producer(rows, worker, team);
         if (first.begin == first.end) return;
         if (first.end == first.begin + 1U) {
-            SendOneRow(first.begin);
+            SendOneRow<Raw>(first.begin);
             return;
         }
         const uint32_t span = team * pageRows;
         Page page{};
         ReadPage(page, 0U, rows < span ? rows : span, worker, team, 0U);
         auto jobs = ub_[workBase].template ReinterpretCast<uint32_t>();
+        auto masks = jobs[pageRows].template ReinterpretCast<uint64_t>();
         auto targets = status_[32U];
         uint32_t launched = 0U, packed = 0U, sent = 0U;
         for (uint32_t start = 0U, bank = 0U; start < rows; start += span, bank ^= 1U) {
             auto table = ub_[sumBase + bank * pageRows * 12U].template ReinterpretCast<int32_t>();
-            const uint32_t threads = tileRows * page.count;
+            const uint32_t strips = page.count;
             // The encoder can have an input in flight on any of events 0..2.
             UbxTransport::Sync<HardEvent::MTE2_V>(slots);
-            asc_vf_call<ScatterJobs>(dim3(threads), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
-                                     reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), rank_,
-                                     (worker + rank_) & 7U, page.strip[0], page.strip[1], page.strip[2], page.strip[3]);
+            asc_vf_call<ScatterJobs>(
+                dim3(tileRows * strips), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+                reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), rank_, (worker + rank_) & 7U, page.strip[0],
+                page.strip[1], page.strip[2], page.strip[3], strips);
             if (start + span < rows) {
                 const uint32_t next = rows - start - span;
                 ReadPage(page, start + span, next < span ? next : span, worker, team, bank ^ 1U);
             }
             Fence<HardEvent::V_S>();
-            const uint32_t words = threads / 32U;
-            for (uint32_t w = 0U; w < 2U * words; ++w) {
-                const uint32_t index = w < words ? w : w - words;
-                const uint32_t off = w < words ? 256U : 264U;
-                for (uint32_t bits = jobs.GetValue(off + index); bits; bits &= bits - 1U) {
-                    const uint32_t entry = jobs.GetValue(index * 32U + __builtin_ctz(bits));
+            // One 64-bit word per strip. Waves only select issue order.
+            // The input, codec and send slots stay live across boundaries.
+            const uint32_t words = strips == 4U ? 9U * 4U : 2U;
+            for (uint32_t w = 0U; w < words; ++w) {
+                const uint32_t firstJob = (w & (strips - 1U)) * tileRows;
+                for (uint64_t bits = masks.GetValue(w); bits; bits &= bits - 1U) {
+                    const uint32_t entry = jobs.GetValue(firstJob + __builtin_ctzll(bits));
                     const uint32_t row = entry >> 17U, job = entry & 0x1ffffU;
                     const uint32_t s = launched % slots;
-                    if (launched >= slots) WaitFlag<HardEvent::V_MTE2>(s);
-                    DataCopy(WireSlot(slots + s), UbxTransport::Tensor(expert_ + uint64_t(start + row) * stride),
-                             columns * 2U);
+                    if (launched >= slots) {
+                        if constexpr (Raw)
+                            WaitFlag<HardEvent::MTE3_MTE2>(s);
+                        else
+                            WaitFlag<HardEvent::V_MTE2>(s);
+                    }
+                    DataCopy(WireSlot(Raw ? s : slots + s),
+                             UbxTransport::Tensor(expert_ + uint64_t(start + row) * stride), columns * 2U);
                     SetFlag<HardEvent::MTE2_V>(s);
                     targets.SetValue(s, job);
                     ++launched;
-                    if (launched - packed >= 2U) EncodeNext(targets, packed, sent);
+                    if (launched - packed >= 2U) EncodeNext<Raw>(targets, packed, sent);
                 }
             }
         }
-        if (launched != packed) EncodeNext(targets, packed, sent);
-        if (sent != packed) SendWireRow(targets.GetValue(sent % slots), sent % slots);
+        if (launched != packed) EncodeNext<Raw>(targets, packed, sent);
+        if constexpr (!Raw) {
+            if (sent != packed) SendWireRow<false>(targets.GetValue(sent % slots), sent % slots);
+        }
         for (uint32_t s = 0U; s < slots && s < packed; ++s) {
-            WaitFlag<HardEvent::V_MTE2>(s);
-            WaitFlag<HardEvent::MTE3_V>(s);
+            if constexpr (Raw)
+                WaitFlag<HardEvent::MTE3_MTE2>(s);
+            else {
+                WaitFlag<HardEvent::V_MTE2>(s);
+                WaitFlag<HardEvent::MTE3_V>(s);
+            }
         }
     }
     // Rows separated by 64 tokens have the same fold lane. Gather just
@@ -450,7 +505,10 @@ class PairedReduce {
             return;
         }
         auto acc = ub_[sumBase + index * sumBytes];
-        const uint32_t dst = role ? 5U : 3U + outputTurn_;
+        // Keep short half sums in their final packet. The same-card
+        // cross-host link still uses compression for multi-token loads.
+        const bool raw = role && lengths_[role] <= ((role & 1U) ? 32U : 1U);
+        const uint32_t dst = role && !raw ? 5U : 3U + outputTurn_;
         auto result = WireSlot(dst);
         uint32_t ahead = take;
         for (uint32_t depth = 0U; depth < 2U && ahead; ++depth) {
@@ -458,7 +516,7 @@ class PairedReduce {
             ahead &= ahead - 1U;
         }
         AfterInputIssue();
-        if (!role && done) RetirePacket(outputTurn_);
+        if ((!role || raw) && done) RetirePacket(outputTurn_);
         auto* sum = reinterpret_cast<__ubuf__ float*>(Ptr(acc));
         auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(result));
         for (uint32_t bits = take; bits;) {
@@ -474,9 +532,8 @@ class PairedReduce {
             const float weight = WireGate(row, map, role, k);
             auto* input = Ptr(WireSlot(s));
             WaitFlag<HardEvent::MTE2_V>(s);
-            // Pair only ready packed contributions. A missing or raw K
-            // never delays its predecessor. Keep a third read in flight.
-            if (bits && n != rawFrames && WireSize(__builtin_ctz(bits), lo, hi) == n) {
+            // Pair equal-length ready inputs without delaying a prefix.
+            if (bits && WireSize(__builtin_ctz(bits), lo, hi) == n) {
                 const uint32_t k2 = __builtin_ctz(bits);
                 bits &= bits - 1U;
                 const uint32_t s2 = readTurn_++ % 3U;
@@ -487,7 +544,19 @@ class PairedReduce {
                 // block. Both contributions still share one FP32 accumulator.
                 WaveCodec::RestoreWirePair(input, next, n);
                 PipeBarrier<PIPE_V>();
-                if (done && !bits) {
+                if (n == rawFrames) {
+                    if (done && !bits) {
+                        if (fresh)
+                            WaveCodec::FinishPair<false, false, true>(input, next, sum, weight, w2, out);
+                        else
+                            WaveCodec::FinishPair<false, false, false>(input, next, sum, weight, w2, out);
+                    } else {
+                        if (fresh)
+                            WaveCodec::DecodeAddPair<false, false, true>(input, next, sum, weight, w2);
+                        else
+                            WaveCodec::DecodeAddPair<false, false, false>(input, next, sum, weight, w2);
+                    }
+                } else if (done && !bits) {
                     if (fresh)
                         WaveCodec::FinishPair<true, true, true>(input, next, sum, weight, w2, out);
                     else
@@ -521,7 +590,12 @@ class PairedReduce {
             fresh = false;
         }
         if (!done) return;
-        if (role) {
+        if (raw) {
+            PipeBarrier<PIPE_V>();
+            WaveCodec::StampRaw(Ptr(result), epoch_);
+            Fence<HardEvent::V_MTE3>();
+            Deliver(role, t, rawFrames);
+        } else if (role) {
             RetirePacket(outputTurn_);
             PipeBarrier<PIPE_V>();
             WireEncode(result, WireSlot(3U + outputTurn_), outputTurn_);
@@ -626,7 +700,10 @@ class PairedReduce {
             }
             ProgressWire(count);
         } else {
-            WireScatter(rows, id, senders);
+            if (far <= 32U && lengths_[0] <= 32U && lengths_[1] <= 32U && rows <= senders * 64U)
+                WireScatter<true>(rows, id, senders);
+            else
+                WireScatter<false>(rows, id, senders);
         }
 
         // All lanes can relay once their own first job ends. The two
@@ -694,7 +771,7 @@ __aicore__ inline void Run(GM_ADDR comm, GM_ADDR expert, GM_ADDR triples, GM_ADD
     uint32_t epoch;
     {
         TPipe pipe;
-        epoch = UbxDispatch::RotateDispatchServerDedupMagic<true>(args, GetBlockIdx(), &pipe);
+        epoch = UbxDispatch::RotateDispatchServerDedupMagic(args, GetBlockIdx(), &pipe);
     }
     PairedReduce<Experts, UbBytes, Hidden, 0U> first;
     first.Run(args, expert, triples, counts, folds, output, capacity, epoch);

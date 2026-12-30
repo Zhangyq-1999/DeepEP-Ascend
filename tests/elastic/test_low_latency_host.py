@@ -206,6 +206,37 @@ def test_ep32_smooth_dispatch_handle_drives_bf16_combine(monkeypatch, b, h):
     assert len(launches) == 2 and out.shape == (b, h)
 
 
+@pytest.mark.parametrize("fp8", [False, True])
+def test_ep32_without_smooth_keeps_original_combine(monkeypatch, fp8):
+    from deep_ep.backends.ubx import elastic as ubx
+
+    buffer, runtime, native, Tensor, launches, _ = _mock_ll_buffer(monkeypatch, True, 32)
+    b, h, k, experts = 32, 4096, 8, 640
+    rows = 32 * b * k
+    x = Tensor((b, h))
+    if fp8:
+        x = (Tensor((b, h), "torch.float8_e4m3fn"), Tensor((b, h // 128), "torch.float32"))
+    _, _, _, handle, _ = buffer._dispatch_low_latency(
+        x,
+        Tensor((b, k), "torch.int64"),
+        Tensor((b, k), "torch.float32"),
+        experts,
+        b,
+        True,
+        False,
+        {"capacity_rows": rows},
+    )
+    tiling = Tensor((16,), "torch.uint8")
+    native.low_latency_combine_tiling = lambda *args, **kwargs: tiling
+    buffer._upload_low_latency = lambda data, device: data
+    native.combine_low_latency = lambda session, tensors, *args: launches.append(tensors)
+    ubx.combine(buffer, Tensor((rows, h)), handle, None, None, 0, 0, None, None, False, False)
+    assert launches[1]["tiling"] is tiling
+    assert "ep32_folds" not in launches[1]
+    for name in ("token_type", "relay_read_index", "source_mask", "source_weights"):
+        assert launches[1][name] is launches[0][name]
+
+
 def test_ep16_source_weights_live_prefix_and_bits(tmp_path):
     """Exercise the actual fused copy with DMA stubs, including partial lines."""
     from pathlib import Path
