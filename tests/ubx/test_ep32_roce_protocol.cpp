@@ -17,25 +17,23 @@ using namespace deep_ep::ep32_roce;
 
 // Scalar model of the EP16 palette + low-byte + three bitplanes + literal
 // residual contract; not a substitute for testing the device codec.
-static void codecModel(const std::vector<uint16_t>& raw, bool expectPacked) {
+static void codecModel(const std::vector<uint16_t>& raw, bool expectPacked, unsigned sample) {
     constexpr unsigned n=bf16Hidden, groups=n/256, plane=groups*32, palette=n+plane*3, body=palette+8+groups*4;
-    std::vector<uint8_t> packed(body+n+256, 0), decoded;
+    std::vector<uint8_t> packed(body+n+256, 0);
     auto setbit = [&](unsigned p,unsigned i,bool v) { if(v) packed[n+p*plane+i/8]|=uint8_t(1u<<(i%8)); };
     std::array<unsigned,128> hist{};
     hist.fill(1);
-    for(unsigned i=0;i<512;++i) ++hist[(raw[i]>>8)&127];
-    for(unsigned i=0;i<3;++i) {
-        unsigned mode=0;
-        for(unsigned j=1;j<128;++j) if(hist[j]>hist[mode]) mode=j;
-        packed[palette+i]=mode;
-        hist[mode]=0;
+    for(unsigned i=0;i<sample;++i) ++hist[(raw[i]>>8)&127];
+    unsigned best=0, base=0;
+    for(unsigned i=0;i<128;++i) {
+        const unsigned score=2*(hist[i]+hist[(i+1)&127]+hist[(i+2)&127])+hist[(i+127)&127];
+        if(score>best) {base=i; best=score;}
     }
+    for(unsigned i=0;i<4;++i) packed[palette+i]=(base+(i==3 ? 127 : i))&127;
     unsigned literals=0;
     for(unsigned i=0;i<n;++i) {
-        auto high=unsigned(raw[i]>>8), sign=high>>7, mag=high&127;
-        bool lo=mag!=packed[palette] && mag!=packed[palette+2];
-        bool hi=mag!=packed[palette] && mag!=packed[palette+1];
-        bool miss=lo && hi;
+        auto high=unsigned(raw[i]>>8), sign=high>>7, delta=((high|128)-base)&127;
+        const bool lo=(delta&125)!=0, hi=delta>=2, miss=delta>=3 && high!=packed[palette+3];
         packed[i]=uint8_t(raw[i]);
         setbit(0,i,sign||miss);setbit(1,i,lo);setbit(2,i,hi);
         if(miss) packed[body+literals++]=uint8_t(high);
@@ -643,16 +641,25 @@ int main() {
         }
         if(b<=32) assert(dir==15);
     }
-    codecModel(raw,true);
-    for(unsigned base: {0U,1U,63U,126U,127U}) {
-        for(auto& x:raw) {unsigned hi=((base+37*(rng()%3))&127)|(rng()%2*128);x=uint16_t(hi*256+(rng()%256));}
-        // Keep the sample intact while exercising the 12-frame edge.
-        for(unsigned i=0;i<440;++i) raw[512+i]=uint16_t((((base+17)&127)|128)*256+i%256);
-        codecModel(raw,true);
-        raw[952]=uint16_t((((base+17)&127)|128)*256);
-        codecModel(raw,false);
+    for(unsigned sample: {256U,512U}) {
+        std::fill(raw.begin(),raw.end(),0);
+        codecModel(raw,true,sample);
+        for(unsigned base=0;base<128;++base) {
+            for(auto& x:raw) {
+                unsigned hi=((base+rng()%3)&127)|(rng()%2*128);
+                x=uint16_t(hi*256+(rng()%256));
+            }
+            // The fourth positive bin is a short code. Its negative
+            // counterpart and the other 248 high bytes are literals.
+            raw[960]=uint16_t(((base+127)&127)*256+255);
+            for(unsigned i=0;i<440;++i)
+                raw[512+i]=uint16_t((((base+127)&127)|128)*256+i%256);
+            codecModel(raw,true,sample);
+            raw[952]=uint16_t((((base+17)&127)|128)*256);
+            codecModel(raw,false,sample);
+        }
+        for(auto& x:raw) x=uint16_t(rng());
+        codecModel(raw,false,sample);
     }
-    for(auto& x:raw) x=uint16_t(rng());
-    codecModel(raw,false);
     std::cout << "EP32 RoCE host protocol checks passed\n";
 }

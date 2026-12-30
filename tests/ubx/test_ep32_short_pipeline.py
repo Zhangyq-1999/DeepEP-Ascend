@@ -369,6 +369,11 @@ struct Harness {
     struct {unsigned count = 64;} lane_;
     std::mt19937_64 rng{51};
     unsigned calls = 0, role_ = 0, first_ = 0;
+    static constexpr unsigned lanes = 8, h = 4096;
+    using L = wire::ReduceLayout;
+    unsigned issued_ = 0, activeBs_ = 0, width_ = h, core = 0;
+    unsigned GetBlockIdx() { return core; }
+    unsigned pairs = 0, singles = 0, snapshot = 0;
     uint64_t sent[2]{};
     unsigned mode = 0;
 """
@@ -390,9 +395,8 @@ struct Harness {
         set.live = false;
         unsigned pending = set.work.Rows(set.first);
         assert(pending);
-        if (mode == 0) return 0;
-        if (mode == role) return pending;
-        return pending & rng();
+        snapshot = mode == 0 ? 0 : (mode == role ? pending : pending & rng());
+        return snapshot;
     }
     void SelectSet(RouteSet& set, unsigned offset) {
         assert(!set.live);
@@ -414,11 +418,23 @@ struct Harness {
         mask |= 1ULL << j;
     }
     void SendFramed(unsigned role, unsigned j, unsigned) { consume(role, j); }
-    void ReturnReady(unsigned j) { consume(2, j); }
+    void ReturnReady(unsigned j, bool pair) {
+        consume(2, j);
+        if (pair) {
+            assert(activeBs_ >= 256 && (issued_ || core >= lanes));
+            assert((j & 1) == 0 && ((snapshot >> (j & 7)) & 3) == 3);
+            consume(2, j + 1);
+            ++pairs;
+        } else ++singles;
+        ++issued_;
+    }
 """
     model += schedule + r"""
     void check(unsigned a, unsigned b) {
         sent[0] = sent[1] = calls = 0;
+        issued_ = 0;
+        activeBs_ = a * 8;
+        core = rng() % 32;
         RouteSet host, relay;
         auto rows = [&](unsigned n) {
             uint64_t valid = n == 64 ? ~0ULL : (1ULL << n) - 1;
@@ -436,6 +452,7 @@ int main() {
         for (unsigned n = 0; n <= 64; ++n)
             for (unsigned other = 0; other <= 64; ++other)
                 m.check(n, other);
+    assert(m.pairs && m.singles);
 }
 """
     src = tmp_path / "stream.cpp"

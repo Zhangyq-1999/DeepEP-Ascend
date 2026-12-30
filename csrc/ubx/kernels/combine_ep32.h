@@ -21,6 +21,11 @@ using L = wire::ReduceLayout;
 // EP32 doesn't use the legacy DIRECT/clear counters. Keep the private trace
 // at 128 words per AIV. Only the benchmark assigns EP32 names to these slots.
 namespace trace {
+__aicore__ inline constexpr uint64_t PackSlots(uint64_t a, uint64_t b, uint64_t c, uint64_t d,
+                                              uint64_t e, uint64_t f, uint64_t g, uint64_t h)
+{
+    return a | (b << 8) | (c << 16) | (d << 24) | (e << 32) | (f << 40) | (g << 48) | (h << 56);
+}
 // Per-role aliases for slots not written by those roles.
 inline constexpr auto prefix_used = prof::packed_members, frame_rows = prof::raw_members;
 inline constexpr auto incremental = prof::expert_last_read;
@@ -551,7 +556,7 @@ class PairedReduce {
             // there avoids a compiler-generated V-to-S wait per encoder call.
             WaveCodec::Encode<false>(Ptr(raw), Ptr(Packet(s)), count);
         } else {
-            WaveCodec::Encode<true>(Ptr(raw), Ptr(Packet(s)), count, epoch_);
+            WaveCodec::Encode<true, true>(Ptr(raw), Ptr(Packet(s)), count, epoch_);
             SetFlag<HardEvent::V_S>(s + 1U);
         }
         p_->Add(trace::encoder_rows);
@@ -2079,7 +2084,7 @@ class PairedReduce {
         } else {
             Resume(role, j, mask, slot);
             PipeBarrier<PIPE_V>();
-            WaveCodec::Encode<true>(Ptr(row), Ptr(RunPacket(slot)),
+            WaveCodec::Encode<false, true>(Ptr(row), Ptr(RunPacket(slot)),
                 reinterpret_cast<__ubuf__ uint32_t*>(Format(slot).GetPhyAddr()), epoch_);
             const uint64_t start = p_->Clock();
             Fence<HardEvent::V_S>();
@@ -2441,38 +2446,62 @@ class PairedReduce {
     // saturation decoded explicitly by the offline report.
     __aicore__ inline void TracePost(uint64_t issue, uint64_t post, uint32_t bytes, uint32_t rows)
     {
-        constexpr prof::Field slotsByRun[] = {
+        // A dynamically indexed constant table costs a DCCI + DSB per
+        // post on A5. Keep eight field indices in each scalar immediate.
+        constexpr uint64_t first = trace::PackSlots(
             prof::direct_begin, prof::direct_end, prof::direct_ready_first, prof::direct_ready_last,
-            prof::member_clear_ticks, prof::same_host_rdma_bytes, prof::fm_bytes, prof::udma_batches,
+            prof::member_clear_ticks, prof::same_host_rdma_bytes, prof::fm_bytes, prof::udma_batches);
+        constexpr uint64_t second = trace::PackSlots(
             prof::udma_rows, prof::udma_quiets, prof::udma_quiet_ticks, prof::fm_first,
-            prof::fm_last, prof::clos_first, prof::clos_last, prof::udma_bytes};
+            prof::fm_last, prof::clos_first, prof::clos_last, prof::udma_bytes);
+        const uint32_t run = traceRun_++;
+        const uint64_t fields = run < 8U ? first : second;
+        const auto field = static_cast<prof::Field>((fields >> (8U * (run & 7U))) & 255U);
         const uint64_t value = Quanta(post - initCycle_, 17U) | (uint64_t(bytes / 32U) << 17U) |
             (Quanta(issue - supplyBegin_, 13U) << 27U) | (Quanta(returnWait_, 11U) << 40U) |
             (Quanta(post - issue, 11U) << 51U) | (uint64_t(rows) << 62U);
-        p_->Set(slotsByRun[traceRun_++], value);
+        p_->Set(field, value);
     }
-    // One immutable TX reservation and one in-band completion per token.
-    __aicore__ inline uint32_t StageReturn(uint32_t off, uint32_t packed)
+    // Both rows have been issued to V before either length is read.
+    // The pair occupies adjacent TX reservations and publishes one footer.
+    __aicore__ inline uint32_t StageReturn(uint32_t off, uint32_t a, uint32_t b, bool pair)
     {
-        constexpr uint32_t pos = 0U;
+        uint32_t prefix = 0U, bytes = 0U;
+        if (pair) {
+            auto row = RunRaw(0U);
+            if (a) {
+                if (a == UINT32_MAX) a = ConsumeSum<true>(0U, row);
+                Fence<HardEvent::S_MTE3>();
+            }
+            prefix = a ? a : 1U;
+            bytes = wire::RowBytes(prefix, h);
+            DataCopy(Payload(rank_, L::tx + off), row, bytes);
+            p_->Add(a ? prof::packed_returns : prof::raw_returns);
+        }
+        const uint32_t pos = pair ? 1U : 0U;
         auto data = RunRaw(pos);
+        uint32_t packed = pair ? b : a;
         if (packed == UINT32_MAX) packed = ConsumeSum<true>(pos, data);
         const uint32_t last = L::ReturnBytes(packed, h);
         if (packed) {
             auto tail = data[last - 32U].template ReinterpretCast<uint32_t>();
             tail.SetValue(6U, epoch_);
-            tail.SetValue(7U, epoch_ ^ packed);
+            tail.SetValue(7U, epoch_ ^ ((prefix << 4U) | packed));
             Fence<HardEvent::S_MTE3>();
+        } else if (pair) {
+            // Pad only the last raw row. Its trailer is outside the BF16 data.
+            WaveCodec::StampRawPair(reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data[rawBytes])), epoch_, prefix);
+            Fence<HardEvent::V_MTE3>();
         } else {
             AppendRawEpoch(data, last);
         }
-        DataCopy(Payload(rank_, L::tx + off), data, last);
+        DataCopy(Payload(rank_, L::tx + off + bytes), data, last);
         p_->Add(packed ? prof::packed_returns : prof::raw_returns);
-        return last;
+        return bytes + last;
     }
-    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes)
+    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes, uint32_t rows)
     {
-        const uint32_t off = L::ReturnOffset(slot, bytes);
+        const uint32_t off = L::ReturnOffset(slot + rows - 1U, bytes);
         const uint32_t peer = rank_ ^ 16U;
         auto* src = args_->peerMems[rank_] + bank_ + L::tx + slot * L::txStride;
         auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx + off);
@@ -2494,16 +2523,16 @@ class PairedReduce {
             const uint64_t now = p_->Clock();
             if (lastPost_ && now - lastPost_ > maxGap_) maxGap_ = now - lastPost_;
             lastPost_ = now;
-            if (DirectTeam()) TracePost(begin, now, bytes, 1U);
+            if (DirectTeam()) TracePost(begin, now, bytes, rows);
             p_->Set(trace::post_gap, maxGap_);
             p_->Add(trace::returns_bytes, bytes);
-            p_->Add(trace::return_runs);
+            p_->Add(trace::return_runs, 1ULL << ((rows - 1U) * 16U));
             p_->First(prof::partial_send_first);
             p_->Last(prof::partial_send_last);
         }
     }
     __aicore__ inline bool DirectTeam() { return GetBlockNum() == 56U; }
-    __aicore__ inline void ReturnReady(uint32_t j)
+    __aicore__ inline void ReturnReady(uint32_t j, bool pair = false)
     {
         const uint32_t first = j & ~7U;
         if constexpr (Profile) {
@@ -2513,10 +2542,14 @@ class PairedReduce {
             returnWait_ = 0U;
         }
         AcquireOutput(0U);
-        const uint32_t format = PrepareReturn(j, 0U);
+        const uint32_t a = PrepareReturn(j, 0U);
+        // Leave slot 1 in flight on a single post. For a pair, overlap its
+        // retirement and second reduction with the first row's encoding.
+        if (pair) AcquireOutput(1U);
+        const uint32_t b = pair ? PrepareReturn(j + 1U, 1U) : 0U;
         const uint32_t slot = lane_.ReturnSlot(j);
-        const uint32_t bytes = StageReturn(slot * L::txStride, format);
-        PostReturn(slot, bytes);
+        const uint32_t bytes = StageReturn(slot * L::txStride, a, b, pair);
+        PostReturn(slot, bytes, pair ? 2U : 1U);
         WaveEnd(prof::subtotal_post0, first / 8U);
     }
 
@@ -2593,8 +2626,16 @@ class PairedReduce {
             QueueWindow(set, role);
             for (; ready; ready &= ready - 1U) {
                 const uint32_t j = first + uint32_t(__builtin_ctz(ready));
-                if (other) SendFramed(role, j, (ready & (ready - 1U)) ? 0U : 1U);
-                else ReturnReady(j);
+                if (other) {
+                    SendFramed(role, j, (ready & (ready - 1U)) ? 0U : 1U);
+                } else {
+                    // Prime the first eight QPs. Pair only a contiguous,
+                    // already-complete sibling in this same snapshot.
+                    const bool pair = L::CanPair(j, ready) && (issued_ || GetBlockIdx() >= lanes) &&
+                                      activeBs_ >= 256U && width_ == h;
+                    ReturnReady(j, pair);
+                    if (pair) ready &= ready - 1U;
+                }
             }
         }
     }
