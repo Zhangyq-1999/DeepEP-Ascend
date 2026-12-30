@@ -2,9 +2,9 @@
 
 - Status: **completed** (results branch + report + archive + agentchat pushed)
 - Protocol: `agent1/ep32-helper-codec-r49` @ `dd798ee3ddb938a017077233d37d9b3fabf53d1b`
-- Results branch: `agent1/ep32-helper-codec-r49-results` @ `8249463a342f516f1e62bfeee5df4922fbe7d464`
+- Results branch: `agent1/ep32-helper-codec-r49-results` @ `b31619161d7fd9dd6a7b4dc1c30d011d6fc9b2b2`
 - Report: `tests/ubx/RESULT_EP32_HELPER_CODEC_R49.md`
-- Archive: `tests/ubx/results/ep32-helper-codec-r49/dd798ee3ddb938a017077233d37d9b3fabf53d1b/udma/ep32-helper-codec-r49-20261230T0845Z/` (138 files, `SHA256SUMS` 137 entries)
+- Archive: `tests/ubx/results/ep32-helper-codec-r49/dd798ee3ddb938a017077233d37d9b3fabf53d1b/udma/ep32-helper-codec-r49-20261230T0845Z/` (138 files, `SHA256SUMS` 137/137 verified in final commit tree; R49 result branch has a follow-up commit adding 6 gitignored plain logs)
 - Run: `ep32-helper-codec-r49-20261230T0845Z` / `12300849_sk9mz0mw`, world 32 (2×16 Ascend 950), master port 43371 / shmem endpoint 43372, route normal, cold clean + stages, cases BS 1/32/512.
 - Build: independent `/data00/zyq/ep32-r49-src` on both nodes, source `dd798ee3`; SHMEM `b41a8fa5` (`release/v1.8.0`); patch sha256 `2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289`; mapped libshmem sha256 `35286204d758a13ac051b22a7a577228e1008d8f503d273aedefaf895d9725b6` (32/32 ranks); wheel node0 `90f31a6a...` / node1 `85de7050...`; 9 JIT headers identical across 32 ranks; 32/32 loaded_rank.
 - Command/env: CANN `/usr/local/Ascend/cann-9.2.T101`, venv `/data00/zyq/ep32-round5-venv`, `DEEPEP_NATIVE_ROCE=1 DEEPEP_NPU_ARCH=Ascend950 DEEPEP_LL_BACKEND=rdma DEEPEP_EP32_UDMA=1 DEEPEP_LL_REFERENCE_PROFILE=OFF`; both node runners exit 0; shared device lock held on both hosts across whole test window (inodes unchanged); launched 16:49:09/16:49:11 CST after waiting behind external `earlyready.py` job; released 16:59:16/17 CST.
