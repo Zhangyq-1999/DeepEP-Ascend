@@ -55,6 +55,59 @@ static void returnSchedule() {
         assert(g == order[step / 2] + step % 2);
     }
     assert(visited == UINT32_MAX);
+    // Complete, exclusive ownership. For relay and owner rows in
+    // waves 1..7 there is no inline encode on the queue owner.
+    constexpr auto a = EncoderBuckets(0), b = EncoderBuckets(1), sq = EncoderBuckets(2);
+    static_assert(!(a & b) && !((a | b) & sq));
+    static_assert((a | b | sq) == (UINT32_MAX << 3));
+    // Ordered delivery is a property of the group, even if this peer
+    // runs a smaller team or a helper has to return an uncompressed row.
+    for (unsigned group = 0; group < 32; ++group) {
+        assert(OrderedDense(group) == bool((a | b) & (1U << group)));
+        assert(!OrderedDense(group) || !(sq & (1U << group)));
+        if (group >= 4 && !(group & 2)) assert(OrderedDense(group));
+    }
+    // Reusing a fresh snapshot must consume exactly the K prefix that
+    // a scalar walk could consume. Do not skip over a missing member.
+    for (unsigned slots = 0; slots < 256; ++slots) {
+        for (unsigned arrived = 0; arrived < 256; ++arrived) {
+            unsigned expected = 0;
+            for (unsigned bits = slots; bits; bits &= bits - 1U) {
+                const unsigned bit = bits & (0U - bits);
+                if (!(arrived & bit)) break;
+                expected |= bit;
+            }
+            assert(ReadyPrefix(slots, arrived) == expected);
+        }
+    }
+    for (unsigned wave=1; wave<8; ++wave) {
+        assert((a >> (4*wave) & 3U) == 1U);
+        assert((b >> (4*wave) & 3U) == 2U);
+    }
+    for (unsigned g=3; g<32; ++g)
+        if (g & 2U) assert((EncoderBuckets(g % 3) & (1U << g)) != 0U);
+    // Even and odd local relay waves stay whole. A run crossing a block
+    // boundary would overlap the other relay's SQ reservation.
+    assert((LocalRelayRows(0) | LocalRelayRows(1)) == ~0ULL);
+    assert(!(LocalRelayRows(0) & LocalRelayRows(1)));
+    for (unsigned wave = 0; wave < 8; ++wave)
+        assert((LaneWave(wave) & LocalRelayRows(wave & 1U)) == LaneWave(wave));
+    for (unsigned live = 1; live < 256; ++live) {
+        uint64_t todo = 0, tried = 0, visitedWaves = 0;
+        for (unsigned w = 0; w < 8; ++w)
+            if (live & (1U << w)) todo |= 1ULL << (w * 8U + (w + live) % 8U);
+        bool revisit = true;
+        for (unsigned step = 0; step < 16; ++step) {
+            if (!(todo & ~tried)) tried = 0;
+            const unsigned w = __builtin_ctzll(todo & ~tried) / 8U;
+            const unsigned oldest = __builtin_ctz(live);
+            if (revisit) assert(w == oldest);
+            revisit = w != oldest;
+            visitedWaves |= 1U << w;
+            tried = MissedWindow(todo, tried, 8U * w);
+        }
+        assert(visitedWaves == live);
+    }
     // Delayed rows may be packed later than higher row IDs. Physical
     // offsets must still point to distinct, consecutive reservations.
     std::mt19937 rng(29);
@@ -72,9 +125,22 @@ static void returnSchedule() {
             uint64_t valid = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
             valid &= (uint64_t(rng()) << 32U) | rng();
             uint64_t seen = 0;
-            uint64_t used = 0, coverage = 0;
+            uint64_t used = 0, coverage = 0, relayCoverage = 0;
+            const auto live = lane.count == 64 ? ~0ULL : (1ULL << lane.count) - 1ULL;
             for (unsigned team = 0; team < 4; ++team) {
                 const uint64_t assignment = ReturnRows(lane.count, team);
+                const unsigned relay = RelayTeam(bs, team);
+                const auto relayRows = ReturnRows(lane.count, relay) & live;
+                assert((ReturnStart(lane.count, relay) < lane.count) == bool(relayRows));
+                assert(!(relayCoverage & relayRows));
+                relayCoverage |= relayRows;
+                if (bs <= 2U * qps) assert(!(assignment & live) || !relayRows);
+                else assert(relay == team);
+                for (unsigned j = 0; j < lane.count; ++j) {
+                    const bool mine = ((j & 7U) / (lane.count <= 4U ? 1U : 2U)) == team;
+                    assert(mine == bool(assignment & (1ULL << j)));
+                }
+                assert(__builtin_popcountll(assignment) <= 16);
                 assert(!(coverage & assignment));
                 coverage |= assignment;
                 const uint64_t group = valid & assignment;
@@ -88,7 +154,7 @@ static void returnSchedule() {
                     unsigned rows = (ready >> first) & 255U;
                     unsigned pos = first + ReturnStart(lane.count, team) + __builtin_popcount(unsigned((group ^ todo) >> first) & 255U);
                     const unsigned head = lane.ReturnSlot(pos);
-                    const unsigned limit = todo == group ? 1U : 3U;
+                    const unsigned limit = todo == group ? 1U : 2U;
                     for (unsigned i = 0; rows && i < limit; ++i, rows &= rows - 1U) {
                         const unsigned at = pos++;
                         assert(head + i == lane.ReturnSlot(at));
@@ -99,6 +165,7 @@ static void returnSchedule() {
                     }
                 }
             }
+            assert(relayCoverage == live);
             assert(seen == valid && __builtin_popcountll(used) == __builtin_popcountll(valid));
         }
     }
@@ -129,20 +196,6 @@ static void dispatchFolds() {
 }
 
 static void scheduling() {
-    for (unsigned n = 0; n <= 64; ++n) {
-        const uint64_t valid = n == 64 ? ~0ULL : (1ULL << n) - 1;
-        uint64_t covered = 0;
-        for (unsigned team = 0; team < 4; ++team) {
-            unsigned relay = RelayTeam(n, team);
-            assert(relay < 4);
-            auto group = valid & ReturnRows(n, relay);
-            assert(__builtin_popcountll(group) <= 16);
-            assert(!(covered & group));
-            if (n <= 2 && group) assert(!(valid & ReturnRows(n, team)));
-            covered |= group;
-        }
-        assert(covered == valid);
-    }
     for (unsigned n : {8U, 16U, 24U, 28U}) {
         std::array<unsigned, 4 * qps> owners{};
         for (unsigned core = 0; core < n; ++core)

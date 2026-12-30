@@ -146,27 +146,63 @@ constexpr __aicore__ __forceinline__ uint32_t MemberOrder(uint32_t g)
                             (pair & 1U) ? pair + 1U : pair - 1U;
     return 2U * bucket + (g & 1U);
 }
+// Buckets 0..2 start directly from the expert tensor. After that,
+// dedicate one helper to each remote half. The queue owner encodes
+// only its share of local buckets while the remote rows are in flight.
+constexpr __aicore__ __forceinline__ uint32_t EncoderBuckets(uint32_t helper)
+{
+    uint32_t mask = 0U;
+    for (uint32_t g = 3U; g < 32U; ++g) {
+        const uint32_t owner = (g & 2U) ? g % 3U : g & 1U;
+        if (owner == helper) mask |= 1U << g;
+    }
+    return mask;
+}
+// A helper stages a complete bucket. Only the SQ owner's rolling
+// buckets need in-band generation words to permit pre-SO consumption.
+// The choice follows the group even on a smaller team without helpers.
+constexpr __aicore__ __forceinline__ bool OrderedDense(uint32_t group)
+{
+    constexpr uint32_t assisted = EncoderBuckets(0U) | EncoderBuckets(1U);
+    return (assisted & (1U << group)) != 0U;
+}
+constexpr __aicore__ __forceinline__ uint32_t ReadyPrefix(uint32_t mask, uint32_t arrived)
+{
+    const uint32_t missing = mask & ~arrived;
+    return mask & ((missing & (0U - missing)) - 1U);
+}
 constexpr __aicore__ __forceinline__ uint64_t LaneWave(uint32_t wave)
 {
     return 255ULL << (wave * 8U);
 }
-// Two teams split each long wave into disjoint four-row runs. Alternate
-// the team pair by wave so the last eight rows have two SQ owners while
-// each owner still has at most sixteen sends and private staging slots.
+// For up to two rows per lane, teams 2 and 3 can feed the other
+// half while teams 0 and 1 accumulate the owner's rows. Only the
+// producer changes. The lane, token and cross-host SQ stay fixed.
+constexpr __aicore__ __forceinline__ uint32_t RelayTeam(uint32_t bs, uint32_t team)
+{
+    return bs <= 2U * qps ? team ^ 2U : team;
+}
+// All four teams can start on wave zero. Each owns a contiguous pair
+// in every eight-row window, with its own payload reservation and QP.
 constexpr __aicore__ __forceinline__ uint32_t ReturnStart(uint32_t n, uint32_t team)
 {
-    return n > 24U ? (team & 1U) * 4U : team * (n <= 4U ? 1U : 2U);
+    return team * (n <= 4U ? 1U : 2U);
 }
 constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t team)
 {
-    return n > 24U ? 0x000f000f000f000fULL << ((team >> 1U) * 8U + ReturnStart(n, team)) :
-           (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
+    return (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
 }
-// A short remote half can use a team that owns no primary row. Permute
-// only the relay assignment, never the SQ or the host return slot.
-constexpr __aicore__ __forceinline__ uint32_t RelayTeam(uint32_t rows, uint32_t team)
+// Local relays keep full windows for UDMA aggregation. Split early and
+// late work between them instead of giving one team the entire tail.
+constexpr __aicore__ __forceinline__ uint64_t LocalRelayRows(uint32_t team)
 {
-    return rows <= 2U ? (team ^ rows) : team;
+    return 0x00ff00ff00ff00ffULL << (8U * team);
+}
+// After probing a younger wave, revisit the oldest pending one before
+// looking farther ahead. Every live wave still gets a turn on a stall.
+constexpr __aicore__ __forceinline__ uint64_t MissedWindow(uint64_t todo, uint64_t tried, uint32_t first)
+{
+    return (tried & ~LaneWave(uint32_t(__builtin_ctzll(todo)) >> 3U)) | LaneWave(first >> 3U);
 }
 // Four bits per K-reduced row. Zero means absent, one is uncompressed.
 constexpr __aicore__ __forceinline__ uint32_t RunField(uint32_t j, uint32_t frames)
@@ -244,7 +280,7 @@ struct ReduceLayout {
         return (peer & 7U) * groups + g;
     }
 };
-// For tiny sources split H on the eight QPs, never split a K reduction.
+// Short sources interleave whole tokens across the eight lanes.
 // A route header always carries the actual source length, even on empty lanes.
 struct Lane {
     uint32_t first, count, slices, part, step;

@@ -8,14 +8,17 @@ import pytest
 
 
 @pytest.mark.parametrize("stages", [False, True])
-def test_expansion(tmp_path, stages):
+@pytest.mark.parametrize("record_counts", [False, True])
+def test_expansion(tmp_path, stages, record_counts):
     compiler = shutil.which("c++")
     if not compiler:
         pytest.skip("Requires C++17")
     root = Path(__file__).resolve().parents[2]
     src = (root / "deep_ep/include/deep_ep/impls/ep/dispatch.hpp").read_text()
     start = src.index("template <class Layout>\n__aicore__ inline void expand_paired_counts")
-    function = src[start:src.index("template <class Layout, class XType>", start)]
+    mapper = src[src.index("template <uint32_t Experts, uint32_t Capacity, uint32_t Stride>"):
+                 src.index("// Stable physical slot positions")]
+    function = mapper + src[start:src.index("template <class Layout, class XType>", start)]
     # Two nodes, two eight-rank groups per node. The host model stores the
     # selected source image only. Expert destinations are checked on delivery.
     test = r"""
@@ -28,13 +31,33 @@ using namespace deep_ep;
 #define __ubuf__
 #define __gm__
 #define __simt_vf__
+#define __simt_callee__
 #define __launch_bounds__(n)
 #define __popc __builtin_popcount
 #define dim3 unsigned
+// Replay the actual fold encoder until the four warp collectives
+// (ballot, then three xor shuffles) have propagated across all lanes.
 struct {unsigned x;} threadIdx;
+uint32_t votes[8][8], laneValue[6][256];
+unsigned vote, shuffle;
+unsigned asc_ballot(bool b) {
+    auto& bits = votes[vote++][threadIdx.x / 32];
+    if(b) bits |= 1U << (threadIdx.x & 31);
+    return bits;
+}
+unsigned asc_shfl(unsigned value, unsigned lane, unsigned) {
+    auto* warp=laneValue[shuffle++]+(threadIdx.x & ~31U);
+    warp[threadIdx.x & 31U]=value;
+    return warp[lane];
+}
 template<auto Kernel, class... Args>
 void asc_vf_call(unsigned workers, Args... args) {
-    for(threadIdx.x=0;threadIdx.x<workers;++threadIdx.x) Kernel(args...);
+    std::memset(votes,0,sizeof(votes));
+    std::memset(laneValue,0,sizeof(laneValue));
+    for(unsigned pass=0;pass<4;++pass) for(threadIdx.x=0;threadIdx.x<workers;++threadIdx.x) {
+        vote=shuffle=0;
+        Kernel(args...);
+    }
 }
 #define asc_sync_notify(...) ((void)0)
 #define asc_sync_wait(...) ((void)0)
@@ -54,7 +77,7 @@ constexpr auto compactData() {
 }
 struct Sim {
     using layout_t=Sim;
-    static constexpr bool kPairCount=true;
+    static constexpr bool kPairCount=true, kRecordCounts=RECORD_COUNTS;
     static constexpr unsigned kNumTopk=8;
     static constexpr bool DirectStripe(unsigned n) {return n<=128;}
     struct {uint32_t routes[512*8]; alignas(32) uint8_t phases[16384];} workspace;
@@ -95,14 +118,21 @@ struct DispatchContext {
     uint8_t* relay_read_index=nullptr;
 };
 struct CountPhaseState {};
+// Model the vector histogram on the host. Check both the VF and the
+// capacity-checked path against the original route sequence below.
+template<unsigned Bins>
+void PairedCountRecords(const unsigned* ids, unsigned entries, unsigned first, unsigned* out) {
+    std::fill_n(out,8*Bins,0U);
+    for(unsigned i=0;i<Bins;++i) out[8*i]=0x3f800000;
+    for(unsigned i=0;i<entries;++i) {
+        unsigned bin=ids[i]-first;
+        if(bin<Bins) ++out[8*bin+1];
+    }
+}
 void count_slots(DispatchContext& ctx, Sim* sim, CountPhaseState&, uint32_t* out, unsigned start,
                  unsigned n, bool, bool) {
-    assert(ctx.num_tokens<=128);
-    for(unsigned i=0;i<n;++i) {
-        out[8*i]=0x3f800000; out[8*i+1]=(start+i)%320;
-        for(unsigned j=0;j<8*ctx.num_tokens;++j)
-            assert(sim->workspace.routes[j]==j+1);
-    }
+    assert(ctx.num_tokens<=128 && n==40);
+    PairedCountRecords<40>(sim->workspace.routes,8*ctx.num_tokens,start,out);
 }
 unsigned seen[4][512][8], posted[2][512], actual[4], packets[2][512];
 unsigned expertOf(unsigned source, unsigned token, unsigned slot) {
@@ -147,6 +177,25 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
 }
 """ + function + r"""
 int main() {
+    // Exercise the device mapper with empty runs and more rows per
+    // receiver than threads in one SIMT launch.
+    for (unsigned rank: {0U,13U,31U}) {
+        int32_t prefix[640];
+        std::vector<unsigned> expected;
+        for(unsigned e=0;e<640;++e) {
+            unsigned size=e%7<3 ? 0U : (e*13+7)%63;
+            for(unsigned j=0;j<size;++j)
+                expected.push_back(((e/32)+((e%32+rank)%32)*20)*512+j);
+            prefix[e]=expected.size();
+        }
+        for(unsigned r=0;r<28;++r) {
+            unsigned n=(expected.size()+27-r)/28;
+            std::vector<unsigned> slots(n,~0U),pending(n,~0U);
+            asc_vf_call<MapReceiveRows<640,512,28>>(256U,prefix,slots.data(),pending.data(),rank,r,n);
+            for(unsigned j=0;j<n;++j)
+                assert(slots[j]==expected[r+j*28] && pending[j]==j);
+        }
+    }
     std::vector<uint8_t> arena(plan.end-plan.rx+16*Sim::kPairCountBytes);
     // Shift all data addresses by a fixed window offset in the mock instead
     // of allocating an entire per-rank device window.
@@ -189,7 +238,7 @@ int main() {
             assert(row[8]==0x00ff0000);
         }
     }
-    const unsigned batches[][4]={{1,1,1,1},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    const unsigned batches[][4]={{1,1,1,1},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -209,16 +258,6 @@ int main() {
             unsigned src=rank^(role*8), count=actual[src>>3];
             auto image=role&1 ? plan.mirror+(role/2)*512*pitch : role ? plan.rx : plan.tx;
             for(unsigned t=0;t<count;++t) {
-                if ((role&1) && Sim::DirectStripe(count)) {
-                    auto* f=reinterpret_cast<unsigned*>(local+image+t*64);
-                    for(unsigned k=0;k<8;++k) if(enabled(t,k)) {
-                        auto peer=expertOf(src,t,k)/20;
-                        f[k]=1000+k;
-                        f[8]|=1U<<(((peer^src)/8)*8+k);
-                        f[9]|=(peer%8)<<(k*3);
-                    }
-                    continue;
-                }
                 auto row=local+image+t*pitch;
                 auto h=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
                 auto idx=reinterpret_cast<unsigned*>(row+d.relayReadIndexWireOffset);
@@ -257,14 +296,28 @@ int main() {
         }
         for(unsigned i=0;i<16;++i){
             auto* frame=reinterpret_cast<unsigned*>(counts[i]+(rank^16)*20*512);
-            for(unsigned j=0;j<20;++j) assert(frame[8*j+1]==20*i+j);
-            assert(frame[8*20]==0x3f800000);
+            unsigned n=actual[(rank^16)>>3];
+            for(unsigned j=0;j<20;++j) {
+                unsigned expert=(rank/16*16+i)*20+j;
+                unsigned frequency=expert>0 && expert<=8*n;
+                assert(frame[8*j]==0x3f800000);
+                assert(frame[8*j+1]==(Sim::DirectStripe(n)?frequency:20*i+j));
+            }
+            assert(frame[8*20]==(Sim::kRecordCounts ? 0U : 0x3f800000U));
         }
         for(unsigned role=0;role<4;++role) {
             unsigned src=rank^(role*8);
             unsigned n=actual[src>>3];
             assert(folds[role*8]==n+1);
             bool direct=Sim::DirectStripe(n);
+            if (direct && n) {
+#ifdef DEEPEP_EP32_STAGES
+                assert(folds[role*8+1]==0 && folds[role*8+5]==8);
+                assert((folds[role*8+6]&255U)==255U && folds[role*8+7]==1000U);
+#else
+                for(unsigned i=1;i<8;++i) assert(folds[role*8+i]==0);
+#endif
+            }
             for(unsigned t=0;t<n;++t) {
                 auto* f=folds.data()+ep32_roce::FoldRow(512,role,n,t)/4;
                 unsigned mask=0, producers=0;
@@ -285,9 +338,9 @@ int main() {
                 if(!(role&1)) {
                     assert(posted[src>>4][t]==unsigned(!direct && mirror));
                     if(direct) {
-                        auto image=plan.mirror+(role/2)*512*pitch+t*64;
+                        auto image=plan.mirror+(role/2)*512*pitch+t*pitch+d.headerWireOffset;
                         auto* meta=reinterpret_cast<unsigned*>(counts[(rank^8)&15]+image);
-                        assert(std::equal(meta,meta+10,f));
+                        assert(meta[0]==src && meta[1]==t && meta[3]==1);
                     }
                 }
             }
@@ -299,39 +352,5 @@ int main() {
     source.write_text(test)
     exe = tmp_path / "expand"
     subprocess.run([compiler, "-std=c++17", "-O2", *(["-DDEEPEP_EP32_STAGES"] if stages else []),
-                    "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
+                    f"-DRECORD_COUNTS={int(record_counts)}", "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True, timeout=10)
-
-
-def test_paired_count_records(tmp_path):
-    compiler = shutil.which("c++")
-    if not compiler:
-        pytest.skip("Requires C++17")
-    root = Path(__file__).resolve().parents[2]
-    code = (root / "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp").read_text()
-    start = code.index("inline void EmitPairCounts")
-    function = code[start:code.index("\n}", start) + 2]
-    source = tmp_path / "count.cpp"
-    source.write_text(r"""
-#include <cassert>
-#include <cstdint>
-#include <initializer_list>
-#define __ubuf__
-struct { unsigned x; } threadIdx;
-""" + function + r"""
-int main() {
-    uint16_t hist[128] = {};
-    uint32_t counts[322];
-    for (auto& x:counts) x=~0U;
-    for(unsigned n: {0U, 1U, 32U, 512U}) {
-        for(unsigned i=1;i<=40;++i) hist[i] = (n*i) % 513;
-        for(threadIdx.x=0;threadIdx.x<64;++threadIdx.x) EmitPairCounts(counts,hist);
-        for(unsigned i=0;i<320;++i)
-            assert(counts[i] == (i%8==0 ? 0x3f800000U : i%8==1 ? hist[i/8+1] : 0U));
-        assert(counts[320]==~0U && counts[321]==~0U);
-    }
-}
-""")
-    exe = tmp_path / "count"
-    subprocess.run([compiler, "-std=c++17", str(source), "-o", str(exe)], check=True)
-    subprocess.run([exe], check=True)
