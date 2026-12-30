@@ -229,7 +229,7 @@ def supply_report(posts):
         # Submitted payload per 20 us bin, not link throughput. Keep
         # sparse point-to-point returns separate from paired Gather.
         traffic = {f"posted_{t}_{t+20}_bytes": 0 for t in range(0, 300, 20)}
-        longest = idle = gap = 0.0
+        longest = idle = idle_to_q1 = gap = 0.0
         peak = ordered[0]
         row_quartiles, row_count = [], 0
         total_rows = sum(p["rows"] for p in ordered)
@@ -244,6 +244,8 @@ def supply_report(posts):
             if starved > longest:
                 peak, longest = p, starved
             idle += starved
+            if not row_quartiles:
+                idle_to_q1 += starved
             # Only the next QP's own interval. Other producers can be
             # working concurrently. Exposed VF waits are nested in prepare.
             issue += min(starved, p["issue_us"])
@@ -274,6 +276,7 @@ def supply_report(posts):
                    prep_core_us=sum(p["prepare_us"] for p in ordered), codec_stall_core_us=wait,
                    issue_core_us=sum(p["issue_us"] for p in ordered),
                    model_service_us=payload / 25000.0, model_idle_us=idle, model_max_idle_us=longest,
+                   model_idle_to_rows25_us=idle_to_q1, model_idle_after_rows25_us=idle - idle_to_q1,
                    idle_overlap_next_prep_us=prepare, idle_overlap_next_issue_us=issue,
                    max_idle_next_qp=peak["qp"] if longest else "", max_idle_end_us=peak["post_us"] if longest else "",
                    clipped_runs=sum(p["clipped"] for p in ordered))
@@ -436,6 +439,8 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out[f"member_submit{i}_us"] = out[arrival] if role == "scatter" else ""
                     if role == "scatter":
                         out[arrival] = ""
+            if dispatch and layout.get("inline_prefix"):
+                out["inline_prefix_rows"] = int(role == "receive" and row[fields[12]] == 1)
             if dispatch and layout.get("stripe_prefix"):
                 # Only the paired stripe owners use 12..14 as prefix records.
                 n = row[fields[14]] if 8 <= core < 16 else 0
@@ -680,6 +685,8 @@ def dispatch_tails(path):
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
+            if "inline_prefix_rows" in rows[0]:
+                out["inline_prefix_rows"] = sum(int(r["inline_prefix_rows"]) for r in receivers)
             if "prefix_fanout_rows" in rows[0]:
                 early = [r for r in paired if int(r["prefix_fanout_rows"])]
                 out.update(prefix_fanout_lanes=len(early),

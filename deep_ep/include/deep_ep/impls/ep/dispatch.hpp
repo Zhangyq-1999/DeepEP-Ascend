@@ -2413,6 +2413,7 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             Layout::kSenderLanes >= 6;
         if constexpr (paired) {
             if (st.count > 1U) LoadSmoothPair<Layout>(ctx, st, st.start);
+            else load_smooth_row<Layout, XType>(ctx, ub, st.start);
         } else load_smooth_row<Layout, XType>(ctx, ub, st.start);
         auto* ordinal = reinterpret_cast<__ubuf__ uint16_t*>(paired ? out + stride : st.input[1]);
         if constexpr (fits) {
@@ -2464,6 +2465,9 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
                 if (lane || t + 1U < st.start + st.count) {
                     if (!lane) QuantizeSmoothPair(ctx, ub, st, t);
                     st.cached_payload = st.input[lane];
+                } else if (st.count == 1U) {
+                    // The one-row input was issued before the route histogram.
+                    sender_load_token_input<Layout, XType, true>(ctx, ub, st, t);
                 } else {
                     sender_load_token_input<Layout, XType>(ctx, ub, st, t);
                 }
@@ -2526,6 +2530,18 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
             asc_copy_ub2gm_align(local + Layout::kPrepackWireOffset + uint64_t(pos++) * stride,
                                  out, 1U, stride, asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+            // The short producer has already written its ticket in the
+            // unused tail of its first route record. Keep the two stores
+            // ordered and retire both with the existing metadata writes.
+            if (Layout::DirectStripe(ctx.num_tokens) && t + 1U == st.start + st.count) {
+                asc_sync_pipe(PIPE_MTE3);
+                count_ub::Store(local + Layout::kPrepackReadyOffset + uint64_t(worker) * 32U,
+                                sender->direct_tasks + 24U, 32U);
+#ifdef DEEPEP_EP32_STAGES
+                ctx.profile->Detail(109U, ctx.profile->Clock());
+#endif
+                return;
+            }
             if (stream && (t + 1U == st.start + limit || t + 1U == st.start + st.count)) {
                 const uint32_t index = phase * Layout::kPrepackWorkers + worker;
                 asc_copy_ub2gm_align(local + Layout::kPrepackReadyOffset + index * 32U, ticket, 1U, 32U,
@@ -2853,17 +2869,21 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
             asc_copy_gm2ub_align(wire + early * stride, start + early * stride, 1U, bytes, 0U, 0U, false,
                                  asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
             Sync<PIPE_MTE2, PIPE_S>();
-            Sync<PIPE_S, PIPE_MTE3>();
-            asc_copy_ub2gm_align(dst + image + first * stride + header, wire + header, rows, meta,
-                                 asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
         }
+        // The suffix probe has retired. Use the spare lane to queue the
+        // mirror ticket without stopping Scalar before expert fanout.
         if (end == stripe.end) {
-            Sync<PIPE_MTE3, PIPE_S>();
             auto* mark = reinterpret_cast<__ubuf__ uint32_t*>(ticket);
             mark[0] = ctx.magic;
             mark[1] = count;
             mark[2] = ~ctx.magic;
-            Sync<PIPE_S, PIPE_MTE3>();
+        }
+        Sync<PIPE_S, PIPE_MTE3>();
+        if (rows)
+            asc_copy_ub2gm_align(dst + image + first * stride + header, wire + header, rows, meta,
+                                 asc_store_l2_cache_mode::NOTALLOC_CLEAN, stride, stride);
+        if (end == stripe.end) {
+            if (rows) asc_sync_pipe(PIPE_MTE3);
             post_local_packet(ctx, other, done, ticket, 32U);
         }
         // Empty stripes publish the length too, with no expert or fold rows.
@@ -3737,7 +3757,7 @@ __aicore__ inline void receiver_export_packet_trace(DispatchContext&, __ubuf__ L
 // Only the publishers scan counts. The relative prefix for each group
 // and a generation-tagged total are sufficient for all 28 row owners.
 __simt_vf__ __launch_bounds__(32) inline void ScanFourExperts(__ubuf__ uint32_t* relative,
-        __ubuf__ int64_t* totals, __ubuf__ uint32_t* ticket, uint32_t epoch)
+        __ubuf__ int64_t* totals, __ubuf__ uint32_t* ticket, uint32_t epoch, bool inlineRows)
 {
     const uint32_t lane = threadIdx.x, i = lane * 4U;
     uint32_t a = relative[i], b = a + relative[i + 1U], c = b + relative[i + 2U];
@@ -3752,6 +3772,15 @@ __simt_vf__ __launch_bounds__(32) inline void ScanFourExperts(__ubuf__ uint32_t*
     relative[i + 1U] = b + bias;
     relative[i + 2U] = c + bias;
     relative[i + 3U] = end;
+    // The count record has five spare words. Encode the first output
+    // positions directly, including repeated rows of the same source.
+    if (inlineRows) {
+        for (uint32_t row = bias; row < end && row < 5U; ++row) {
+            const uint32_t j = (row >= a + bias) + (row >= b + bias) + (row >= c + bias);
+            const uint32_t before = !j ? 0U : j == 1U ? a : j == 2U ? b : c;
+            ticket[3U + row] = (i + j) | ((row - bias - before) << 7U);
+        }
+    }
     const uint32_t prior = asc_shfl_up(end, 8, 32);
     if ((lane & 7U) == 7U) totals[lane >> 3U] = end - (lane >= 8U ? prior : 0U);
     if (lane == 31U) {
@@ -3795,7 +3824,8 @@ __aicore__ inline void publish_count_group(DispatchContext& ctx, __ubuf__ Layout
         Sync<PIPE_V, PIPE_S>();
     } while (*reinterpret_cast<__ubuf__ float*>(c.scalar) != 128.0f);
     ctx.profile->Mark<25>();
-    asc_vf_call<ScanFourExperts>(dim3(32), c.dense, c.expert_counts, c.sum_slot, ctx.magic);
+    asc_vf_call<ScanFourExperts>(dim3(32), c.dense, c.expert_counts, c.sum_slot, ctx.magic,
+                                   ctx.num_tokens <= 32U);
     Sync<PIPE_V, PIPE_MTE3>();
     Store(st.recv_cnt_workspace_gm + group * 512U, c.dense, 512U);
     Store(ctx.expert_token_nums + group * 32U, c.expert_counts, 32U);
@@ -3869,7 +3899,21 @@ __aicore__ inline void receive_groups(DispatchContext& ctx, __ubuf__ Layout* ub,
         Sync<PIPE_V, PIPE_MTE3>();
         Store(ctx.send_counts + r * 512U, c.dense, 512U);
     }
-    if (count) {
+    const bool inlineRow = ctx.num_tokens <= 32U && count == 1U && r - ends[first] < 5U;
+#ifdef DEEPEP_EP32_STAGES
+    ctx.profile->Value<12>(uint32_t(inlineRow));
+#endif
+    if (inlineRow) {
+        const uint32_t entry = c.ready[8U * first + 3U + r - ends[first]];
+        const uint32_t record = entry & 127U;
+        const uint32_t slot = ((record + uint32_t(ctx.view.rank)) & 31U) * (4U * groups)
+                              + first * 4U + record / 32U;
+        ctx.profile->Mark<30>();
+        // The pending list can overlap the publisher's in-flight count clears.
+        if (r < groups) Sync<PIPE_MTE3, PIPE_S>();
+        rx.task_pos[0] = slot * Layout::kNumMaxTokensPerRank + (entry >> 7U);
+        rx.pending_idx[0] = 0U;
+    } else if (count) {
         const uint32_t last = r + (count - 1U) * stride;
         uint32_t limit = groups;
         #pragma unroll
@@ -3988,7 +4032,10 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
         if constexpr (solo)
             ub::FillWords(words + ep32_roce::soloBase, 0U, (st.tasks.get_count() + 31U) >> 5U);
     }
-    ub::FillBytes(reinterpret_cast<__ubuf__ uint8_t*>(flags_), 0U, flagsBytes);
+    // The paired reader overwrites every active flag and masks the final
+    // vector. Its zero source for clearing GM lives separately in routes.
+    if constexpr (!Layout::kStreamPaired)
+        ub::FillBytes(reinterpret_cast<__ubuf__ uint8_t*>(flags_), 0U, flagsBytes);
     asc_sync_notify(PIPE_V, PIPE_MTE2, EVENT_ID0);
     asc_sync_wait(PIPE_V, PIPE_MTE2, EVENT_ID0);
     __ubuf__ uint32_t* const snapshot_ = ub->buffers.receiver.probe.snapshot;

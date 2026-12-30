@@ -1375,6 +1375,10 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     filled, = reporter["supply_report"]([run, third, dict(run, qp=2, post_us=22.5)])
     gap, = reporter["supply_report"]([run, third])
     assert filled["model_idle_us"] == 0 and gap["model_idle_us"] == 1
+    # The gap before the post that crosses 25% belongs to the first quarter.
+    early, = reporter["supply_report"]([run, third, *[dict(run, post_us=t) for t in (26, 27, 28, 29, 30, 31)]])
+    assert early["model_idle_to_rows25_us"] == early["model_idle_after_rows25_us"] == 1
+    assert gap["model_idle_to_rows25_us"] == 0 and gap["model_idle_after_rows25_us"] == 1
     assert filled["first_qp_span_us"] == 0.5 and filled["last_qp_span_us"] == 1.5
     assert filled["all_active_started_us"] == 22.5 and gap["first_qp_span_us"] == gap["last_qp_span_us"] == 0
     assert [filled[f"payload{q}_post_us"] for q in (25, 50, 75)] == [22, 22.5, 24]

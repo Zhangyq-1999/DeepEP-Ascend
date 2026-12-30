@@ -107,6 +107,7 @@ struct View {
 };
 enum {PIPE_MTE2, PIPE_MTE3, PIPE_S, PIPE_V};
 template<int,int> void Sync() {}
+void asc_sync_pipe(int pipe){assert(pipe==PIPE_MTE3);}
 namespace count_ub {
 void Store(uint8_t* dst,uint8_t* src,unsigned size,unsigned,unsigned,bool){std::memcpy(dst,src,size);}
 }

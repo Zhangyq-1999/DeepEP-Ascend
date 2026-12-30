@@ -133,24 +133,28 @@ int main() {
             assert(a.recordOffset == b.recordOffset + (src % 16)*20*512);
             assert(addresses.insert(a.recordOffset).second);
         }
-        for (unsigned scenario = 0; scenario < 8; ++scenario) {
-            uint32_t counts[640]{}, relative[640], ends[6]{};
+        for (unsigned scenario = 0; scenario < 10; ++scenario) {
+            uint32_t counts[640]{}, relative[640], ends[6]{}, tickets[5][8]{};
             for (unsigned i = 0; i < 640; ++i) {
                 if (scenario < 5) counts[i] = (i == 128*scenario+127 ? 512 : 0);
                 if (scenario == 6) counts[i] = (i%20 == 0 ? 0 : rng()%15);
                 if (scenario == 7) counts[i] = i >= 384 ? 512 : 0;
+                if (scenario == 8) counts[i] = i%128==0 || i%128==127;
+                if (scenario == 9) counts[i] = i==383 ? 7 : (i==513 ? 2 : 0);
                 relative[i] = counts[i];
             }
             for (unsigned g=0; g<5; ++g) {
                 int64_t totals[4]{};
-                uint32_t ticket[8]{};
+                auto* ticket = tickets[g];
                 for (threadIdx.x=0; threadIdx.x<32; ++threadIdx.x) {
                     seq=0;
-                    ScanFourExperts(relative+128*g, totals, ticket, generation);
+                    ScanFourExperts(relative+128*g, totals, ticket, generation, true);
                 }
                 assert(ticket[0]==generation && ticket[1]==~generation);
                 unsigned n=0;
                 for (unsigned j=0; j<128; ++j) {
+                    for (unsigned k=0; k<counts[g*128+j] && n+k<5; ++k)
+                        assert(ticket[3+n+k] == (j | (k<<7)));
                     n+=counts[g*128+j];
                     assert(relative[g*128+j]==n);
                 }
@@ -174,6 +178,12 @@ int main() {
                 uint32_t slots[4682]{}, todo[4682]{};
                 for (threadIdx.x=0; threadIdx.x<256; ++threadIdx.x)
                     MapRelativeRows<5,512,28>(slice,ends,slots,todo,rank,r,n);
+                const unsigned first=std::upper_bound(ends+1,ends+6,r)-(ends+1);
+                if (n==1 && r-ends[first]<5) {
+                    unsigned entry=tickets[first][3+r-ends[first]], record=entry & 127U;
+                    unsigned slot=((record+rank)&31U)*20+first*4+record/32;
+                    assert(slot*512+(entry>>7)==slots[0]);
+                }
                 for (unsigned i=0; i<n; ++i) {
                     unsigned row=r+i*28, e=std::upper_bound(prefix,prefix+640,row)-prefix;
                     assert(slots[i]==(((rank+e)&31U)*20+e/32)*512 + row-(e?prefix[e-1]:0));
@@ -550,7 +560,7 @@ struct Schedule {
     static constexpr unsigned listMax=32;
     unsigned GetBlockIdx(){return core;}
     Stats stats, *p_=&stats;
-    void WireScatter(unsigned, unsigned i, unsigned n){
+    template<bool Raw> void WireScatter(unsigned, unsigned i, unsigned n){
         assert(i==scatter++ && n==team);
     }
     Record PlanRow(unsigned role, unsigned i){
