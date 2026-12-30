@@ -366,6 +366,34 @@ def core_rows(path, operation, batch, tail, posts=None):
             out = dict(bs=batch, rank=trace["rank"], iteration=iteration, core=core, role=role,
                        last_core=int(row[end] == last), entry_cycle=row[begin],
                        start_us=(row[begin] - origin) / cycles, end_us=(row[end] - origin) / cycles)
+            if not dispatch and "first_relay_frame" in fields:
+                # R48 uses the empty begin word and the upper bits of
+                # disjoint per-role counters. Keep R43..R47 archives readable.
+                seen = row["first_relay_frame"]
+                row["quiet_begin"] = 0
+                misses = 0
+                if role == "remote_reduce" and len(records) == 56:
+                    misses = row["merged_returns"] & ((1 << 64) - 1)
+                    row["merged_returns"] &= 65535
+                out.update(w0_relay_member_misses=(misses >> 16) & 65535,
+                           w0_owner_member_misses=(misses >> 32) & 65535, w0_half_misses=misses >> 48)
+                tx = row["local_mte_bytes"]
+                row["local_mte_bytes"] &= 0xffffffff
+                scatter = role == "scatter"
+                frame_key = "last_wqe" if scatter else "raw_members"
+                frames = row[frame_key]
+                row[frame_key] &= 0x0000ffff0000ffff
+                prefix = row["packed_members"] if not scatter else 0
+                leads = row["packed_returns"] >> 32 if scatter else 0
+                if scatter:
+                    row["packed_returns"] &= 0xffffffff
+                else:
+                    row["packed_members"] &= 65535
+                out.update(witness_sent=(tx >> 32) & 65535, witness_escapes=(tx >> 48) & 65535,
+                           witness_received=(frames >> 16) & 65535, relay_frame_rows=(frames >> 48) & 65535,
+                           first_relay_frame_us=(seen - origin) / cycles if seen else "",
+                           remote_map_leads=leads, remote_prefix_reads=(prefix >> 48) & 65535,
+                           lookahead_windows=(prefix >> 16) & 65535, lookahead_hits=(prefix >> 32) & 65535)
             if not dispatch and layout.get("short_probes"):
                 # Only wave 0 can produce output for <=32 local tokens. In
                 # those launches the remaining seven words describe probes.
@@ -693,6 +721,12 @@ def combine_tails(path):
                        final_first_us=edge(rows, "final_first_token_us", min),
                        final_last_us=edge(rows, "final_last_token_us"),
                        output_done_us=edge(rows, "output_done_us"))
+            if "witness_sent" in rows[0]:
+                for field in ("witness_sent", "witness_escapes", "witness_received", "relay_frame_rows",
+                              "remote_map_leads", "remote_prefix_reads", "lookahead_windows", "lookahead_hits",
+                              "w0_relay_member_misses", "w0_owner_member_misses", "w0_half_misses"):
+                    out[field] = total(rows, field)
+                out["first_relay_frame_us"] = edge(owners, "first_relay_frame_us", min)
             if "short_polls" in rows[0]:
                 for field in ("short_polls", "short_inputs", "short_forwarded", "short_prefetches"):
                     out[field] = total(rows, field)

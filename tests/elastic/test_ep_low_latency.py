@@ -2162,7 +2162,7 @@ def dispatch_stage_layout(native):
 def ep32_combine_stage_layout(layout):
     # Only applies to the EP32 paired kernel. Do not change the native profile ABI.
     names = {
-        "expert_last_read": "scatter_read_end_or_prefix_steps",
+        "expert_last_read": "scatter_read_end_or_prefix_steps", "quiet_begin": "first_relay_frame",
         "direct_begin": "helper_begin", "direct_end": "helper_end",
         "same_host_rdma_bytes": "udma_wqes",
         "direct_ready_first": "udma_quiet_begin", "direct_ready_last": "udma_quiet_end",

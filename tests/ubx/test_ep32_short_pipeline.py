@@ -34,7 +34,7 @@ using namespace deep_ep::ep32_roce;
 using L = ReduceLayout;
 #define __ubuf__
 struct { unsigned x; } threadIdx;
-uint32_t seq, votes[10], shfl[6][32];
+uint32_t seq, votes[32], shfl[6][32];
 uint32_t asc_shfl_up(uint32_t v, uint32_t d, uint32_t) {
     auto *p = shfl[seq++];
     unsigned i = threadIdx.x;
@@ -49,7 +49,7 @@ uint32_t asc_ballot(bool b) {
 }
 namespace WaveCodec {
 struct Row { static inline uint32_t payload = 8192; };
-constexpr uint32_t rawFrames = 17;
+constexpr uint32_t rawFrames = 17, firstFrame = 12;
 }
 """
     source += function(dispatch, "ScanFourExperts")
@@ -58,10 +58,73 @@ constexpr uint32_t rawFrames = 17;
     source += function(combine, "StampFrames") + function(combine, "UnstampFrames")
     source += function(combine, "RestorePair")
     source += "constexpr uint32_t probeWords = WaveCodec::rawFrames * 8U;\n"
-    source += function(combine, "ShortMask")
+    source += "constexpr uint32_t escapeBit = 1U << 16U;\n"
+    for name in ("MarkWitness", "RestoreWitness", "WitnessMask", "FrameMask"):
+        source += function(combine, name)
+    source += "template<bool Witness>\n" + function(combine, "ShortMask")
+    # Use the previous pass for warp-wide results. The longest dependence
+    # is the frame ballot followed by three index shuffles.
     source += r"""
+namespace window {
+uint32_t pass, op, ballot[2][12], xfer[2][12][32];
+uint32_t asc_ballot(bool condition) {
+    const uint32_t i = threadIdx.x & 31U, n = op++;
+    if (!i) ballot[pass][n] = 0;
+    if (condition) ballot[pass][n] |= 1U << i;
+    return ballot[pass ^ 1][n];
+}
+uint32_t asc_shfl(uint32_t x, int lane, int) {
+    xfer[pass][op][threadIdx.x & 31U] = x;
+    return xfer[pass ^ 1][op++][lane];
+}
+unsigned __popc(unsigned x) { return __builtin_popcount(x); }
+"""
+    source += function(combine, "DecodeWindow")
+    source += r"""
+void check(unsigned epoch) {
+    // Each Gather pair sees one packed half and one raw half. The
+    // old window misses either a frame or a producer, the other is ready.
+    for (unsigned first=0;first<8;first+=2) for(unsigned n=12;n<=15;++n)
+    for (unsigned late=0;late<3;++late) {
+        uint32_t page[2][768]{}, routes[80]{}, slots[64]{}, offsets[8]{};
+        for (unsigned r=first;r<first+2;++r) {
+            routes[r*10+8]=(1U<<16)|(1U<<24);
+            routes[r*10+9]=1;
+        }
+        for (unsigned idx=0;idx<2;++idx) {
+            auto* words=page[idx];
+            uint32_t frames[2*17*8]{};
+            words[8]=epoch; words[9]=~epoch;
+            for (unsigned j=0;j<2;++j) for(unsigned f=0;f<(j?17:n);++f) {
+                auto* tail=frames+(17*j+f)*8;
+                tail[6]=epoch; tail[7]=~epoch^(j?17:n);
+            }
+            if(!idx) {
+                if (late<2) frames[8*(late?33:n-1)+6]=epoch-1;
+                else words[8]=epoch-1;
+            }
+            for (unsigned warp=0;warp<2;++warp) for(unsigned step=0;step<6;++step) {
+                pass=step&1;
+                for(unsigned lane=0;lane<32;++lane) {
+                    threadIdx.x=warp*32+lane;
+                    op=0;
+                    DecodeWindow(words, routes, slots, offsets, first, first+2, 2, 0, epoch, frames);
+                }
+            }
+        }
+        const unsigned wanted=3U<<first;
+        auto ready=[&](const uint32_t* w) {
+            return wanted & (w[708]|(w[709]<<4)) & ~(w[706]>>8);
+        };
+        assert(ready(page[0])==((late==2?0U:late?1U:2U)<<first));
+        assert(ready(page[1])==wanted);
+        assert(page[1][707]==(n<<(4*first)));
+    }
+}
+}
 int main() {
     constexpr uint32_t generation = 0x32cc1122;
+    window::check(generation);
     std::mt19937 rng(4321);
     for (uint32_t rank = 0; rank < 32; ++rank) {
         std::set<uint64_t> addresses;
@@ -121,6 +184,10 @@ int main() {
         }
     }
 
+    static_assert(L::Witness(L::Slot(3,31,7))+L::frameStride == L::witnessHalf);
+    static_assert(L::WitnessHalf(3,31)+L::frameStride == L::relayFrames);
+    static_assert(L::RelayFrame(511)+L::frameStride == L::shortHalf);
+    static_assert(L::end <= kEpServerDedupWindowUsableBytes);
     static_assert(L::HalfFrame(0,0)==L::HalfFrame(1,0));
     static_assert(L::HalfFrame(3,31)+L::frameStride==L::end);
     static_assert(L::HalfFrame(1,31)+L::frameStride==L::HalfFrame(2,0));
@@ -138,14 +205,16 @@ int main() {
             UnstampFrames(data,data+128*(n-1),n);
         assert(std::equal(ref,ref+std::min(n*126,2048U),data));
     }
-    // Simulate the exact two DMA ranges in FetchRaw. An unframed
+    // Simulate the exact two DMA ranges in FetchFrames. An unframed
     // neighbor may be self-owned or released by an ordered notification.
-    for (unsigned n=5;n<=17;++n) for (unsigned active=1;active<=3;++active) {
-        WaveCodec::Row::payload=std::min(8192U,n*504U);
+    for (unsigned a=0;a<=17;++a) for (unsigned b=0;b<=17;++b) {
+        const unsigned sizes[]={a,b};
+        WaveCodec::Row::payload=8192U;
         uint32_t input[4096], saved[4096], tails[80]{};
         for (auto &x:saved) x=rng();
         std::copy_n(saved,4096,input);
-        for (int slot=0;slot<2;++slot) if (active & (1U<<slot)) {
+        for (int slot=0;slot<2;++slot) if (sizes[slot]) {
+            const auto n=sizes[slot];
             uint32_t data[2176]{};
             auto* row=input+slot*2048;
             std::copy_n(row,2048,data);
@@ -155,10 +224,10 @@ int main() {
             if (n==17) std::copy_n(data+2048+88,40,tails+40*slot);
         }
         for (threadIdx.x=0;threadIdx.x<64;++threadIdx.x)
-            RestorePair(input,tails,active,n);
+            RestorePair(input,tails,a,b);
         for (int slot=0;slot<2;++slot) {
             auto* row=input+2048*slot;
-            auto count=active&(1U<<slot) ? std::min(2048U,n*126) : 2048U;
+            auto count=sizes[slot] ? std::min(2048U,sizes[slot]*126) : 2048U;
             assert(std::equal(row,row+count,saved+2048*slot));
         }
     }
@@ -184,7 +253,7 @@ int main() {
         }
         for (threadIdx.x=32;threadIdx.x--;) {
             seq=0;
-            ShortMask(probes,formats,mask,local,generation);
+            ShortMask<false>(probes,formats,mask,local,generation);
         }
         assert(probes[9*probeWords+64U]==ready);
         for (unsigned k=0;k<8;++k) if (ready&(1U<<k)) {
@@ -192,6 +261,68 @@ int main() {
             assert(formats[k]==((local&(1U<<k)) ? 99+k : (commit?0U:17U)));
         }
     }
+    // Run actual SIMT logic over two banks. A missing block or a delayed
+    // bitmap can never release a row. Include true ones and BF16 NaNs.
+    uint32_t bank[2][17*128]{};
+    for (unsigned pass=0;pass<2048;++pass) {
+        const unsigned blocks=4+pass%13;
+        auto* dst=bank[pass%2];
+        uint32_t src[17*128]{}, saved[17*128]{}, marks[17*8]{};
+        for(unsigned j=0;j<blocks*128;++j) src[j]=rng();
+        for(unsigned j=0;j<blocks;++j) {
+            unsigned special[]={0,1,0x7fc07fc0U,0x80000000U,0xff800000U,unsigned(rng())};
+            if (pass%4) src[128*j+120]=special[(pass+j)%6];
+        }
+        std::copy_n(src,blocks*128,saved);
+        for(threadIdx.x=32;threadIdx.x--;) {seq=0;MarkWitness(src,blocks);}
+        const auto record=src[blocks*128];
+        auto test=[&](bool expected) {
+            for (unsigned j=0;j<=blocks;++j) marks[8*j]=dst[128*j+120];
+            for(threadIdx.x=32;threadIdx.x--;) {seq=0;WitnessMask(marks,blocks);}
+            assert((marks[0]!=0)==expected);
+            if (expected) assert(marks[0]==((blocks+1)|(record<<8)));
+        };
+        test(false);
+        if(record && pass%2) dst[128*blocks+120]=record;
+        for(unsigned j=blocks;j--;) {
+            std::copy_n(src+j*128,128,dst+j*128);
+            test(!j && (!record || pass%2));
+        }
+        if(record) dst[128*blocks+120]=record;
+        test(true);
+        for(threadIdx.x=0;threadIdx.x<32;++threadIdx.x) RestoreWitness(dst,record&65535U);
+        assert(std::equal(saved,saved+128*blocks,dst));
+        for(unsigned j=0;j<=blocks;++j) std::fill_n(dst+j*128+120,8,0);
+        test(false);
+    }
+    for (unsigned r=0;r<9;++r) for(unsigned missing=0;missing<18;++missing) {
+        uint32_t probes[9*probeWords+80]{}, formats[8]{};
+        for(unsigned k=0;k<9;++k) {
+            auto* block=probes+k*probeWords;
+            for(unsigned i=0;i<16;++i) block[8*i]=(i==k ? 1U : 42U);
+            block[16*8]=escapeBit|(1U<<k);
+            if(k==r && missing<17) block[8*missing]=0;
+        }
+        for(threadIdx.x=32;threadIdx.x--;) {seq=0;ShortMask<true>(probes,formats,511U,0U,generation);}
+        const auto ready=probes[9*probeWords+64U];
+        assert(ready==(missing<17 ? 511U^(1U<<r) : 511U));
+        for(unsigned k=0;k<9;++k) if(ready&(1U<<k)) {
+            auto bits=k==8 ? probes[9*probeWords+65U] : formats[k]>>8U;
+            assert(bits==(escapeBit|(1U<<k)));
+        }
+    }
+    // Every fragment is independently visible. Unsent padding from the
+    // preceding long packet must not be required after a shorter replay.
+    for(unsigned n: {12U,13U,14U,15U,17U}) for(unsigned missing=0;missing<=17;++missing) {
+        uint32_t flags[17*8]{};
+        for(unsigned i=0;i<17;++i) {
+            flags[8*i+6]=generation-(missing==i || i>=n);
+            flags[8*i+7]=~generation^n;
+        }
+        for(threadIdx.x=32;threadIdx.x--;) {seq=0;FrameMask(flags,generation);}
+        assert(flags[0]==(missing<n?0:n));
+    }
+
 }
 """
     path = tmp_path / "short.cpp"

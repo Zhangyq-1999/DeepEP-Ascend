@@ -1265,7 +1265,10 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     put(19, init_done=3000, helper_begin=packed, helper_end=raw, push_end=0x32,
         expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 4,
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
-    put(19, merged_returns=1, rdma_packets=2, packed_returns=1, raw_returns=1,
+    put(19, merged_returns=1 | (9 << 16) | (11 << 32) | (7 << 48), first_relay_frame=5500,
+        packed_members=5 | (8 << 16) | (3 << 32) | (2 << 48),
+        raw_members=4 | (6 << 16) | (12 << 32) | (3 << 48), local_mte_bytes=8192 | (4 << 32) | (1 << 48),
+        rdma_packets=2, packed_returns=1, raw_returns=1,
         helper_rows=2, push_begin=14848, partial_send_first=19000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
         half_sent0=13500, first_wqe=19000, last_wqe=23000, udma_issue_ticks=1200)
@@ -1290,6 +1293,14 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert post["post_us"] == 22 and post["codec_stall_us"] == 0.4 and post["payload_bytes"] == 8704
     assert post["wave"] == 2
     assert cores[19]["return_input_prefetches"] == 1 and cores[19]["merged_returns"] == 0
+    gather = cores[19]
+    assert gather["first_relay_frame_us"] == 4.5 and gather["quiet_begin_us"] == ""
+    assert (gather["w0_relay_member_misses"], gather["w0_owner_member_misses"], gather["w0_half_misses"]) == (9, 11, 7)
+    assert (gather["prefix_consumed"], gather["remote_prefix_reads"]) == (5, 2)
+    assert (gather["lookahead_windows"], gather["lookahead_hits"]) == (8, 3)
+    assert (gather["frame_consumed"], gather["ordered_dense_reads"], gather["relay_frame_rows"]) == (4, 12, 3)
+    assert (gather["witness_sent"], gather["witness_received"], gather["witness_escapes"]) == (4, 6, 1)
+    assert gather["local_mte_bytes"] == 8192
     assert cores[40]["solo_rows"] == 1 and cores[40]["solo_first_us"] == 5
     assert cores[40]["solo_last_us"] == 6.9 and cores[40]["streamed_first_us"] == ""
     assert cores[19]["helper_begin_us"] == "" and cores[19]["fm_bytes"] == 0
@@ -1334,8 +1345,11 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert tail["half_tokens_before_quiet"] == 0 and tail["half_last_quiet_us"] == 19
     assert tail["remote_helper_candidates"] == 27 and tail["remote_helper_packed"] == 23
     assert tail["remote_helper_late"] == tail["member_helper_late_rows"] == 3
-    assert cores[48]["ordered_dense_reads"] == tail["ordered_dense_reads"] == 21
-    assert tail["framed_reads"] == 13 and tail["prefix_reads"] == 12
+    assert cores[48]["ordered_dense_reads"] == 21 and tail["ordered_dense_reads"] == 21 + 12
+    assert tail["framed_reads"] == 13 + 4 and tail["prefix_reads"] == 12 + 5
+    assert tail["first_relay_frame_us"] == 4.5
+    assert (tail["w0_relay_member_misses"], tail["w0_owner_member_misses"], tail["w0_half_misses"]) == (9, 11, 7)
+    assert (tail["witness_sent"], tail["witness_received"], tail["witness_escapes"]) == (4, 6, 1)
     assert cores[19]["incremental_steps"] == 3
     assert (tail["owner_prefetches"], tail["relay_prefetches"], tail["prefetch_ready"]) == (4, 5, 6)
     assert tail["member_helper_packed_rows"] == 25 and tail["last_member_helper_us"] == 17

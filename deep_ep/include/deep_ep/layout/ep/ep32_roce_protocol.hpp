@@ -172,13 +172,21 @@ constexpr __aicore__ __forceinline__ uint32_t EncoderBuckets(uint32_t helper)
     }
     return mask;
 }
-// A helper stages a complete bucket. Only the SQ owner's rolling
-// buckets need in-band generation words to permit pre-SO consumption.
-// The choice follows the group even on a smaller team without helpers.
-constexpr __aicore__ __forceinline__ bool OrderedDense(uint32_t group)
+// A helper produces the bucket. The queue still has exactly one writer.
+constexpr __aicore__ __forceinline__ bool Assisted(uint32_t group)
 {
     constexpr uint32_t assisted = EncoderBuckets(0U) | EncoderBuckets(1U);
     return (assisted & (1U << group)) != 0U;
+}
+// Remote roles 2 and 3 need early visibility even when a helper staged
+// every row. Only the local helper buckets may omit the in-band epoch.
+constexpr __aicore__ __forceinline__ bool OrderedDense(uint32_t group)
+{
+    return (group & 2U) && Assisted(group);
+}
+constexpr __aicore__ __forceinline__ bool RemoteFrames(uint32_t group)
+{
+    return group >= 4U && !(group & 2U);
 }
 constexpr __aicore__ __forceinline__ uint32_t ReadyPrefix(uint32_t mask, uint32_t arrived)
 {
@@ -351,9 +359,24 @@ struct ReduceLayout {
     // seven padding words per lane, and a private final ready record.
     static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
     static constexpr uint64_t soloTx = sharedIndex + 32ULL * shardStride;
-    // Short half rows use their own generation-tagged slots. Never probe
-    // a trailer previously occupied by arbitrary unmarked BF16 payload.
-    static constexpr uint64_t shortHalf = soloTx + 16ULL * rows * txStride;
+    // Keep zero-witness mailboxes separate from epoch-tagged slots.
+    // No trailer overlaps an unmarked payload, even on mixed-size replays.
+    static constexpr uint64_t witnessBase = soloTx + 16ULL * rows * txStride;
+    static constexpr uint64_t witnessHalf = witnessBase + 4ULL * 32U * slots * frameStride;
+    static constexpr uint64_t relayFrames = witnessHalf + 2ULL * 32U * frameStride;
+    static constexpr uint64_t shortHalf = relayFrames + rows * frameStride;
+    static constexpr __aicore__ __forceinline__ uint64_t Witness(uint32_t key)
+    {
+        return witnessBase + ((key / (rows * slots)) * 32U * slots + key % (rows * slots)) * frameStride;
+    }
+    static constexpr __aicore__ __forceinline__ uint64_t WitnessHalf(uint32_t role, uint32_t token)
+    {
+        return witnessHalf + ((role >> 1U) * 32U + token) * frameStride;
+    }
+    static constexpr __aicore__ __forceinline__ uint64_t RelayFrame(uint32_t token)
+    {
+        return relayFrames + token * frameStride;
+    }
     static constexpr uint64_t end = shortHalf + 2ULL * 32U * frameStride;
     static constexpr __aicore__ __forceinline__ uint64_t HalfFrame(uint32_t role, uint32_t token)
     {
