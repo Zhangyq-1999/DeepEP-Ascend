@@ -1973,8 +1973,8 @@ def summarize_replay(
     )
 
 
-def replay_with_profile(graph, stream, directory, iterations, operation, prepare=None):
-    """Replay one graph under the profiler and return the Dispatch durations.
+def replay_with_profile(graph, stream, directory, prepare=None):
+    """Record one graph. Parse the export only after collecting device evidence.
 
     With ``wait=0, warmup=0, active=1`` the first step is the recording one, so
     the replay must happen before the first ``profiler.step()``: stepping first
@@ -2007,7 +2007,6 @@ def replay_with_profile(graph, stream, directory, iterations, operation, prepare
             graph.replay()
         torch.npu.synchronize()
         profiler.step()
-    return graph_replay_perf(directory, iterations, operation)
 
 
 def graph_target_name(operation):
@@ -2205,6 +2204,37 @@ def graph_capture_suffix(stage, cache_mode):
     return ("_stages" if stage else "") + ("" if cache_mode == "full" else "_" + cache_mode)
 
 
+def check_graph_replay(directory, replay_id, operation, profiled, validate_outputs, records, *,
+                       args, rank, world, iterations, cores, words, stride_words, batch_tag, table):
+    """Keep device wait evidence even when one rank has a truncated profiler export."""
+    name = f"replay_{replay_id:02d}"
+    verified = {}
+
+    def check():
+        verified["waits"] = validate_wait_records(
+            records, iterations=iterations, cores=cores, words=words, stride_words=stride_words,
+            batch_tag=batch_tag, table=table, rank=rank, label=f"replay {replay_id}",
+        )
+        verified["outputs"] = validate_outputs()
+        if profiled:
+            verified["samples"] = graph_replay_perf(directory / name, iterations, operation)
+
+    try:
+        if independent_ep32(args, world):
+            # Include extraction in the existing rank agreement. Otherwise a
+            # missing CSV on one peer leaves the others waiting for releases.
+            agree_check(check, args, rank, accuracy=True)
+        else:
+            check()
+    except Exception as exc:
+        failure = dict(rank=rank, operation=operation, cores=cores, stride_words=stride_words,
+                       batch_tag=batch_tag, table=table, records=records, waits_verified="waits" in verified,
+                       outputs_checked=verified.get("outputs"), error=str(exc.__cause__ or exc))
+        (directory / f"{name}_failure.json").write_text(json.dumps(failure, indent=2) + "\n")
+        raise
+    return verified["waits"], verified["outputs"], verified.get("samples")
+
+
 def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, check=None, expected_counts=None,
                           activation=None, stage_handle=None, cache_mode="full"):
     """Capture one wait+operation pair per iteration, then replay with a refreshed table.
@@ -2399,56 +2429,34 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
             # counts visible to the replay without an extra storage flush.
             runtime.stream.synchronize()
         profiled = not args.skip_perf_test and replay_id + 1 == replays
-        samples = None
         if profiled:
-            samples = replay_with_profile(
-                graph, stream, directory / f"replay_{replay_id:02d}", iterations, operation, prepare=prepare_replay
-            )
+            replay_with_profile(graph, stream, directory / f"replay_{replay_id:02d}", prepare=prepare_replay)
         else:
             prepare_replay()
             replay_graph()
-        try:
-            evidence = validate_wait_records(
-                records.cpu().tolist(),
-                iterations=iterations,
-                cores=cores,
-                words=words,
-                stride_words=stride_words,
-                batch_tag=batch_tag,
-                table=table,
-                rank=rank,
-                label=f"replay {replay_id}",
-            )
-            def validate_outputs():
-                if is_dispatch:
-                    checked = verify_graph_outputs(captured, expected_counts, check, rank, replay_id) if captured else 0
-                else:
-                    checked = 0
-                    if check is not None:
-                        for item in captured:
-                            check(item)
-                            checked += 1
-                if stage:
-                    save_ep32_stages(
-                        directory / f"stages_{replay_id:02d}.json", layout, rank, stages.cpu().tolist(),
-                        dispatch=is_dispatch, expect_paired=args.hidden == 4096 and args.num_topk == 8 and cores > 32,
-                    )
-                return checked
 
-            if independent_ep32(args, world):
-                checks = []
-                agree_check(lambda: checks.append(validate_outputs()), args, rank, accuracy=True)
-                checked = checks[0]
+        def validate_outputs():
+            if is_dispatch:
+                checked = verify_graph_outputs(captured, expected_counts, check, rank, replay_id) if captured else 0
             else:
-                checked = validate_outputs()
-        except Exception:
-            (directory / f"replay_{replay_id:02d}_failure.json").write_text(
-                json.dumps(
-                    dict(cores=cores, stride_words=stride_words, table=table, records=records.cpu().tolist()), indent=2
+                checked = 0
+                if check is not None:
+                    for item in captured:
+                        check(item)
+                        checked += 1
+            if stage:
+                save_ep32_stages(
+                    directory / f"stages_{replay_id:02d}.json", layout, rank, stages.cpu().tolist(),
+                    dispatch=is_dispatch, expect_paired=args.hidden == 4096 and args.num_topk == 8 and cores > 32,
                 )
-                + "\n"
-            )
-            raise
+            return checked
+
+        wait_rows = records.cpu().tolist()
+        evidence, checked, samples = check_graph_replay(
+            directory, replay_id, operation, profiled, validate_outputs, wait_rows,
+            args=args, rank=rank, world=world, iterations=iterations, cores=cores, words=words,
+            stride_words=stride_words, batch_tag=batch_tag, table=table,
+        )
         report = summarize_replay(
             model, evidence, targets, table, budgets, budget_summary, args, operation, rank, world, replay_id, base
         )
@@ -2463,7 +2471,7 @@ def graph_clock_alignment(buffer, invoke, args, operation, rank, world, mode, ch
                         if key not in ("local_enter_cycles", "local_release_cycles", "corrected_release_cycles")
                     },
                     model=model,
-                    records=records.cpu().tolist(),
+                    records=wait_rows,
                 ),
                 indent=2,
             )

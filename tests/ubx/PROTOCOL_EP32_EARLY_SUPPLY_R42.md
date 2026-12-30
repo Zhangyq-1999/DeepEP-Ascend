@@ -1,5 +1,9 @@
 # Round 42 · EP32 小批量首发、单命中直发与跨机持续供数
 
+**本次更新只补采集失败时的诊断，不要求重跑 R42。** 机器空闲后优先执行已发布的 [R43](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/8954681c3021121ac8c3d24de536976a735f620c/tests/ubx/PROTOCOL_EP32_EMBEDDED_EPOCH_R43.md)。保留 R42 原始运行的实测提交号 `cae01ff`。该轮 BS1 Dispatch 预检通过，clean 回放缺失全部 10 对等待和算子记录，没有可计入的时延。两机均有其他任务同时占卡，具体原因待核实。
+
+如后续使用本分支遇到采集不全，请保留各 rank 的 `replay_00_failure.json`、`kernel_details.csv`、`op_summary_*.csv` 和 profiler 日志，标明当时双机是否有其他作业。失败文件保存设备时钟记录及输出校验状态，可区分回放未写入、时钟迟到和采集缺项。任一 rank 缺样本，整组时延无效。
+
 本轮只测 [公开仓的 agent1/ep32-early-supply-r42](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-early-supply-r42)。两机同时拉起，一次初始化，顺序跑 BS **1、32、512**，各测 Dispatch 和 Combine 的 clean、stages。只跑冷缓存加激活回填，不加热测、单刷或其他 BS。完成后直接回传，无需等待。
 
 - 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。联合验收使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。仅当 Dispatch 精度失败时允许下文的独立 Combine 诊断。

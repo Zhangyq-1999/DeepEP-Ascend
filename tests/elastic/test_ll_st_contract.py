@@ -1009,6 +1009,41 @@ def test_graph_output_checks_every_node_against_the_route():
         st.verify_graph_outputs(mixed, expected, None, 0, 0)
 
 
+def test_ep32_truncated_export_preserves_waits_and_rejects_partial_profile(tmp_path, monkeypatch):
+    args = SimpleNamespace(group_backend="tcpstore", ep32_stages=True, clock_align=True,
+                           clock_align_mode="graph", skip_check=False, smooth="shared", num_topk=8, hidden=4096)
+    rows = [[[10, 21, 77, 0]] for _ in range(10)]
+    trace = tmp_path / "replay_00"
+    trace.mkdir()
+    csv_file = trace / "kernel_details.csv"
+    _profiler_csv(csv_file, ["deepep_clock_sync_kernel,90900,0"] + ["FillAiCore_Fill,1,1"] * 11)
+    statuses = []
+
+    def gather(args, local, label):
+        assert label == "check.status"
+        statuses.append(local)
+        return [local] + [None] * 31
+
+    monkeypatch.setattr(st, "host_gather", gather)
+
+    def check():
+        return st.check_graph_replay(tmp_path, 0, "dispatch", True, lambda: 10, rows, args=args,
+                                     rank=0, world=32, iterations=10, cores=1, words=4, stride_words=4,
+                                     batch_tag=77, table=[20] * 10)
+
+    with pytest.raises(AssertionError, match="0 waits and 0 dispatch tasks") as exc:
+        check()
+    assert not isinstance(exc.value, st.AccuracyFailure)
+    saved = json.loads((tmp_path / "replay_00_failure.json").read_text())
+    assert saved["records"] == rows and saved["waits_verified"] and saved["outputs_checked"] == 10
+    assert len(statuses) == 1 and statuses[0].startswith("ValueError:")
+    _profiler_csv(csv_file, [s for i in range(10) for s in
+                             (f"clock_wait_table,1,{i*50}", f"dispatch_jit,35,{i*50+1}")])
+    evidence, checked, samples = check()
+    assert evidence["local_release"] == [21] * 10 and checked == 10 and samples == [35] * 10
+    assert statuses[-1] is None
+
+
 def test_profiler_replays_inside_the_active_step(tmp_path, monkeypatch):
     events = []
     state = {"action": "none", "now": 0, "deadline": None}
@@ -1057,9 +1092,8 @@ def test_profiler_replays_inside_the_active_step(tmp_path, monkeypatch):
         ExportType=SimpleNamespace(Text=None)))
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
     monkeypatch.setitem(sys.modules, "torch_npu", fake_npu)
-    monkeypatch.setattr(st, "graph_replay_perf", lambda *args: ["extracted"])
 
-    assert st.replay_with_profile(FakeGraph(), object(), tmp_path / "profile", 100, "dispatch") == ["extracted"]
+    st.replay_with_profile(FakeGraph(), object(), tmp_path / "profile")
     assert events == ["start_trace", "stream_enter", "replay:active", "synchronize",
                       "step:active", "finalize"]
 
@@ -1091,9 +1125,7 @@ def test_profiler_replays_inside_the_active_step(tmp_path, monkeypatch):
         events.append("prepare_deadline")
 
     events.clear()
-    assert st.replay_with_profile(
-        FakeGraph(), object(), tmp_path / "prepared", 100, "dispatch", prepare=prepare
-    ) == ["extracted"]
+    st.replay_with_profile(FakeGraph(), object(), tmp_path / "prepared", prepare=prepare)
     assert events == ["start_trace", "ready", "anchor", "anchor_gather", "prepare_deadline", "stream_enter", "replay:active",
                       "synchronize", "step:active", "finalize"]
 
