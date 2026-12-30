@@ -1,0 +1,7 @@
+bs,operation,input_source,mode,mean_us,fastest_us,slowest_us,spread_us,stages_mean_us,target_us,delta_target_us,passed,r46_us,delta_r46_us,status
+1,dispatch,activation,clean,32.5798,31.479,33.586,2.107,34.5057,31.462,1.1178,0,32.3482,0.2316,passed
+1,combine,dispatch,clean,44.2291,40.1464,48.0214,7.875,51.1422,30.324,13.9051,0,43.4789,0.7502,passed
+32,dispatch,activation,clean,42.1315,40.8548,43.3088,2.454,45.0451,36.417,5.7144,0,42.4218,-0.2903,passed
+32,combine,dispatch,clean,57.8768,56.3726,59.956,3.5834,66.0616,39.341,18.5358,0,54.4124,3.4644,passed
+512,dispatch,activation,clean,172.0152,166.9848,176.296,9.3112,182.0323,203.713,-31.6978,1,172.5686,-0.5534,passed
+512,combine,dispatch,clean,265.7153,262.058,269.8532,7.7952,294.4493,224.899,40.8163,0,240.3878,25.3275,passed

@@ -1,0 +1,11 @@
+R47 key-data verification (from summary.json / r47_summary.csv)
+[PASS] status=completed world_size=32 case_count=3 result_count=3
+[PASS] BS1/32/512 correctness=passed; dispatch & combine operator_status=passed; errors={}
+[FAIL] BS1 dispatch clean=32.5798 target<31.462 delta=1.1178 (R46 delta=0.2316) status=passed
+[FAIL] BS1 combine clean=44.2291 target<30.324 delta=13.9051 (R46 delta=0.7502) status=passed
+[FAIL] BS32 dispatch clean=42.1315 target<36.417 delta=5.7144 (R46 delta=-0.2903) status=passed
+[FAIL] BS32 combine clean=57.8768 target<39.341 delta=18.5358 (R46 delta=3.4644) status=passed
+[PASS] BS512 dispatch clean=172.0152 target<203.713 delta=-31.6978 (R46 delta=-0.5534) status=passed
+[FAIL] BS512 combine clean=265.7153 target<224.899 delta=40.8163 (R46 delta=25.3275) status=passed
+[PASS] 32 loaded_rank files; 3x32 progress_rank files
+[INFO] key-data snapshot: raw per-core stages/profiler evidence retained on test machines
