@@ -1218,6 +1218,22 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
             size = 32 + 4 * min(cap, 8) * ep32_fold_pitch(cap)
             words = handle.relay_read_index.reshape(-1)[:size].cpu().tolist()
             verify_ep32_folds(words, cap, rank, routes, args.num_experts)
+            if words[1] & (1 << 30):
+                # Correctness pass only. Check the sparse bitmap against
+                # the actual global K slots before entering Combine.
+                count = int(handle.send_counts[-1].item())
+                width = ((count + 7167) // 7168) * 224
+                flags = handle.relay_read_index.reshape(-1)[size:size+width].cpu().tolist()
+                triples = handle.destination_index[:count].cpu().tolist()
+                for r, (src, token, _) in enumerate(triples):
+                    j, receiver = divmod(r, 28)
+                    word = flags[(j // 256 * 28 + receiver) * 8 + (j // 32) % 8]
+                    slots = routes[src][token]
+                    expected = (len(routes[src]) >= 256 and src // 16 != rank // 16 and
+                                sum(0 <= e < args.num_experts and e // (args.num_experts // 2) == rank // 16
+                                    for e in slots) == 1)
+                    if bool(word & (1 << (j % 32))) != expected:
+                        raise AssertionError(f"EP32 direct return rank={rank} row={r} src={src} token={token}")
         return
     # EP16's legacy PUT1 layout reduces within four-card groups. EP32's older
     # server-deduplicated layout uses one physical 16-rank host as a group.
@@ -2174,7 +2190,12 @@ def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
                     raise AssertionError(f"Dispatch RoCE send/Quiet mismatch: post={posted}, quiet={owners}")
             elif not dispatch and layout.get("overlap_returns"):
                 posted = [i for i, row in enumerate(batch) if row[fields.index("rdma_packets")]]
-                if owners != posted or any(i >= 32 for i in posted):
+                # The sparse direct path uses the index readers or the
+                # short-row senders. They must drain each active SQ too.
+                if owners != posted or any(
+                    batch[i][fields.index("role")] != 4 or batch[i][fields.index("rdma_packets")] % 2
+                    for i in posted if i >= 32
+                ):
                     raise AssertionError(f"RoCE send/Quiet mismatch on rank {rank}: post={posted}, quiet={owners}")
             elif owners != list(range(8)):
                 raise AssertionError(f"Expected eight paired RoCE owners, got {owners}")

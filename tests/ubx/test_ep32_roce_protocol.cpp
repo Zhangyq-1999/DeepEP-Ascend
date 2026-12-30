@@ -361,7 +361,46 @@ static void scheduling() {
         assert(expected == actual);
     }
 }
+static void singleHostReturns() {
+    // Every active K subset, every split across the two hosts and both
+    // directions. Holes in the route cannot create a second sender.
+    for (unsigned src : {0U, 15U, 16U, 31U})
+        for (unsigned valid = 0; valid < 256; ++valid)
+            for (unsigned high = 0; high < 256; ++high) {
+                unsigned slots = 0, remote = 0;
+                for (unsigned k = 0; k < 8; ++k) if (valid & (1U << k)) {
+                    const unsigned peer = ((high >> k) & 1U) * 16U + (k & 1U) * 8U;
+                    slots |= 1U << (8U * Role(peer, src) + k);
+                    remote += (src ^ peer) >= 16U;
+                }
+                const auto flag = SoloHeader(src, 512, valid, high << 8U);
+                assert(bool(flag) == SoloRow(slots) && bool(flag) == (remote == 1));
+                assert(!SoloHeader(src, 255, valid, high << 8U));
+                for (unsigned rank : {0U, 16U})
+                    assert(RankSlots(0, valid | (high << 8U), rank) ==
+                           RankSlots(0, valid | (high << 8U) | flag, rank));
+            }
+    using L = ReduceLayout;
+    for (unsigned cap = soloMin; cap <= 512U; ++cap)
+        assert(FoldLane(cap, 4U, 0U) + SoloBytes(32U * cap * 8U) <= 32U * cap * 8U * 2U * sizeof(int));
+    std::vector<unsigned> map(SoloBytes(32U * 512U * 8U) / 4U);
+    for (unsigned r = 0; r < 32U * 512U * 8U; ++r) {
+        const unsigned j = r / 28U, receiver = r % 28U;
+        unsigned at = receiver * 8U + (j / 256U) * 224U + (j % 256U) / 32U;
+        assert(SoloWord(r) == at && (at + 1) * 4U <= SoloBytes(r + 1));
+        assert(!(map.at(at) & SoloBit(r)));
+        map[at] |= 1U << (j & 31U);
+        assert(map[at] & SoloBit(r));
+    }
+    for (unsigned t = 0; t < 512U; ++t) {
+        const auto lane = SourceLane(512, (t >> 3U) & 7U);
+        const unsigned j = t / 64U * 8U + t % 8U;
+        assert(lane.ReturnSlot(j) == t && RunFormat(RunField(t, 0), j) == 1U);
+        assert(L::rx + (L::rows + t + 1U) * L::raw <= L::txFlag);
+    }
+}
 int main() {
+    singleHostReturns();
     returnSchedule();
     // Every possible set of K holes. Include repeated ranks, same low
     // nibble across hosts, first and last exactly representable alias.

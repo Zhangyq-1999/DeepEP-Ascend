@@ -120,7 +120,7 @@ template <uint32_t Local, bool SlotPlanes>
 __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32_t* ids,
         __ubuf__ const uint16_t* prefix, __ubuf__ const float* weights, __ubuf__ float* saved,
         __ubuf__ uint32_t* masks, __ubuf__ uint32_t* records, uint32_t rank, uint32_t first, uint32_t n,
-        __ubuf__ uint32_t* directory, uint32_t epoch)
+        __ubuf__ uint32_t* directory, uint32_t epoch, uint32_t tokens)
 {
     const uint32_t i = threadIdx.x, t = i >> 3U, k = i & 7U, shift = i & 24U;
     const uint32_t expert = t < n ? uint32_t(ids[i]) : UINT32_MAX;
@@ -167,7 +167,7 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
         row[3] = uint32_t(EpServerDedupTokenType::Direct);
         row[4] = groups;
         row[5] = __popc(mask);
-        row[6] = mask | high;
+        row[6] = mask | high | (SlotPlanes ? SoloHeader(rank, tokens, mask, high) : 0U);
         row[7] = SlotPlanes ? repeats : 0U;
         masks[t] = mask;
     }

@@ -1221,7 +1221,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         put(i, entry=1000, end=30000 + i, role=0 if i < 32 else 4, magic=layout["magic"], bs=512)
     # One two-row run, including a negative signed int64 trace word.
     raw_post = 1250 | (448 << 17) | (200 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
-    put(19, init_done=3000, helper_begin=raw_post - (1 << 64),
+    put(19, init_done=3000, helper_begin=raw_post - (1 << 64), push_end=3,
         expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 4,
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
     put(19, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
@@ -1232,7 +1232,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         expert_read_bytes=32768,
         udma_last_submit=9000, source_begin=11000, output_done=24000, final_tokens=4,
         udma_quiet_begin=25000, udma_quiet_end=28000, udma_quiet_ticks=3000)
-    put(40, udma_batches=2, udma_quiets=1, udma_quiet_begin=15000, udma_quiet_end=20000, udma_quiet_ticks=5000,
+    put(40, rdma_packets=(16384 << 32) + (1 << 16) + 4, quiet_begin=27500, quiet_end=28500, partial_send_first=6000, partial_send_last=7900,
+        udma_batches=2, udma_quiets=1, udma_quiet_begin=15000, udma_quiet_end=20000, udma_quiet_ticks=5000,
         source_begin=22000, output_done=26000, final_tokens=3)
     put(41, helper_begin=4000, helper_end=18000, helper_rows=25)
     put(48, route_post=(8192 << 32) | 1, cross_host_rdma_bytes=(8192 << 32) | 65536,
@@ -1243,6 +1244,9 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     cores = list(reporter["core_rows"](p, "combine", 512, 1, posts))
     post, = posts
     assert post["post_us"] == 22 and post["codec_stall_us"] == 0.4 and post["payload_bytes"] == 14336
+    assert post["wave"] == 2
+    assert cores[40]["solo_rows"] == 2 and cores[40]["solo_first_us"] == 5
+    assert cores[40]["solo_last_us"] == 6.9 and cores[40]["streamed_first_us"] == ""
     assert cores[19]["helper_begin_us"] == "" and cores[19]["fm_bytes"] == 0
     # A 2 us hole on one QP is fully covered by a second QP. Removing it
     # leaves a 1 us supply gap at 25 GB/s after the first 25,000 B drain.
@@ -1266,6 +1270,9 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     reporter["write_rows"](path, cores)
     tail, = reporter["combine_tails"](path)
     assert tail["active_qps"] == tail["return_qps"] == 1
+    assert tail["solo_rows"] == 2 and tail["solo_payload_bytes"] == 16384 and tail["solo_sqs"] == 1
+    assert tail["combined_first_us"] == 5 and tail["combined_last_us"] == 22
+    assert tail["combined_payload_bytes"] == 16384 + 14336
     assert cores[19]["expert_read_bytes"] == 0 and cores[33]["expert_read_bytes"] == 32768
     assert (tail["mixed_owners"], tail["paired_halves"], tail["resumed_owners"], tail["held_complete"]) == (4, 2, 2, 1)
     assert tail["last_return_us"] == 22 and tail["return_bytes"] == 14336

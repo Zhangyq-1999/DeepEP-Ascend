@@ -246,7 +246,10 @@ struct ReduceLayout {
     static constexpr uint64_t routeFlag = routes + 4ULL * qps * planStride;
     static constexpr uint64_t tx = routeFlag + 4ULL * qps * 32U;
     static constexpr uint64_t rx = tx + rows * raw;
-    static constexpr uint64_t txFlag = rx + rows * raw;
+    // The owner packs variable-size runs starting at its own cursor.
+    // Solo returns must never alias a run even if its first slot is empty.
+    static constexpr uint64_t soloRx = rx + rows * raw;
+    static constexpr uint64_t txFlag = soloRx + rows * raw;
     static constexpr uint64_t rxFlag = txFlag + rows * 32U;
     // Raw rows keep their original slot. The dense region contains only
     // encodable rows, in (token,K) order, for one producer and one wave.
@@ -267,7 +270,9 @@ struct ReduceLayout {
     // Per shard: 4096 jobs, two directory words per lane, up to
     // seven padding words per lane, and a private final ready record.
     static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
-    static constexpr uint64_t end = sharedIndex + 32ULL * shardStride;
+    static constexpr uint64_t soloTx = sharedIndex + 32ULL * shardStride;
+    static constexpr uint64_t soloTags = soloTx + 16ULL * rows * raw;
+    static constexpr uint64_t end = soloTags + 16ULL * rows * 32U;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;
@@ -322,6 +327,34 @@ constexpr __aicore__ __forceinline__ uint32_t FoldRow(uint32_t capacity, uint32_
     const uint32_t lane = n <= 32U ? t & 7U : (t >> 3U) & 7U;
     const uint32_t row = n <= 32U ? t >> 3U : (t >> 6U) * 8U + (t & 7U);
     return FoldLane(capacity, role, lane) + 40U * row;
+}
+// A bitmap follows the four route sets. Receiver r owns rows r + 28*j.
+// Interleave 32-byte blocks so the two Combine indexers can fetch the
+// active prefix in one read. No atomics or cross-core publication.
+constexpr uint32_t soloReceivers = 28U, soloBase = 768U, soloVersion = 1U << 30U;
+constexpr uint32_t soloMin = 256U, soloFlag = 1U << 16U;
+constexpr __aicore__ __forceinline__ uint32_t SoloBytes(uint32_t rows)
+{
+    return ((rows + soloReceivers * 256U - 1U) / (soloReceivers * 256U)) * soloReceivers * 32U;
+}
+constexpr __aicore__ __forceinline__ uint32_t SoloWord(uint32_t row)
+{
+    const uint32_t j = row / soloReceivers;
+    return ((j / 256U) * soloReceivers + row % soloReceivers) * 8U + ((j >> 5U) & 7U);
+}
+constexpr __aicore__ __forceinline__ uint32_t SoloBit(uint32_t row)
+{
+    return 1U << ((row / soloReceivers) & 31U);
+}
+constexpr __aicore__ __forceinline__ bool SoloRow(uint32_t slots)
+{
+    const uint32_t remote = slots >> 16U;
+    return remote && !(remote & (remote - 1U));
+}
+constexpr __aicore__ __forceinline__ uint32_t SoloHeader(uint32_t rank, uint32_t count, uint32_t mask, uint32_t high)
+{
+    const uint32_t remote = mask & ((high >> 8U) ^ (0U - (rank >> 4U)));
+    return count >= soloMin && remote && !(remote & (remote - 1U)) ? soloFlag : 0U;
 }
 static_assert(ReduceLayout::end <= kEpServerDedupWindowUsableBytes, "EP32 paired reduction exceeds bank");
 }  // namespace deep_ep::ep32_roce

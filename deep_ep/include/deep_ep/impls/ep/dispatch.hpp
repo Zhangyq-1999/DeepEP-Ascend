@@ -2430,7 +2430,8 @@ __aicore__ inline void sender_ep32_rank_prepack(DispatchContext& ctx, __ubuf__ L
             asc_vf_call<ep32_roce::RouteHeaders<localExperts, Layout::kStreamPaired>>(
                 dim3(256), ub->workspace.routes + st.start * k, ordinal, sender->route_weights,
                 sender->source_weights, sender->source_masks, sender->direct_tasks,
-                uint32_t(ctx.view.rank), st.start, st.count, stream ? reinterpret_cast<__ubuf__ uint32_t*>(dir) : nullptr, ctx.magic);
+                uint32_t(ctx.view.rank), st.start, st.count, stream ? reinterpret_cast<__ubuf__ uint32_t*>(dir) : nullptr,
+                ctx.magic, ctx.num_tokens);
             if (stream) {
                 asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
                 asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
@@ -2650,7 +2651,7 @@ __aicore__ inline void expand_paired_counts(DispatchContext& ctx, __ubuf__ Layou
 
 // Short direct stripes keep their packets in UB until fanout and fold
 // have both consumed them. Only the sparse mirror path has holes in a stripe.
-template <uint32_t Local, uint32_t Step, uint32_t Entries, bool Sparse>
+template <uint32_t Local, uint32_t Step, uint32_t Entries, bool Sparse, bool Solo>
 __simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__ubuf__ const uint32_t* headers,
         __ubuf__ uint32_t* folds, uint32_t source, uint32_t count,
         uint32_t first, uint32_t rows, uint64_t valid)
@@ -2663,7 +2664,8 @@ __simt_vf__ __launch_bounds__(256) inline void StoreFoldRows(__ubuf__ const uint
         // No extra DMA and no extra fields in the clean kernel.
         if (rows && i) word = i < 7U ? headers[i] : headers[Entries + 1U];
 #endif
-        folds[i] = word;
+        // Bit 30 is outside the echoed source token range.
+        folds[i] = word | (Solo && i == 1U ? ep32_roce::soloVersion : 0U);
     }
     for (uint32_t base = 0; base < rows; base += 32U) {
         const uint32_t j = base + (i >> 3U);
@@ -2721,7 +2723,8 @@ __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub
         // to the reader and also orders scratch reuse on an empty QP0.
         Sync<PIPE_MTE2, PIPE_V>();
         const uint32_t threads = n > 28U ? 256U : n ? ((n + 3U) >> 2U) * 32U : 32U;
-        asc_vf_call<StoreFoldRows<L::kNumLocalExperts, step / 4U, index / 4U, Sparse>>(
+        constexpr bool solo = Layout::kStreamPaired && cap >= ep32_roce::soloMin;
+        asc_vf_call<StoreFoldRows<L::kNumLocalExperts, step / 4U, index / 4U, Sparse, solo>>(
             dim3(threads), reinterpret_cast<__ubuf__ const uint32_t*>(headers),
             reinterpret_cast<__ubuf__ uint32_t*>(rows), uint32_t(ctx.view.rank) ^ (role << 3U),
             count, stripe.begin, n, valid);
@@ -3505,6 +3508,14 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
                                             uint32_t(ctx.view.rank)) == uint32_t(EpServerDedupTokenType::FirstHop);
     else
         for (uint32_t i = 0; i < 3U; ++i) destination[i] = tail.get_header_ptr()[i];
+    if constexpr (Layout::kStreamPaired && Layout::kNumMaxTokensPerRank >= ep32_roce::soloMin) {
+        // Count K slots across the entire other host, never per half or
+        // per expert rank. Only the remote expert owns the direct return.
+        if (((destination[0] ^ ctx.view.rank) & 16U) && (tail.get_header_ptr()[6] & ep32_roce::soloFlag)) {
+            auto* words = reinterpret_cast<__ubuf__ uint32_t*>(ub->workspace.routes) + ep32_roce::soloBase;
+            words[j >> 5U] |= 1U << (j & 31U);
+        }
+    }
     if (firstHop) {
         PrepareServerDedupForward(tail);
         reinterpret_cast<__ubuf__ float*>(wire)[PacketReceiveLayout::kMarkerOffset / 4U] =
@@ -3728,8 +3739,13 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
     }
     const uint32_t blocks = uint32_t(data_.blockCount);
     const uint32_t flagsBytes = kProbeBatch * blocks * 32U + 256U;
-    if constexpr (Layout::kStreamPaired)
-        ub::FillWords(reinterpret_cast<__ubuf__ uint32_t*>(ub->workspace.routes), 0U, blocks * 8U);
+    constexpr bool solo = Layout::kStreamPaired && Layout::kNumMaxTokensPerRank >= ep32_roce::soloMin;
+    if constexpr (Layout::kStreamPaired) {
+        auto* words = reinterpret_cast<__ubuf__ uint32_t*>(ub->workspace.routes);
+        ub::FillWords(words, 0U, blocks * 8U);
+        if constexpr (solo)
+            ub::FillWords(words + ep32_roce::soloBase, 0U, (st.tasks.get_count() + 31U) >> 5U);
+    }
     ub::FillBytes(reinterpret_cast<__ubuf__ uint8_t*>(flags_), 0U, flagsBytes);
     asc_sync_notify(PIPE_V, PIPE_MTE2, EVENT_ID0);
     asc_sync_wait(PIPE_V, PIPE_MTE2, EVENT_ID0);
@@ -3824,6 +3840,14 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
 #ifdef DEEPEP_EP32_STAGES
     if (profile) profile->Detail(74U, profile->Clock());
 #endif
+    if constexpr (solo) {
+        constexpr uint32_t offset = ep32_roce::FoldLane(Layout::kNumMaxTokensPerRank, 4U, 0U);
+        auto* src = reinterpret_cast<__ubuf__ uint8_t*>(ub->workspace.routes + ep32_roce::soloBase);
+        // The per-lane S -> MTE3 event above also orders the bitmap stores.
+        asc_copy_ub2gm_align(ctx.relay_read_index + offset + st.receiver * 32U, src,
+            (st.tasks.get_count() + 255U) >> 8U, 32U,
+            asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM, ep32_roce::soloReceivers * 32U, 32U);
+    }
     if constexpr (!Layout::kStreamPaired) receiver_clear_flags(ctx, ub, st);
     if (profile) profile->Mark<35>();  // w35: receive_lane_wait_clear_issue_end
     asc_sync_pipe(PIPE_ALL);

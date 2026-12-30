@@ -80,13 +80,21 @@ __simt_vf__ __launch_bounds__(256) inline void IndexRows(__ubuf__ const int32_t*
 // prefix and scatter remain in UB. Job order is irrelevant: the reader
 // reconstructs the original (source, token, K) slot before any addition.
 __simt_vf__ __launch_bounds__(256) inline void ShardJobs(__ubuf__ const int32_t* triples,
-        __ubuf__ uint32_t* jobs, uint32_t first, uint32_t count, uint32_t rank)
+        __ubuf__ uint32_t* jobs, uint32_t first, uint32_t count, uint32_t rank,
+        __ubuf__ const uint32_t* solo, __ubuf__ uint32_t* direct)
 {
     const uint32_t t = threadIdx.x;
     if (t < 8U) jobs[t] = 0U;
+    if (!t && solo) direct[0] = 0U;
     asc_syncthreads();
-    for (uint32_t i = t; i < count; i += 256U)
+    for (uint32_t i = t; i < count; i += 256U) {
+        const uint32_t row = first + i;
+        if (solo && (solo[wire::SoloWord(row)] & wire::SoloBit(row))) {
+            direct[1U + asc_atomic_add(direct, 1U)] = i;
+            continue;
+        }
         asc_atomic_add(jobs + ((uint32_t(triples[3U * i]) - rank) & 7U), 1U);
+    }
     asc_syncthreads();
     if (t < 32U) {
         const uint32_t size = t < 8U ? jobs[t] : 0U;
@@ -103,6 +111,8 @@ __simt_vf__ __launch_bounds__(256) inline void ShardJobs(__ubuf__ const int32_t*
     }
     asc_syncthreads();
     for (uint32_t i = t; i < count; i += 256U) {
+        const uint32_t row = first + i;
+        if (solo && (solo[wire::SoloWord(row)] & wire::SoloBit(row))) continue;
         const uint32_t src = triples[3U * i], token = triples[3U * i + 1U];
         const uint32_t slot = ((token >> 6U) * 4U + 3U - ((src ^ rank) >> 3U)) * 512U +
                               (token & 63U) * 8U + uint32_t(triples[3U * i + 2U]);
@@ -139,10 +149,11 @@ __simt_vf__ __launch_bounds__(256) inline void MteJobs(__ubuf__ const int32_t* t
 // Each bit represents one real source row on this lane. Construct masks
 // from the received route words without another pass over the K slots.
 __simt_vf__ __launch_bounds__(64) inline void SelectRows(__ubuf__ const uint32_t* routes,
-        __ubuf__ uint32_t* bits, uint32_t n, uint32_t wanted)
+        __ubuf__ uint32_t* bits, uint32_t n, uint32_t wanted, bool skipSolo)
 {
     const uint32_t i = threadIdx.x;
-    const uint32_t mask = asc_ballot(i < n && (routes[10U * i + 8U] & wanted));
+    const uint32_t slots = i < n ? routes[10U * i + 8U] : 0U;
+    const uint32_t mask = asc_ballot((slots & wanted) && !(skipSolo && wire::SoloRow(slots)));
     if (!(i & 31U)) bits[i >> 5U] = mask;
 }
 
@@ -377,7 +388,8 @@ class PairedReduce {
     GM_ADDR ids_;
     GM_ADDR folds_;
     uint32_t capacity_, lengths_[4] = {};
-    bool planned_ = false;
+    bool planned_ = false, solo_ = false;
+    uint32_t soloPeers_ = 0U;
     GM_ADDR triples_;
     GM_ADDR counts_;
     LocalTensor<uint8_t> ub_, a_, b_, packet_, routes_, scratch_;
@@ -550,7 +562,10 @@ class PairedReduce {
         GlobalTensor<int32_t> prefix;
         prefix.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(counts_));
         DataCopyPad(count, prefix[Experts - 1U], {1U, 4U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
+        // Start the existing source metadata DMA alongside the row count.
+        DataCopy(status_[8U].template ReinterpretCast<uint8_t>(), UbxTransport::Tensor(folds_), wire::foldHeaderBytes);
         Fence<HardEvent::MTE2_S>();
+        ReadLengths(8U);
         return uint32_t(count.GetValue(0));
     }
     __aicore__ inline uint32_t Key(uint32_t group, uint32_t bit)
@@ -654,9 +669,55 @@ class PairedReduce {
         p_->Add(prof::members_pushed);
         WaveEnd(prof::member_seen0, (key >> 9U) & 7U);
     }
+    // Separate from the triple table, index shard, codec and MTE ping-pong
+    // buffers. Reuse the arena for reductions after the last SQ commit.
+    static constexpr uint32_t soloMapUb = 114688U, soloListUb = L::shardStride;
+    static_assert(soloMapUb + wire::SoloBytes(32U * L::slots * L::rows) <= formatUb);
+    static_assert(soloListUb + (L::shardRows + 1U) * 4U <= 36864U);
+    __aicore__ inline LocalTensor<uint32_t> SoloMap(uint32_t rows)
+    {
+        if (solo_) DataCopy(ub_[soloMapUb], UbxTransport::Tensor(folds_ + wire::FoldLane(capacity_, 4U, 0U)),
+                            wire::SoloBytes(rows));
+        return ub_[soloMapUb].template ReinterpretCast<uint32_t>();
+    }
+    __aicore__ inline void SendSolo(uint32_t row, uint32_t peer, uint32_t t, uint32_t buffer)
+    {
+        // No half subtotal, compression or source-side preweighting.
+        // The receiver applies the sole gate once in its original FP32 fold.
+        const uint32_t id = (peer & 15U) * L::rows + t;
+        auto* local = args_->peerMems[rank_] + bank_;
+        auto* src = local + L::soloTx + uint64_t(id) * L::raw;
+        auto* ready = local + L::soloTags + id * 32U;
+        auto data = ub_[buffer];
+        DataCopy(data, UbxTransport::Tensor(expert_ + uint64_t(row) * rawBytes), rawBytes);
+        auto marker = ub_[formatUb].template ReinterpretCast<uint32_t>();
+        marker.SetValue(0, epoch_);
+        marker.SetValue(1, ~epoch_);
+        marker.SetValue(2, wire::RunField(t, 0U));
+        marker.SetValue(3, ((L::rows + t) << 16U) | rawBytes);
+        Fence<HardEvent::S_MTE3>();
+        DataCopy(UbxTransport::Tensor(ready), ub_[formatUb], 32U);
+        Fence<HardEvent::MTE2_MTE3>();
+        DataCopy(UbxTransport::Tensor(src), data, rawBytes);
+        auto* scratch = Ptr(ub_[formatUb + 32U]);
+        aclshmemx_submit_state_t batch{};
+        aclshmemx_roce_qp_put_nbi(UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx +
+            uint64_t(L::rows + t) * rawBytes), src, scratch, rawBytes, peer, GetBlockIdx(), 7U,
+            aclshmemx_defer_t(batch));
+        Fence<HardEvent::MTE3_S>();
+        aclshmemx_roce_qp_put_nbi(UbxTransport::RemoteAddress(args_, peer, bank_ + L::rxFlag + t * 32U),
+            ready, scratch, 32U, peer, GetBlockIdx(), 7U, aclshmemx_submit_t(batch));
+        soloPeers_ |= 1U << peer;
+        p_->First(prof::partial_send_first);
+        p_->Last(prof::partial_send_last);
+        if constexpr (Profile) p_->Add(prof::rdma_packets, (uint64_t(rawBytes) << 32U) | 2U);
+        p_->Add(prof::expert_read_bytes, rawBytes);
+    }
     __aicore__ inline void MteRows(uint32_t rows, uint32_t i, uint32_t senders)
     {
         const auto part = wire::Producer(rows, i, senders);
+        if (part.begin == part.end) return;
+        auto solo = SoloMap(rows);
         GlobalTensor<int32_t> triples;
         triples.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
         auto table = ub_[indexUb].template ReinterpretCast<int32_t>();
@@ -696,6 +757,10 @@ class PairedReduce {
                     const uint32_t src = table.GetValue(3U * r);
                     job = ((src & 7U) << 14U) | L::Slot(wire::Role(rank_, src), table.GetValue(3U * r + 1U),
                                                        table.GetValue(3U * r + 2U));
+                }
+                if (solo_ && (job & 8192U) && (solo.GetValue(wire::SoloWord(first + r)) & wire::SoloBit(first + r))) {
+                    SendSolo(first + r, uint32_t(table.GetValue(3U * r)), (job >> 3U) & 511U, 86016U);
+                    continue;
                 }
                 const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
                 if (h < 1024U || peer == rank_) {
@@ -815,6 +880,8 @@ class PairedReduce {
     __aicore__ inline void ProduceIndex(uint32_t rows, uint32_t reader)
     {
         const auto part = wire::Producer(rows, reader, 2U);
+        auto solo = SoloMap(rows);
+        auto direct = ub_[soloListUb].template ReinterpretCast<uint32_t>();
         GlobalTensor<int32_t> src;
         src.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
         auto table = ub_[indexUb].template ReinterpretCast<int32_t>();
@@ -825,12 +892,23 @@ class PairedReduce {
             DataCopyPad(table, src[first * 3U], {1U, n * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
             Fence<HardEvent::MTE2_V>();
             asc_vf_call<ShardJobs>(dim3(256), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
-                reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), first, n, rank_);
+                reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), first, n, rank_,
+                solo_ ? reinterpret_cast<__ubuf__ const uint32_t*>(solo.GetPhyAddr()) : nullptr,
+                reinterpret_cast<__ubuf__ uint32_t*>(direct.GetPhyAddr()));
             const uint32_t bytes = ((n + 16U + 56U + 7U) & ~7U) * 4U;
             Fence<HardEvent::V_MTE3>();
             DataCopy(Gm(rank_, at), ub_, bytes);
             Publish(rank_, at + shardStride - 32U, n);
             p_->Add(trace::shared_bytes, bytes);
+            // All lanes can consume the ordinary jobs while the index
+            // producers independently feed their cross-host queues.
+            if (solo_) {
+                const uint32_t count = direct.GetValue(0);
+                for (uint32_t j = 1; j <= count; ++j) {
+                    const uint32_t i = direct.GetValue(j);
+                    SendSolo(first + i, table.GetValue(3U * i), table.GetValue(3U * i + 1U), 36864U);
+                }
+            }
         }
         p_->Mark(trace::index_end);
     }
@@ -1167,9 +1245,14 @@ class PairedReduce {
         const uint64_t start = p_->Clock();
         DataCopy(status_.template ReinterpretCast<uint8_t>(), UbxTransport::Tensor(folds_), wire::foldHeaderBytes);
         Fence<HardEvent::MTE2_S>();
-        planned_ = status_.GetValue(0) != 0U;
-        for (uint32_t role = 0; role < 4U; ++role) lengths_[role] = status_.GetValue(role * 8U) - 1U;
+        ReadLengths(0U);
         p_->Elapsed(prof::route_wait_ticks, start);
+    }
+    __aicore__ inline void ReadLengths(uint32_t start)
+    {
+        planned_ = status_.GetValue(start) != 0U;
+        solo_ = planned_ && DirectTeam() && (status_.GetValue(start + 1U) & wire::soloVersion);
+        for (uint32_t role = 0; role < 4U; ++role) lengths_[role] = status_.GetValue(start + role * 8U) - 1U;
     }
     __aicore__ inline uint32_t ReadRoutes(uint32_t role)
     {
@@ -1737,7 +1820,8 @@ class PairedReduce {
         auto out = ub_[snapshotUb].template ReinterpretCast<uint64_t>();
         Fence<HardEvent::S_V>();
         asc_vf_call<SelectRows>(dim3(64), reinterpret_cast<__ubuf__ uint32_t*>(Ptr(routes_[first * 40U])),
-            reinterpret_cast<__ubuf__ uint32_t*>(out.GetPhyAddr()), n, wanted);
+            reinterpret_cast<__ubuf__ uint32_t*>(out.GetPhyAddr()), n, wanted,
+            solo_ && role >= 2U && activeBs_ >= wire::soloMin);
         Fence<HardEvent::V_S>();
         return out.GetValue(0);
     }
@@ -2082,16 +2166,15 @@ class PairedReduce {
                 SelectSet(set, other ? halfRoutesUb : hostRoutesUb);
                 // Isolate the repeated gap between the third and fourth
                 // posts. These two profile slots are unused on Gather.
-                const uint64_t begin = p_->Clock();
+                const bool track = Profile && traceRun_ == 3U;
+                const uint64_t begin = track ? p_->Clock() : 0U;
                 const uint32_t j = Choose(set.work, other ? 3U : 2U);
-                if constexpr (Profile)
-                    if (traceRun_ == 3U) p_->Elapsed(prof::partial_plan_done, begin);
+                if (track) p_->Elapsed(prof::partial_plan_done, begin);
                 if (j == UINT32_MAX) continue;
                 if (other) {
-                    const uint64_t send = p_->Clock();
+                    const uint64_t send = track ? p_->Clock() : 0U;
                     SendHalf(3U, set.work, j, posted, &host);
-                    if constexpr (Profile)
-                        if (traceRun_ == 3U) p_->Elapsed(prof::source_end, send);
+                    if (track) p_->Elapsed(prof::source_end, send);
                 } else {
                     ProduceRun(set.work, original, j, limit, relay);
                     limit = parallel ? 2U : 3U;
@@ -2406,7 +2489,6 @@ public:
         else if (core < 3U * lanes) Relay(core < 2U * lanes ? 3U : 1U, ~0ULL);
         else if (core >= groupCores) {
             SendRows(limit);
-            if ((DirectTeam() && core >= 5U * lanes) || bs_ > 64U) LoadLengths();
             if (DirectTeam() && core >= 5U * lanes)
                 Relay(1U, wire::LocalRelayRows(core / lanes - 5U));
         }
@@ -2416,6 +2498,13 @@ public:
         const uint32_t resident = DirectTeam() && bs_ > 32U ? 0U : 3U;
         Final(core / lanes == resident ? 0U : 1U);
         if (gather && DirectTeam()) Retire();
+        if (soloPeers_) {
+            if constexpr (Profile) p_->Add(prof::rdma_packets, uint64_t(__builtin_popcount(soloPeers_)) << 16U);
+            p_->Mark(prof::quiet_begin);
+            for (; soloPeers_; soloPeers_ &= soloPeers_ - 1U)
+                UbxTransport::Quiet(uint32_t(__builtin_ctz(soloPeers_)), ub_[tableUb]);
+            p_->Mark(prof::quiet_end);
+        }
 #if defined(DEEPEP_EP32_UDMA)
         if (drainPeer_ != UINT32_MAX) Drain(drainPeer_);
 #endif

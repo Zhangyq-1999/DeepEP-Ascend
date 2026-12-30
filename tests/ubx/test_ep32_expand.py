@@ -77,7 +77,7 @@ constexpr auto compactData() {
 }
 struct Sim {
     using layout_t=Sim;
-    static constexpr bool kPairCount=true, kRecordCounts=RECORD_COUNTS;
+    static constexpr bool kPairCount=true, kRecordCounts=RECORD_COUNTS, kStreamPaired=false;
     static constexpr unsigned kNumTopk=8;
     static constexpr bool DirectStripe(unsigned n) {return n<=128;}
     struct {uint32_t routes[512*8]; alignas(32) uint8_t phases[16384];} workspace;

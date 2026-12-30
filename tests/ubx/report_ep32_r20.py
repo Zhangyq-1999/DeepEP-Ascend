@@ -111,6 +111,11 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         remote_member_last_submit_us=stamp("half_sent4") if sender else "",
         local_member_first_submit_us=stamp("half_sent5") if sender else "",
         local_w0_scatter_end_us=stamp("half_sent7") if sender else "",
+        solo_rows=(row["rdma_packets"] & 65535) // 2 if scatter else 0,
+        solo_payload_bytes=row["rdma_packets"] >> 32 if scatter else 0,
+        solo_sqs=(row["rdma_packets"] >> 16) & 65535 if scatter else 0,
+        solo_first_us=stamp("partial_send_first") if scatter and row["rdma_packets"] else "",
+        solo_last_us=stamp("partial_send_last") if scatter and row["rdma_packets"] else "",
         gap34_choose_us=row["udma_first_submit"] / cycles if qp and sum(sizes) >= 4 else "",
         gap34_relay_us=row["udma_last_submit"] / cycles if qp and sum(sizes) >= 4 else "",
         final_half_seen7_us=stamp("half_seen7" if scatter else "expert_first_read"),
@@ -146,7 +151,10 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
     else:
         out["first_wqe_us"] = out["last_wqe_us"] = out["partial_begin_us"] = out["partial_end_us"] = ""
         out["route_post_us"] = ""
-        out["cross_host_rdma_bytes"] = 0
+        out["rdma_packets"] = 2 * out["solo_rows"]
+        out["cross_host_rdma_bytes"] = out["solo_payload_bytes"] + out["solo_rows"] * 32
+        if out["solo_rows"]:
+            out["streamed_first_us"] = out["streamed_last_us"] = ""
         if row["helper_begin"] or out["shared_index_bytes"]:
             out["role"] = "compressor" if row["helper_begin"] else "index"
             out["scatter_peer"] = out["streamed_first_us"] = ""
@@ -170,6 +178,7 @@ RETURN_SLOTS = (
 def decode_posts(row, cycles, origin, bs, rank, iteration, qp):
     unit = 16 / cycles
     base = (row["init_done"] - origin) / cycles
+    previous = None
     for seq, name in enumerate(RETURN_SLOTS):
         word, row[name] = row[name] & ((1 << 64) - 1), 0
         if not word:
@@ -180,10 +189,13 @@ def decode_posts(row, cycles, origin, bs, rank, iteration, qp):
         post = base + at * unit
         yield dict(bs=bs, rank=rank, iteration=iteration, qp=qp, seq=seq,
                    wave=((row.get("push_end", 0) >> (4 * seq)) & 15) - 1 if not row.get("route_post") else -1,
+                   gap_us=post - previous if previous is not None else "",
+                   before_prepare_us=post - previous - (prepare + issue) * unit if previous is not None else "",
                    rows=word >> 62, payload_bytes=payload, post_us=post,
                    prepare_begin_us=post - (prepare + issue) * unit, issue_begin_us=post - issue * unit,
                    prepare_us=prepare * unit, codec_stall_us=wait * unit, issue_us=issue * unit,
                    clipped=int(at == 131071 or prepare == 8191 or wait == 2047 or issue == 2047))
+        previous = post
 
 
 def supply_report(posts):
@@ -199,11 +211,17 @@ def supply_report(posts):
         payload = 0
         total = sum(p["payload_bytes"] for p in ordered)
         starts, ends, quartiles = {}, {}, []
+        # Submitted payload per 20 us bin, not link throughput. Keep
+        # sparse point-to-point returns separate from paired Gather.
+        traffic = {f"posted_{t}_{t+20}_bytes": 0 for t in range(0, 300, 20)}
         longest = idle = gap = 0.0
         peak = ordered[0]
         wait = prepare = issue = 0.0
         for p in ordered:
             now = p["post_us"]
+            start = int(now // 20) * 20
+            if 0 <= start < 300:
+                traffic[f"posted_{start}_{start+20}_bytes"] += p["payload_bytes"]
             gap = max(gap, now - previous)
             starved = max(0.0, now - finish)
             if starved > longest:
@@ -222,7 +240,7 @@ def supply_report(posts):
             finish = max(now, finish) + p["payload_bytes"] / 25000.0
             previous = now
         yield dict(bs=key[0], rank=key[1], iteration=key[2], active_qps=len(starts),
-                   all_active_started_us=max(starts.values()), first_qp_span_us=max(starts.values()) - first,
+                   **traffic, all_active_started_us=max(starts.values()), first_qp_span_us=max(starts.values()) - first,
                    last_qp_span_us=last - min(ends.values()),
                    payload25_post_us=quartiles[0], payload50_post_us=quartiles[1], payload75_post_us=quartiles[2],
                    runs=len(ordered), rows=sum(p["rows"] for p in ordered), payload_bytes=payload,
@@ -577,6 +595,17 @@ def combine_tails(path):
                        last_core_quiet_us=last["quiet_end_us"],
                        remote_last_submit_us=edge(rows, "remote_member_last_submit_us"),
                        local_first_submit_us=edge(rows, "local_member_first_submit_us", min),
+                       solo_rows=total(rows, "solo_rows"),
+                       solo_first_us=edge(rows, "solo_first_us", min),
+                       solo_last_us=edge(rows, "solo_last_us"),
+                       solo_payload_bytes=total(rows, "solo_payload_bytes"),
+                       solo_sqs=total(rows, "solo_sqs"),
+                       solo_quiet_end_us=edge([r for r in rows if int(r.get("solo_rows") or 0)], "quiet_end_us"),
+                       combined_payload_bytes=total(rows, "solo_payload_bytes") + total(owners, "return_payload_bytes"),
+                       combined_first_us=min((v for v in (edge(rows, "solo_first_us", min),
+                           edge(owners, "partial_send_first_us", min)) if v != ""), default=""),
+                       combined_last_us=max((v for v in (edge(rows, "solo_last_us"),
+                           edge(owners, "partial_send_last_us")) if v != ""), default=""),
                        first_return_us=edge(owners, "partial_send_first_us", min),
                        last_return_us=edge(owners, "partial_send_last_us"),
                        max_post_gap_us=edge(owners, "return_max_post_gap_us"),
