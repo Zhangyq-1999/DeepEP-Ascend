@@ -1,0 +1,504 @@
+EP32 R60 (short-pipeline) analysis
+run=12301945_3_fvq1m7 tag=ep32-short-pipeline-r60-20261231T0340Z commit=c6c35627d05c0d7c8aec770b465e0bf5bba48642 parent_r59=71ee23184a8b6e4d714ab664ad1ba37a0d65cf96
+
+Summary
+BS1: case=0 route=normal correctness=passed combine_input=dispatch D_clean=32.5338 D_stages=34.3192 C_clean=33.3223 C_stages=41.5000 D_waits=10 C_waits=10
+BS32: case=1 route=normal correctness=passed combine_input=dispatch D_clean=39.2872 D_stages=42.0479 C_clean=45.8302 C_stages=52.8356 D_waits=10 C_waits=10
+BS512: case=2 route=normal correctness=passed combine_input=dispatch D_clean=172.5336 D_stages=181.5879 C_clean=193.9018 C_stages=205.3861 D_waits=10 C_waits=10
+host_coordination=tcpstore alignment=tilexr-graph-wait-table-v1; one initial Host batch alignment; one captured wait+target pair per iteration; each replay re-anchors the affine clock model, refreshes the deadline table at the captured address and is verified against its own per-core records; only target kernel durations enter the measurement; no per-iteration Host collective; Dispatch correctness validated after all repetitions
+
+Clean/stages acceptance (clean target strict, stages informational)
+BS1 dispatch: clean=32.5338 fastest=31.7452 slowest=33.3822 spread=1.6370 target=31.462 margin=+1.0718 FAIL vsR58=+0.2621 vsR59=+0.2799 stages=34.3192
+BS1 combine: clean=33.3223 fastest=31.1232 slowest=35.6660 spread=4.5428 target=30.324 margin=+2.9983 FAIL vsR58=-0.0080 vsR59=-0.7709 stages=41.5000
+BS32 dispatch: clean=39.2872 fastest=38.4860 slowest=40.4916 spread=2.0056 target=36.417 margin=+2.8702 FAIL vsR58=-0.4577 vsR59=-2.2584 stages=42.0479
+BS32 combine: clean=45.8302 fastest=44.0734 slowest=47.6560 spread=3.5826 target=39.341 margin=+6.4892 FAIL vsR58=+2.7005 vsR59=+1.6874 stages=52.8356
+BS512 dispatch: clean=172.5336 fastest=170.2554 slowest=176.3656 spread=6.1102 target=203.713 margin=-31.1794 PASS vsR58=-0.1155 vsR59=-0.1144 stages=181.5879
+BS512 combine: clean=193.9018 fastest=189.3852 slowest=200.7564 spread=11.3712 target=200.0 margin=-6.0982 PASS vsR58=+0.6218 vsR59=-0.1513 stages=205.3861
+
+Per-round clean means and 32-card ranges (iterations 5..9)
+BS1 dispatch: 5:32.5479[31.1190..34.6670,3.5480]; 6:32.3360[30.8110..34.3520,3.5410]; 7:32.2907[30.4790..34.8780,4.3990]; 8:32.8226[31.2040..34.8250,3.6210]; 9:32.6720[30.7540..35.4400,4.6860] range_mean=3.9590
+BS1 combine: 5:33.0018[30.3280..35.6460,5.3180]; 6:33.2043[31.0310..36.0510,5.0200]; 7:33.3847[31.3530..35.7550,4.4020]; 8:33.6176[31.1650..36.2100,5.0450]; 9:33.4031[30.6370..36.1540,5.5170] range_mean=5.0604
+BS32 dispatch: 5:39.7898[38.5240..41.9240,3.4000]; 6:39.0984[37.1400..41.4430,4.3030]; 7:39.0184[37.6450..41.5900,3.9450]; 8:39.5296[37.7090..41.9310,4.2220]; 9:38.9998[37.8270..41.0890,3.2620] range_mean=3.8264
+BS32 combine: 5:45.8776[44.1530..47.9080,3.7550]; 6:45.8913[43.7570..49.0340,5.2770]; 7:45.8630[43.4240..48.1830,4.7590]; 8:45.7175[44.3030..49.2970,4.9940]; 9:45.8014[43.3590..48.7980,5.4390] range_mean=4.8448
+BS512 dispatch: 5:172.4903[168.8420..180.9870,12.1450]; 6:172.9569[167.8590..180.0560,12.1970]; 7:171.7877[167.4660..180.7090,13.2430]; 8:173.2170[169.6060..180.8550,11.2490]; 9:172.2163[165.4210..177.2500,11.8290] range_mean=12.1326
+BS512 combine: 5:193.6880[189.5150..202.2970,12.7820]; 6:194.1215[188.9440..200.9430,11.9990]; 7:193.6803[188.6530..201.9040,13.2510]; 8:193.4360[187.8760..201.5050,13.6290]; 9:194.5832[188.4300..200.4860,12.0560] range_mean=12.7434
+
+D+C sums
+BS1: dispatch=32.5338 combine=33.3223 dc=65.8561 fastest_rank_sum=63.5060 slowest_rank_sum=68.3732 target=61.786 margin=+4.0701 vsR58=+0.2540 vsR59=-0.4910
+BS32: dispatch=39.2872 combine=45.8302 dc=85.1174 fastest_rank_sum=83.3248 slowest_rank_sum=86.7456 target=75.758 margin=+9.3594 vsR58=+2.2429 vsR59=-0.5710
+BS512: dispatch=172.5336 combine=193.9018 dc=366.4354 fastest_rank_sum=359.6406 slowest_rank_sum=375.2346 target=403.713 margin=-37.2776 vsR58=+0.5063 vsR59=-0.2657
+
+Dispatch detail
+BS1: last_finisher_roles={'receive': 149, 'expand': 11} last_core_hist={'8': 9, '16': 2, '33': 19, '34': 30, '35': 29, '36': 11, '37': 10, '38': 16, '39': 16, '40': 18} last_core_groups={'33-36': 89, '37-55': 60, '16-23': 2, '8-15': 9} mirror_last=160/160 mirror_cores={}
+  inline_prefix_rows_sum=1280 nonzero=160 prefix_fanout_rows_sum=0 lanes_sum=0 prefix_fanout_nonzero=0
+  active_qps: mean=1.0000 min=1.0000 max=1.0000 n=160
+  directory_qps: mean=1.0000 min=1.0000 max=1.0000 n=160
+  paired_wqes: mean=2.0000 min=2.0000 max=2.0000 n=160
+  paired_wire_bytes: mean=5120.0000 min=5120.0000 max=5120.0000 n=160
+  local_route_bytes: mean=704.0000 min=704.0000 max=704.0000 n=160
+  stripe_ticket_bytes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  quantized_rows: mean=1.0000 min=1.0000 max=1.0000 n=160
+  explicit_roce_quiets: mean=0.0000 min=0.0000 max=0.0000 n=160
+  route_first_post_us: mean=4.6048 min=3.6100 max=6.0000 n=160
+  paired_route_seen_us: mean=18.7041 min=17.2140 max=20.2420 n=160
+  pair_count_forward_us: mean=18.9407 min=17.4400 max=20.4870 n=160
+  receive_count_end_us: mean=24.0350 min=22.2610 max=27.1940 n=160
+  prefix_join_end_us: mean=24.0411 min=22.2670 max=27.2000 n=160
+  prefix_loaded_us: mean=26.9544 min=24.9550 max=30.3530 n=160
+  tasks_built_us: mean=27.3252 min=25.3560 max=30.7510 n=160
+  prefix_ready_us: mean=26.3483 min=24.4200 max=29.8730 n=160
+  direct_fanout_end_us: mean=24.4875 min=22.1630 max=28.8650 n=160
+  rx_last_output_us: mean=30.6118 min=28.3200 max=33.8410 n=160
+  end_us: mean=31.3744 min=29.1160 max=34.6130 n=160
+  fold_issue_max_us: mean=0.8843 min=0.5920 max=1.1220 n=160
+  mirror_seen_us: mean=26.1048 min=23.6370 max=31.9470 n=160
+  mirror_end_us: mean=27.4533 min=24.9020 max=33.3520 n=160
+  stripe_ready_us: mean=6.5268 min=5.5260 max=8.2340 n=160
+  prepack_end_us: mean=5.6757 min=4.7580 max=7.2470 n=160
+  prefix_fanout_lanes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  prefix_fanout_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  receive_tasks_by_core={33: [1.0], 34: [1.0], 35: [1.0], 36: [1.0], 37: [1.0], 38: [1.0], 39: [1.0], 40: [1.0]}
+  inline_prefix_rows_by_core={33: [1.0], 34: [1.0], 35: [1.0], 36: [1.0], 37: [1.0], 38: [1.0], 39: [1.0], 40: [1.0]}
+  prefix_fanout_rows_by_core={}
+  group 0-7: last_finisher=0/160 core_rows=1280 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=10.2653 min=7.9280 max=20.2830 n=1280
+  group 8-15: last_finisher=9/160 core_rows=1280 route_first_post_us:mean=4.6048 min=3.6100 max=6.0000 n=160 | paired_route_seen_us:mean=18.1755 min=16.2080 max=20.2420 n=1280 | pair_count_forward_us:mean=18.5883 min=16.9450 max=20.4870 n=1280 | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=23.1057 min=19.6930 max=32.3450 n=1280
+  group 16-23: last_finisher=2/160 core_rows=1280 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=23.4328 min=20.9340 max=33.3520 n=1280
+  group 24-27: last_finisher=0/160 core_rows=640 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=3.9962 min=2.9680 max=5.0990 n=640
+  group 28-32: last_finisher=0/160 core_rows=800 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=23.5243 min=21.2610 max=27.2000 n=800 | prefix_loaded_us:mean=26.6100 min=24.3980 max=30.3530 n=800 | prefix_ready_us:mean=25.9856 min=23.7240 max=29.8340 n=800 | tasks_built_us:mean=26.8939 min=24.6360 max=30.5730 n=800 | rx_last_output_us:None | end_us:mean=27.7702 min=25.5400 max=31.3700 n=800
+  group 33-36: last_finisher=89/160 core_rows=640 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=3.6512 min=2.4730 max=5.5230 n=640 | prefix_loaded_us:mean=26.3061 min=24.0660 max=30.1850 n=640 | prefix_ready_us:mean=25.9934 min=23.7960 max=29.6990 n=640 | tasks_built_us:mean=26.8840 min=24.6530 max=30.6920 n=640 | rx_last_output_us:mean=30.3049 min=28.2850 max=33.8410 n=640 | end_us:mean=31.0146 min=28.8090 max=34.6130 n=640
+  group 37-55: last_finisher=60/160 core_rows=3040 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=3.8270 min=2.3390 max=9.3380 n=3040 | prefix_loaded_us:mean=26.5277 min=24.0300 max=30.2890 n=3040 | prefix_ready_us:mean=25.9948 min=23.7190 max=29.8730 n=3040 | tasks_built_us:mean=26.8735 min=24.6070 max=30.7510 n=3040 | rx_last_output_us:mean=30.3245 min=28.2720 max=33.7850 n=640 | end_us:mean=28.4294 min=25.3990 max=34.5910 n=3040
+  cores8-23 totals R60: fm_payload_bytes=622080.0, clos_payload_bytes=2188800.0, self_payload_bytes=184320.0, mirror_payload_bytes=0.0, udma_expert_rows=0.0, mirror_rows=0.0, expanded_rows=650.0, quantized_rows=0.0, rdma_wqes=160.0
+  cores8-23 totals R58: fm_payload_bytes=622080.0, clos_payload_bytes=2188800.0, self_payload_bytes=184320.0, mirror_payload_bytes=0.0, udma_expert_rows=0.0, mirror_rows=0.0, expanded_rows=650.0, quantized_rows=0.0, rdma_wqes=160.0
+  cores8-23 equal_vs_R58={'fm_payload_bytes': True, 'clos_payload_bytes': True, 'self_payload_bytes': True, 'mirror_payload_bytes': True, 'udma_expert_rows': True, 'mirror_rows': True, 'expanded_rows': True, 'quantized_rows': True, 'rdma_wqes': True}
+BS32: last_finisher_roles={'receive': 116, 'expand': 44} last_core_hist={'8': 9, '9': 1, '10': 5, '11': 14, '12': 3, '13': 2, '15': 10, '29': 4, '30': 9, '31': 3, '32': 6, '33': 1, '34': 9, '35': 7, '36': 4, '37': 1, '38': 5, '39': 3, '40': 6, '41': 2, '42': 8, '43': 1, '44': 3, '45': 8, '46': 2, '47': 8, '48': 3, '49': 3, '50': 4, '51': 5, '52': 6, '54': 4, '55': 1} last_core_groups={'33-36': 21, '37-55': 73, '28-32': 22, '8-15': 44} mirror_last=160/160 mirror_cores={}
+  inline_prefix_rows_sum=0 nonzero=0 prefix_fanout_rows_sum=1434 lanes_sum=717 prefix_fanout_nonzero=160
+  active_qps: mean=8.0000 min=8.0000 max=8.0000 n=160
+  directory_qps: mean=1.0000 min=1.0000 max=1.0000 n=160
+  paired_wqes: mean=9.0000 min=9.0000 max=9.0000 n=160
+  paired_wire_bytes: mean=148992.0000 min=148992.0000 max=148992.0000 n=160
+  local_route_bytes: mean=8192.0000 min=8192.0000 max=8192.0000 n=160
+  stripe_ticket_bytes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  quantized_rows: mean=32.0000 min=32.0000 max=32.0000 n=160
+  explicit_roce_quiets: mean=0.0000 min=0.0000 max=0.0000 n=160
+  route_first_post_us: mean=4.9894 min=3.7760 max=6.4130 n=160
+  paired_route_seen_us: mean=19.6377 min=17.9870 max=21.1970 n=160
+  pair_count_forward_us: mean=19.8751 min=18.2300 max=21.4260 n=160
+  receive_count_end_us: mean=24.5832 min=23.3650 max=27.6550 n=160
+  prefix_join_end_us: mean=24.5893 min=23.3710 max=27.6610 n=160
+  prefix_loaded_us: mean=27.9396 min=26.6770 max=30.6710 n=160
+  tasks_built_us: mean=28.8628 min=27.6110 max=31.7210 n=160
+  prefix_ready_us: mean=27.2738 min=26.0760 max=30.1810 n=160
+  direct_fanout_end_us: mean=31.0882 min=29.0120 max=32.8670 n=160
+  rx_last_output_us: mean=38.3059 min=36.5120 max=40.6510 n=160
+  end_us: mean=39.1033 min=37.4340 max=41.4000 n=160
+  fold_issue_max_us: mean=0.8208 min=0.4820 max=1.1760 n=160
+  mirror_seen_us: mean=33.5029 min=30.6260 max=36.1640 n=160
+  mirror_end_us: mean=34.7833 min=31.9410 max=37.3490 n=160
+  stripe_ready_us: mean=6.9710 min=6.3580 max=7.5790 n=160
+  prepack_end_us: mean=6.0946 min=5.5120 max=6.6740 n=160
+  prefix_fanout_lanes: mean=4.4813 min=1.0000 max=7.0000 n=160
+  prefix_fanout_rows: mean=8.9625 min=2.0000 max=14.0000 n=160
+  prefix_fanout_first_us: mean=24.5144 min=22.3150 max=28.5730 n=160
+  prefix_fanout_last_us: mean=29.4427 min=25.9880 max=31.4380 n=160
+  receive_tasks_by_core={28: [9.0], 29: [9.0], 30: [9.0], 31: [9.0], 32: [9.0], 33: [10.0], 34: [10.0], 35: [10.0], 36: [10.0], 37: [9.0], 38: [9.0], 39: [9.0], 40: [9.0], 41: [9.0], 42: [9.0], 43: [9.0], 44: [9.0], 45: [9.0], 46: [9.0], 47: [9.0], 48: [9.0], 49: [9.0], 50: [9.0], 51: [9.0], 52: [9.0], 53: [9.0], 54: [9.0], 55: [9.0]}
+  inline_prefix_rows_by_core={}
+  prefix_fanout_rows_by_core={8: [0.0, 2.0], 9: [0.0, 2.0], 10: [0.0, 2.0], 11: [0.0, 2.0], 12: [0.0, 2.0], 13: [0.0, 2.0], 14: [0.0, 2.0], 15: [0.0, 2.0]}
+  group 0-7: last_finisher=0/160 core_rows=1280 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=24.4305 min=21.1570 max=32.9840 n=1280
+  group 8-15: last_finisher=44/160 core_rows=1280 route_first_post_us:mean=4.9894 min=3.7760 max=6.4130 n=160 | paired_route_seen_us:mean=19.0567 min=16.9980 max=21.1970 n=1280 | pair_count_forward_us:mean=19.4707 min=17.7600 max=21.4260 n=1280 | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=35.5888 min=27.8060 max=41.4000 n=1280
+  group 16-23: last_finisher=0/160 core_rows=1280 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=32.1155 min=27.1820 max=37.3490 n=1280
+  group 24-27: last_finisher=0/160 core_rows=640 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=8.6282 min=6.7760 max=10.9460 n=640
+  group 28-32: last_finisher=22/160 core_rows=800 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=24.2726 min=22.8100 max=27.6610 n=800 | prefix_loaded_us:mean=27.5873 min=26.0740 max=30.5070 n=800 | prefix_ready_us:mean=26.9161 min=25.3840 max=30.1020 n=800 | tasks_built_us:mean=28.4388 min=26.7350 max=31.4590 n=800 | rx_last_output_us:mean=36.0168 min=33.4930 max=40.0720 n=800 | end_us:mean=36.6250 min=34.2240 max=40.5960 n=800
+  group 33-36: last_finisher=21/160 core_rows=640 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=8.7037 min=6.3200 max=11.3260 n=640 | prefix_loaded_us:mean=27.5586 min=26.2310 max=30.4460 n=640 | prefix_ready_us:mean=26.9056 min=25.4420 max=30.0580 n=640 | tasks_built_us:mean=28.5888 min=27.1390 max=31.6030 n=640 | rx_last_output_us:mean=36.1997 min=33.9250 max=40.1790 n=640 | end_us:mean=36.7827 min=34.5230 max=40.7050 n=640
+  group 37-55: last_finisher=73/160 core_rows=3040 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=6.7804 min=2.3480 max=11.0730 n=3040 | prefix_loaded_us:mean=27.5546 min=26.0750 max=30.6710 n=3040 | prefix_ready_us:mean=26.9221 min=25.3790 max=30.1810 n=3040 | tasks_built_us:mean=28.4942 min=26.7680 max=31.7210 n=3040 | rx_last_output_us:mean=36.0453 min=33.4500 max=40.6510 n=3040 | end_us:mean=36.6476 min=34.1440 max=41.1940 n=3040
+  cores8-23 totals R60: fm_payload_bytes=17925120.0, clos_payload_bytes=70202880.0, self_payload_bytes=6151680.0, mirror_payload_bytes=0.0, udma_expert_rows=0.0, mirror_rows=0.0, expanded_rows=20460.0, quantized_rows=1600.0, rdma_wqes=160.0
+  cores8-23 totals R58: fm_payload_bytes=17925120.0, clos_payload_bytes=70202880.0, self_payload_bytes=6151680.0, mirror_payload_bytes=0.0, udma_expert_rows=0.0, mirror_rows=0.0, expanded_rows=20460.0, quantized_rows=1600.0, rdma_wqes=160.0
+  cores8-23 equal_vs_R58={'fm_payload_bytes': True, 'clos_payload_bytes': True, 'self_payload_bytes': True, 'mirror_payload_bytes': True, 'udma_expert_rows': True, 'mirror_rows': True, 'expanded_rows': True, 'quantized_rows': True, 'rdma_wqes': True}
+BS512: last_finisher_roles={'stripe': 83, 'expand': 77} last_core_hist={'0': 34, '1': 6, '2': 1, '3': 8, '4': 15, '5': 2, '6': 5, '7': 12, '14': 1, '15': 6, '16': 2, '20': 1, '21': 1, '22': 8, '23': 58} last_core_groups={'0-7': 83, '16-23': 70, '8-15': 7} mirror_last=160/160 mirror_cores={}
+  inline_prefix_rows_sum=0 nonzero=0 prefix_fanout_rows_sum=0 lanes_sum=0 prefix_fanout_nonzero=0
+  active_qps: mean=8.0000 min=8.0000 max=8.0000 n=160
+  directory_qps: mean=0.0000 min=0.0000 max=0.0000 n=160
+  paired_wqes: mean=48.0000 min=48.0000 max=48.0000 n=160
+  paired_wire_bytes: mean=2386176.0000 min=2386176.0000 max=2386176.0000 n=160
+  local_route_bytes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  stripe_ticket_bytes: mean=256.0000 min=256.0000 max=256.0000 n=160
+  quantized_rows: mean=512.0000 min=512.0000 max=512.0000 n=160
+  explicit_roce_quiets: mean=0.0000 min=0.0000 max=0.0000 n=160
+  route_first_post_us: mean=11.1799 min=10.0500 max=12.1790 n=160
+  paired_route_seen_us: mean=28.7150 min=26.1730 max=34.9630 n=160
+  pair_count_forward_us: mean=28.9334 min=26.3820 max=35.1800 n=160
+  receive_count_end_us: mean=34.3520 min=31.4090 max=41.0780 n=160
+  prefix_join_end_us: mean=34.3580 min=31.4150 max=41.0840 n=160
+  prefix_loaded_us: mean=37.4291 min=33.6220 max=44.4000 n=160
+  tasks_built_us: mean=38.8156 min=35.4060 max=45.9070 n=160
+  prefix_ready_us: mean=36.7569 min=33.1240 max=43.6650 n=160
+  rx_last_output_us: mean=163.8349 min=160.3380 max=169.1200 n=160
+  end_us: mean=178.5953 min=173.6760 max=188.9090 n=160
+  fold_issue_max_us: mean=1.4026 min=0.9820 max=2.0330 n=160
+  mirror_seen_us: mean=48.7645 min=44.4790 max=53.6690 n=160
+  mirror_end_us: mean=176.2948 min=166.1850 max=188.9090 n=160
+  mirror_submit_us: mean=154.6104 min=144.4610 max=163.7540 n=160
+  mirror_quiet_us: mean=175.7248 min=165.5670 max=188.4230 n=160
+  stripe_ready_us: mean=12.9801 min=12.2570 max=14.0040 n=160
+  prepack_end_us: mean=16.3266 min=15.5040 max=17.2120 n=160
+  paired_first_arrive_us: mean=32.4973 min=29.2600 max=36.6880 n=160
+  paired_last_arrive_us: mean=138.4041 min=129.9840 max=149.8810 n=160
+  mirror_first_arrive_us: mean=46.6524 min=42.3770 max=50.5440 n=160
+  mirror_last_arrive_us: mean=150.5001 min=140.2990 max=162.1250 n=160
+  rdma_phase0_post_us: mean=14.5384 min=13.8020 max=15.6500 n=160
+  rdma_phase1_post_us: mean=17.4754 min=16.7260 max=18.3550 n=160
+  rdma_phase2_post_us: mean=19.4594 min=18.6140 max=20.6280 n=160
+  after_submit_exposed_us: mean=1.4653 min=0.0000 max=14.9090 n=160
+  prefix_fanout_lanes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  prefix_fanout_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  receive_tasks_by_core={28: [147.0], 29: [147.0], 30: [147.0], 31: [147.0], 32: [147.0], 33: [147.0], 34: [147.0], 35: [147.0], 36: [146.0], 37: [146.0], 38: [146.0], 39: [146.0], 40: [146.0], 41: [146.0], 42: [146.0], 43: [146.0], 44: [146.0], 45: [146.0], 46: [146.0], 47: [146.0], 48: [146.0], 49: [146.0], 50: [146.0], 51: [146.0], 52: [146.0], 53: [146.0], 54: [146.0], 55: [146.0]}
+  inline_prefix_rows_by_core={}
+  prefix_fanout_rows_by_core={}
+  group 0-7: last_finisher=83/160 core_rows=1280 route_first_post_us:mean=11.5900 min=10.0500 max=13.7030 n=1280 | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=172.7732 min=162.6590 max=182.2000 n=1280
+  group 8-15: last_finisher=7/160 core_rows=1280 route_first_post_us:None | paired_route_seen_us:mean=26.8989 min=23.2510 max=34.9630 n=1280 | pair_count_forward_us:mean=27.2289 min=24.0440 max=35.1800 n=1280 | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=164.3238 min=150.4110 max=182.9720 n=1280
+  group 16-23: last_finisher=70/160 core_rows=1280 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=167.9885 min=156.4520 max=188.9090 n=1280
+  group 24-27: last_finisher=0/160 core_rows=640 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:None | prefix_loaded_us:None | prefix_ready_us:None | tasks_built_us:None | rx_last_output_us:None | end_us:mean=15.1117 min=13.8950 max=16.4280 n=640
+  group 28-32: last_finisher=0/160 core_rows=800 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=33.8195 min=30.1050 max=41.0840 n=800 | prefix_loaded_us:mean=37.0980 min=33.3660 max=44.4000 n=800 | prefix_ready_us:mean=36.4116 min=32.6280 max=43.6190 n=800 | tasks_built_us:mean=38.3980 min=34.6220 max=45.6830 n=800 | rx_last_output_us:mean=157.8490 min=148.1770 max=169.0180 n=800 | end_us:mean=158.2363 min=149.4190 max=169.3270 n=800
+  group 33-36: last_finisher=0/160 core_rows=640 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=15.7433 min=13.8220 max=17.9680 n=640 | prefix_loaded_us:mean=37.0472 min=33.3360 max=44.1900 n=640 | prefix_ready_us:mean=36.3993 min=32.5280 max=43.6650 n=640 | tasks_built_us:mean=38.4180 min=34.7820 max=45.8620 n=640 | rx_last_output_us:mean=157.5101 min=148.5810 max=166.5000 n=640 | end_us:mean=157.8995 min=149.2940 max=166.8350 n=640
+  group 37-55: last_finisher=0/160 core_rows=3040 route_first_post_us:None | paired_route_seen_us:None | pair_count_forward_us:None | prefix_join_end_us:mean=16.3564 min=13.7820 max=19.4630 n=3040 | prefix_loaded_us:mean=37.0502 min=33.3100 max=44.2990 n=3040 | prefix_ready_us:mean=36.3996 min=32.4210 max=43.6350 n=3040 | tasks_built_us:mean=38.4067 min=34.4410 max=45.9070 n=3040 | rx_last_output_us:mean=157.4957 min=148.0710 max=169.1200 n=3040 | end_us:mean=157.8742 min=148.7550 max=169.4320 n=3040
+  cores8-23 totals R60: fm_payload_bytes=570631680.0, clos_payload_bytes=753500160.0, self_payload_bytes=186416640.0, mirror_payload_bytes=377487360.0, udma_expert_rows=287355.0, mirror_rows=81920.0, expanded_rows=327810.0, quantized_rows=25600.0, rdma_wqes=0.0
+  cores8-23 totals R58: fm_payload_bytes=570631680.0, clos_payload_bytes=753500160.0, self_payload_bytes=186416640.0, mirror_payload_bytes=377487360.0, udma_expert_rows=287355.0, mirror_rows=81920.0, expanded_rows=327810.0, quantized_rows=25600.0, rdma_wqes=0.0
+  cores8-23 equal_vs_R58={'fm_payload_bytes': True, 'clos_payload_bytes': True, 'self_payload_bytes': True, 'mirror_payload_bytes': True, 'udma_expert_rows': True, 'mirror_rows': True, 'expanded_rows': True, 'quantized_rows': True, 'rdma_wqes': True}
+
+Combine detail
+BS1: last_role={'scatter': 160} invariants={'return_wqes_eq_single': True, 'return_wqes_eq_owner_rows': True, 'single_eq_owner_rows': True, 'pair_posts_all_zero': True, 'solo_rows_all_zero': True, 'explicit_roce_quiets_zero': True}
+  sums raw_members=1280 packed_members=0 raw_returns=160 packed_returns=0 member_rows=1280 fused_pairs=395 single_inputs=810
+  short_card={"card_iters": 160, "half_present": 160, "half_vals": {"max": 15.52, "mean": 12.8839, "min": 10.259, "n": 160}, "inputs_mean": 12.4437, "inputs_nonzero": 160, "polls_mean": 5.6813, "polls_nonzero": 160, "short_present": {"half_sent0_us": 315, "short_first_probe_us": 160, "short_half_ready_us": 155, "short_owner_ready_us": 160}, "short_vals": {"half_sent0_us": {"max": 15.52, "mean": 12.2872, "min": 10.249, "n": 315}, "short_first_probe_us": {"max": 7.295, "mean": 6.2918, "min": 5.045, "n": 160}, "short_half_ready_us": {"max": 17.236, "mean": 14.2713, "min": 11.932, "n": 155}, "short_owner_ready_us": {"max": 17.432, "mean": 14.3916, "min": 9.654, "n": 160}}}
+  latest_sender={"direct_member_post_us": null, "first_wqe_us": {"max": 22.047, "mean": 19.0358, "min": 16.186, "n": 160}, "half_sent0_us": null, "last_wqe_us": {"max": 22.056, "mean": 19.0443, "min": 16.194, "n": 160}, "partial_begin_us": {"max": 6.176, "mean": 5.0988, "min": 3.696, "n": 160}, "partial_end_us": {"max": 23.121, "mean": 20.1324, "min": 17.584, "n": 160}, "partial_send_first_us": {"max": 22.414, "mean": 19.4068, "min": 16.551, "n": 160}, "partial_send_last_us": {"max": 22.422, "mean": 19.4153, "min": 16.559, "n": 160}, "relay_member_post_us": null, "short_first_probe_us": {"max": 7.295, "mean": 6.2918, "min": 5.045, "n": 160}, "short_half_ready_us": {"max": 17.236, "mean": 14.2713, "min": 11.932, "n": 155}, "short_owner_ready_us": {"max": 17.432, "mean": 14.3916, "min": 9.654, "n": 160}, "subtotal_post0_us": {"max": 22.754, "mean": 19.7356, "min": 16.89, "n": 160}}
+  relay_direct={"n": 0}
+  first_local_fold_us: mean=9.2391 min=7.0980 max=17.4720 n=160
+  local_first_submit_us: mean=6.7546 min=5.6410 max=7.5300 n=155
+  remote_last_submit_us: mean=6.8768 min=5.6580 max=7.6460 n=160
+  first_return_us: mean=19.4068 min=16.5510 max=22.4140 n=160
+  last_return_us: mean=19.4153 min=16.5590 max=22.4220 n=160
+  last_observed_us: mean=32.5342 min=29.3470 max=35.7400 n=160
+  final_first_us: mean=33.5524 min=30.3610 max=36.7760 n=160
+  final_last_us: mean=33.5637 min=30.3730 max=36.7890 n=160
+  output_done_us: mean=33.7543 min=30.5590 max=36.9940 n=160
+  gather_member_poll_max_us: mean=1.9509 min=0.4760 max=4.5560 n=160
+  first_final_worker_us: mean=5.2085 min=4.1710 max=5.9590 n=160
+  return_wqes: mean=1.0000 min=1.0000 max=1.0000 n=160
+  active_qps: mean=1.0000 min=1.0000 max=1.0000 n=160
+  return_bytes: mean=8704.0000 min=8704.0000 max=8704.0000 n=160
+  combined_payload_bytes: mean=8704.0000 min=8704.0000 max=8704.0000 n=160
+  member_rows: mean=8.0000 min=8.0000 max=8.0000 n=160
+  udma_wqes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  udma_bytes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  fused_pairs: mean=2.4688 min=0.0000 max=6.0000 n=160
+  single_inputs: mean=5.0625 min=3.0000 max=9.0000 n=160
+  posts_after_prefetch: mean=0.0000 min=0.0000 max=0.0000 n=160
+  short_polls: mean=5.6813 min=2.0000 max=13.0000 n=160
+  short_inputs: mean=12.4437 min=3.0000 max=28.0000 n=160
+  short_half_ready_us: mean=14.2713 min=11.9320 max=17.2360 n=155
+  short_owner_ready_us: mean=14.3916 min=9.6540 max=17.4320 n=160
+  local_half_begin_us: mean=5.5987 min=4.4270 max=6.3980 n=160
+  local_half_end_us: mean=12.8604 min=10.6550 max=15.9600 n=160
+  half_single: mean=0.9375 min=0.0000 max=2.0000 n=160
+  half_payload_bytes: mean=17136.0000 min=8704.0000 max=17408.0000 n=160
+  fm_bytes: mean=23120.0000 min=0.0000 max=34816.0000 n=160
+  clos_bytes: mean=53040.0000 min=26112.0000 max=69632.0000 n=160
+  partial_tokens: mean=1.9688 min=1.0000 max=2.0000 n=160
+  incremental_steps: mean=3.5500 min=2.0000 max=5.0000 n=160
+  partial_spills: mean=0.0000 min=0.0000 max=0.0000 n=160
+  member_helper_packed_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  member_helper_late_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_candidates: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_packed: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_late: mean=0.0000 min=0.0000 max=0.0000 n=160
+  relay_prefetches: mean=0.0000 min=0.0000 max=0.0000 n=160
+  owner_prefetches: mean=0.0000 min=0.0000 max=0.0000 n=160
+  prefetch_ready: mean=0.0000 min=0.0000 max=0.0000 n=160
+  mixed_owners: mean=0.9375 min=0.0000 max=1.0000 n=160
+  paired_halves: mean=0.0000 min=0.0000 max=0.0000 n=160
+  resumed_owners: mean=0.0000 min=0.0000 max=0.0000 n=160
+  held_complete: mean=0.0000 min=0.0000 max=0.0000 n=160
+  end_core_max: mean=33.9135 min=30.7200 max=37.1520 n=160
+  worst_output_done={"rank": "2", "iteration": "9", "output_done_us": "36.994", "last_observed_us": "35.74", "last_return_us": "20.147", "return_wqes": "1", "active_qps": "1"}
+  supply: card_iters=160 prep_per_row=1.510900 prep_per_member_row=0.1889 issue_per_row=3.572800 clipped_any=0 sums={"rows": 160.0, "prep_core_us": 241.744, "issue_core_us": 571.648, "codec_stall_core_us": 0, "payload_bytes": 1392640.0}
+    first_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    rows25_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    rows50_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    rows75_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    payload25_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    payload50_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    payload75_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    last_post_us: mean=19.0487 min=16.2040 max=22.0620 n=160
+    max_card_post_gap_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    prep_core_us: mean=1.5109 min=0.8800 max=4.4640 n=160
+    codec_stall_core_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    issue_core_us: mean=3.5728 min=3.1680 max=4.1920 n=160
+    model_service_us: mean=0.3482 min=0.3482 max=0.3482 n=160
+    model_idle_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    model_max_idle_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    model_idle_to_rows25_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    model_idle_after_rows25_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    idle_overlap_next_prep_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    idle_overlap_next_issue_us: mean=0.0000 min=0.0000 max=0.0000 n=160
+    clipped_runs: mean=0.0000 min=0.0000 max=0.0000 n=160
+    rows: mean=1.0000 min=1.0000 max=1.0000 n=160
+    payload_bytes: mean=8704.0000 min=8704.0000 max=8704.0000 n=160
+    runs: mean=1.0000 min=1.0000 max=1.0000 n=160
+  worst_idle={"bs": "1", "rank": "0", "iteration": "5", "active_qps": "1", "posted_0_20_bytes": "8704", "posted_20_40_bytes": "0", "posted_40_60_bytes": "0", "posted_60_80_bytes": "0", "posted_80_100_bytes": "0", "posted_100_120_bytes": "0", "posted_120_140_bytes": "0", "posted_140_160_bytes": "0", "posted_160_180_bytes": "0", "posted_180_200_bytes": "0", "posted_200_220_bytes": "0", "posted_220_240_bytes": "0", "posted_240_260_bytes": "0", "posted_260_280_bytes": "0", "posted_280_300_bytes": "0", "all_active_started_us": "18.546999999999997", "first_qp_span_us": "0.0", "last_qp_span_us": "0.0", "payload25_post_us": "18.546999999999997", "payload50_post_us": "18.546999999999997", "payload75_post_us": "18.546999999999997", "rows25_post_us": "18.546999999999997", "rows50_post_us": "18.546999999999997", "rows75_post_us": "18.546999999999997", "runs": "1", "rows": "1", "payload_bytes": "8704", "first_post_us": "18.546999999999997", "last_post_us": "18.546999999999997", "max_card_post_gap_us": "0.0", "prep_core_us": "1.504", "codec_stall_core_us": "0.0", "issue_core_us": "3.68", "model_service_us": "0.34816", "model_idle_us": "0.0", "model_max_idle_us": "0.0", "model_idle_to_rows25_us": "0.0", "model_idle_after_rows25_us": "0.0", "idle_overlap_next_prep_us": "0.0", "idle_overlap_next_issue_us": "0.0", "max_idle_next_qp": "", "max_idle_end_us": "", "clipped_runs": "0"}
+  worst_gap={"bs": "1", "rank": "0", "iteration": "5", "active_qps": "1", "posted_0_20_bytes": "8704", "posted_20_40_bytes": "0", "posted_40_60_bytes": "0", "posted_60_80_bytes": "0", "posted_80_100_bytes": "0", "posted_100_120_bytes": "0", "posted_120_140_bytes": "0", "posted_140_160_bytes": "0", "posted_160_180_bytes": "0", "posted_180_200_bytes": "0", "posted_200_220_bytes": "0", "posted_220_240_bytes": "0", "posted_240_260_bytes": "0", "posted_260_280_bytes": "0", "posted_280_300_bytes": "0", "all_active_started_us": "18.546999999999997", "first_qp_span_us": "0.0", "last_qp_span_us": "0.0", "payload25_post_us": "18.546999999999997", "payload50_post_us": "18.546999999999997", "payload75_post_us": "18.546999999999997", "rows25_post_us": "18.546999999999997", "rows50_post_us": "18.546999999999997", "rows75_post_us": "18.546999999999997", "runs": "1", "rows": "1", "payload_bytes": "8704", "first_post_us": "18.546999999999997", "last_post_us": "18.546999999999997", "max_card_post_gap_us": "0.0", "prep_core_us": "1.504", "codec_stall_core_us": "0.0", "issue_core_us": "3.68", "model_service_us": "0.34816", "model_idle_us": "0.0", "model_max_idle_us": "0.0", "model_idle_to_rows25_us": "0.0", "model_idle_after_rows25_us": "0.0", "idle_overlap_next_prep_us": "0.0", "idle_overlap_next_issue_us": "0.0", "max_idle_next_qp": "", "max_idle_end_us": "", "clipped_runs": "0"}
+  supply_table: first=19.0487 p25=19.0487 p50=19.0487 p75=19.0487 last=19.0487 paired_last_observed=32.5342 output_done=33.7543
+BS32: last_role={'remote_reduce': 104, 'scatter': 56} invariants={'return_wqes_eq_single': True, 'return_wqes_eq_owner_rows': True, 'single_eq_owner_rows': True, 'pair_posts_all_zero': True, 'solo_rows_all_zero': True, 'explicit_roce_quiets_zero': True}
+  sums raw_members=40960 packed_members=0 raw_returns=385 packed_returns=4730 member_rows=40960 fused_pairs=15352 single_inputs=21861
+  short_card={"card_iters": 160, "half_present": 160, "half_vals": {"max": 27.342, "mean": 24.6988, "min": 22.791, "n": 160}, "inputs_mean": 755.3062, "inputs_nonzero": 160, "polls_mean": 334.7063, "polls_nonzero": 160, "short_present": {"half_sent0_us": 8440, "short_first_probe_us": 5115, "short_half_ready_us": 4775, "short_owner_ready_us": 5115}, "short_vals": {"half_sent0_us": {"max": 27.342, "mean": 18.5539, "min": 11.471, "n": 8440}, "short_first_probe_us": {"max": 8.42, "mean": 7.0538, "min": 5.006, "n": 5115}, "short_half_ready_us": {"max": 29.304, "mean": 19.8473, "min": 16.026, "n": 4775}, "short_owner_ready_us": {"max": 29.505, "mean": 19.8956, "min": 11.078, "n": 5115}}}
+  latest_sender={"direct_member_post_us": null, "first_wqe_us": {"max": 33.144, "mean": 27.345, "min": 22.708, "n": 160}, "half_sent0_us": {"max": 22.972, "mean": 15.8678, "min": 11.644, "n": 116}, "last_wqe_us": {"max": 33.152, "mean": 27.3534, "min": 22.717, "n": 160}, "partial_begin_us": {"max": 6.016, "mean": 5.0507, "min": 3.927, "n": 160}, "partial_end_us": {"max": 33.684, "mean": 27.8939, "min": 23.057, "n": 160}, "partial_send_first_us": {"max": 33.285, "mean": 27.4763, "min": 22.87, "n": 160}, "partial_send_last_us": {"max": 33.294, "mean": 27.4848, "min": 22.878, "n": 160}, "relay_member_post_us": null, "short_first_probe_us": {"max": 8.155, "mean": 6.8425, "min": 5.006, "n": 160}, "short_half_ready_us": {"max": 29.304, "mean": 24.0187, "min": 19.834, "n": 159}, "short_owner_ready_us": {"max": 29.505, "mean": 24.2448, "min": 19.97, "n": 160}, "subtotal_post0_us": {"max": 33.394, "mean": 27.6023, "min": 22.979, "n": 160}}
+  relay_direct={"diff_mean": {"max": 1.505, "mean": 0.4709, "min": 0.133, "n": 3785}, "direct_first": 0, "direct_mean": {"max": 9.897, "mean": 8.2449, "min": 7.183, "n": 3785}, "n": 3785, "relay_first": 3785, "relay_lt_pct": 100.0, "relay_mean": {"max": 9.445, "mean": 7.774, "min": 6.366, "n": 3785}}
+  first_local_fold_us: mean=21.2402 min=17.7920 max=23.6040 n=160
+  local_first_submit_us: mean=8.0040 min=7.3830 max=9.1290 n=160
+  remote_last_submit_us: mean=8.7009 min=8.2280 max=9.9150 n=160
+  first_return_us: mean=21.2735 min=16.1830 max=23.3170 n=160
+  last_return_us: mean=27.5873 min=23.2620 max=33.2940 n=160
+  last_observed_us: mean=43.8315 min=42.0690 max=48.3150 n=160
+  final_first_us: mean=35.0980 min=27.9040 max=38.4140 n=160
+  final_last_us: mean=44.5768 min=42.8130 max=49.0090 n=160
+  output_done_us: mean=44.7617 min=42.9930 max=49.2050 n=160
+  gather_member_poll_max_us: mean=9.1411 min=6.1320 max=14.0530 n=160
+  first_final_worker_us: mean=19.2985 min=16.0000 max=21.8380 n=160
+  return_wqes: mean=31.9688 min=31.0000 max=32.0000 n=160
+  active_qps: mean=31.9688 min=31.0000 max=32.0000 n=160
+  return_bytes: mean=202576.0000 min=195584.0000 max=211968.0000 n=160
+  combined_payload_bytes: mean=202576.0000 min=195584.0000 max=211968.0000 n=160
+  member_rows: mean=256.0000 min=256.0000 max=256.0000 n=160
+  udma_wqes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  udma_bytes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  fused_pairs: mean=95.9500 min=78.0000 max=110.0000 n=160
+  single_inputs: mean=136.6312 min=112.0000 max=163.0000 n=160
+  posts_after_prefetch: mean=0.0000 min=0.0000 max=0.0000 n=160
+  first_relay_frame_us: mean=12.4345 min=11.4600 max=14.9890 n=160
+  short_polls: mean=334.7063 min=253.0000 max=498.0000 n=160
+  short_inputs: mean=755.3062 min=561.0000 max=995.0000 n=160
+  short_half_ready_us: mean=17.3342 min=16.0260 max=19.2940 n=160
+  short_owner_ready_us: mean=16.2083 min=11.0780 max=18.5110 n=160
+  local_half_begin_us: mean=16.5884 min=13.1450 max=18.4210 n=160
+  local_half_end_us: mean=24.6168 min=23.0660 max=27.0540 n=160
+  half_single: mean=16.7500 min=9.0000 max=23.0000 n=160
+  half_payload_bytes: mean=519792.0000 min=487424.0000 max=557056.0000 n=160
+  fm_bytes: mean=836672.0000 min=739840.0000 max=974848.0000 n=160
+  clos_bytes: mean=1620304.0000 min=1505792.0000 max=1732096.0000 n=160
+  partial_tokens: mean=59.7188 min=56.0000 max=64.0000 n=160
+  incremental_steps: mean=86.8500 min=65.0000 max=105.0000 n=160
+  partial_spills: mean=0.0000 min=0.0000 max=0.0000 n=160
+  member_helper_packed_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  member_helper_late_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_candidates: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_packed: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_late: mean=0.0000 min=0.0000 max=0.0000 n=160
+  relay_prefetches: mean=0.0000 min=0.0000 max=0.0000 n=160
+  owner_prefetches: mean=0.0000 min=0.0000 max=0.0000 n=160
+  prefetch_ready: mean=0.0000 min=0.0000 max=0.0000 n=160
+  mixed_owners: mean=27.7812 min=23.0000 max=31.0000 n=160
+  paired_halves: mean=0.0000 min=0.0000 max=0.0000 n=160
+  resumed_owners: mean=0.0000 min=0.0000 max=0.0000 n=160
+  held_complete: mean=0.0000 min=0.0000 max=0.0000 n=160
+  end_core_max: mean=45.0553 min=43.3410 max=49.5550 n=160
+  worst_output_done={"rank": "2", "iteration": "7", "output_done_us": "49.205", "last_observed_us": "48.315", "last_return_us": "26.535", "return_wqes": "32", "active_qps": "32"}
+  supply: card_iters=160 prep_per_row=1.404231 prep_per_member_row=0.1754 issue_per_row=2.385924 clipped_any=0 sums={"rows": 5115.0, "prep_core_us": 7182.640000000001, "issue_core_us": 12204.0, "codec_stall_core_us": 1939.248000000001, "payload_bytes": 32412160.0}
+    first_post_us: mean=20.8829 min=15.7660 max=22.9530 n=160
+    rows25_post_us: mean=22.4169 min=21.0280 max=23.8000 n=160
+    rows50_post_us: mean=23.2307 min=21.7270 max=24.9180 n=160
+    rows75_post_us: mean=23.9483 min=22.3520 max=29.8550 n=160
+    payload25_post_us: mean=22.4484 min=21.0280 max=23.8270 n=160
+    payload50_post_us: mean=23.2368 min=21.7270 max=24.9180 n=160
+    payload75_post_us: mean=23.9657 min=22.4040 max=30.5670 n=160
+    last_post_us: mean=27.4623 min=23.1330 max=33.1510 n=160
+    max_card_post_gap_us: mean=2.2325 min=0.1930 max=6.0490 n=160
+    prep_core_us: mean=44.8915 min=39.0080 max=50.6240 n=160
+    codec_stall_core_us: mean=12.1203 min=9.9520 max=14.1120 n=160
+    issue_core_us: mean=76.2750 min=70.6560 max=86.0160 n=160
+    model_service_us: mean=8.1030 min=7.8234 max=8.4787 n=160
+    model_idle_us: mean=0.9985 min=0.0000 max=6.7790 n=160
+    model_max_idle_us: mean=0.7238 min=0.0000 max=5.1268 n=160
+    model_idle_to_rows25_us: mean=0.5560 min=0.0000 max=5.1268 n=160
+    model_idle_after_rows25_us: mean=0.4425 min=0.0000 max=4.7212 n=160
+    idle_overlap_next_prep_us: mean=0.0799 min=0.0000 max=2.0320 n=160
+    idle_overlap_next_issue_us: mean=0.9092 min=0.0000 max=5.4692 n=160
+    clipped_runs: mean=0.0000 min=0.0000 max=0.0000 n=160
+    rows: mean=31.9688 min=31.0000 max=32.0000 n=160
+    payload_bytes: mean=202576.0000 min=195584.0000 max=211968.0000 n=160
+    runs: mean=31.9688 min=31.0000 max=32.0000 n=160
+  worst_idle={"bs": "32", "rank": "16", "iteration": "6", "active_qps": "32", "posted_0_20_bytes": "8704", "posted_20_40_bytes": "190464", "posted_40_60_bytes": "0", "posted_60_80_bytes": "0", "posted_80_100_bytes": "0", "posted_100_120_bytes": "0", "posted_120_140_bytes": "0", "posted_140_160_bytes": "0", "posted_160_180_bytes": "0", "posted_180_200_bytes": "0", "posted_200_220_bytes": "0", "posted_220_240_bytes": "0", "posted_240_260_bytes": "0", "posted_260_280_bytes": "0", "posted_280_300_bytes": "0", "all_active_started_us": "31.098", "first_qp_span_us": "14.5", "last_qp_span_us": "14.5", "payload25_post_us": "23.254", "payload50_post_us": "24.254", "payload75_post_us": "24.78", "rows25_post_us": "23.254", "rows50_post_us": "24.254", "rows75_post_us": "24.78", "runs": "32", "rows": "32", "payload_bytes": "199168", "first_post_us": "16.598", "last_post_us": "31.098", "max_card_post_gap_us": "5.277999999999999", "prep_core_us": "46.528", "codec_stall_core_us": "13.120000000000006", "issue_core_us": "74.39999999999999", "model_service_us": "7.96672", "model_idle_us": "6.779039999999981", "model_max_idle_us": "3.245840000000001", "model_idle_to_rows25_us": "5.056039999999996", "model_idle_after_rows25_us": "1.7229999999999848", "idle_overlap_next_prep_us": "1.3098400000000012", "idle_overlap_next_issue_us": "5.469199999999979", "max_idle_next_qp": "17", "max_idle_end_us": "20.192", "clipped_runs": "0"}
+  worst_gap={"bs": "32", "rank": "23", "iteration": "6", "active_qps": "32", "posted_0_20_bytes": "0", "posted_20_40_bytes": "201728", "posted_40_60_bytes": "0", "posted_60_80_bytes": "0", "posted_80_100_bytes": "0", "posted_100_120_bytes": "0", "posted_120_140_bytes": "0", "posted_140_160_bytes": "0", "posted_160_180_bytes": "0", "posted_180_200_bytes": "0", "posted_200_220_bytes": "0", "posted_220_240_bytes": "0", "posted_240_260_bytes": "0", "posted_260_280_bytes": "0", "posted_280_300_bytes": "0", "all_active_started_us": "31.971", "first_qp_span_us": "10.422", "last_qp_span_us": "10.422", "payload25_post_us": "23.326999999999998", "payload50_post_us": "24.195", "payload75_post_us": "24.544999999999998", "rows25_post_us": "23.326999999999998", "rows50_post_us": "24.195", "rows75_post_us": "24.544999999999998", "runs": "32", "rows": "32", "payload_bytes": "201728", "first_post_us": "21.549", "last_post_us": "31.971", "max_card_post_gap_us": "6.0489999999999995", "prep_core_us": "46.736000000000004", "codec_stall_core_us": "12.576000000000006", "issue_core_us": "74.81600000000002", "model_service_us": "8.06912", "model_idle_us": "2.598639999999982", "model_max_idle_us": "2.2188399999999824", "model_idle_to_rows25_us": "0.37979999999999947", "model_idle_after_rows25_us": "2.2188399999999824", "idle_overlap_next_prep_us": "0.0", "idle_overlap_next_issue_us": "2.598639999999982", "max_idle_next_qp": "31", "max_idle_end_us": "31.971", "clipped_runs": "0"}
+  supply_table: first=20.8829 p25=22.4484 p50=23.2368 p75=23.9657 last=27.4623 paired_last_observed=43.8315 output_done=44.7617
+BS512: last_role={'scatter': 62, 'remote_reduce': 98} invariants={'return_wqes_eq_single': True, 'return_wqes_eq_owner_rows': True, 'single_eq_owner_rows': True, 'pair_posts_all_zero': True, 'solo_rows_all_zero': True, 'explicit_roce_quiets_zero': True}
+  sums raw_members=0 packed_members=655360 raw_returns=0 packed_returns=81790 member_rows=655360 fused_pairs=339586 single_inputs=160948
+  short_card={"card_iters": 160, "half_present": 160, "half_vals": {"max": 176.1, "mean": 165.8105, "min": 150.269, "n": 160}, "inputs_mean": 0, "inputs_nonzero": 0, "polls_mean": 0, "polls_nonzero": 0, "short_present": {"half_sent0_us": 8775, "short_first_probe_us": 0, "short_half_ready_us": 0, "short_owner_ready_us": 0}, "short_vals": {"half_sent0_us": {"max": 176.1, "mean": 137.7239, "min": 19.151, "n": 8775}, "short_first_probe_us": null, "short_half_ready_us": null, "short_owner_ready_us": null}}
+  latest_sender={"direct_member_post_us": null, "first_wqe_us": null, "half_sent0_us": null, "last_wqe_us": null, "partial_begin_us": null, "partial_end_us": null, "partial_send_first_us": null, "partial_send_last_us": null, "relay_member_post_us": null, "short_first_probe_us": null, "short_half_ready_us": null, "short_owner_ready_us": null, "subtotal_post0_us": null}
+  relay_direct={"n": 0}
+  first_local_fold_us: mean=146.2746 min=138.9030 max=157.0750 n=160
+  local_first_submit_us: mean=64.3389 min=56.9410 max=69.6330 n=160
+  remote_last_submit_us: mean=79.3999 min=71.1830 max=87.6850 n=160
+  first_return_us: mean=30.1993 min=18.5690 max=36.5570 n=160
+  last_return_us: mean=141.5124 min=136.0840 max=149.1140 n=160
+  last_observed_us: mean=193.6434 min=185.7240 max=203.9430 n=160
+  final_first_us: mean=150.8692 min=140.7010 max=162.4600 n=160
+  final_last_us: mean=194.4742 min=186.4600 max=204.7330 n=160
+  output_done_us: mean=194.7725 min=186.6810 max=204.9550 n=160
+  gather_member_poll_max_us: mean=23.9889 min=17.5280 max=35.5040 n=160
+  gather_half_tail_us: mean=168.6003 min=160.1810 max=177.0460 n=160
+  first_final_worker_us: mean=143.2000 min=135.8110 max=153.4950 n=160
+  return_wqes: mean=511.1875 min=508.0000 max=512.0000 n=160
+  active_qps: mean=32.0000 min=32.0000 max=32.0000 n=160
+  return_bytes: mean=3140736.0000 min=3121152.0000 max=3145728.0000 n=160
+  combined_payload_bytes: mean=3140736.0000 min=3121152.0000 max=3145728.0000 n=160
+  member_rows: mean=4096.0000 min=4096.0000 max=4096.0000 n=160
+  udma_wqes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  udma_bytes: mean=0.0000 min=0.0000 max=0.0000 n=160
+  fused_pairs: mean=2122.4125 min=2038.0000 max=2228.0000 n=160
+  single_inputs: mean=1005.9250 min=924.0000 max=1084.0000 n=160
+  posts_after_prefetch: mean=389.6875 min=343.0000 max=422.0000 n=160
+  first_relay_frame_us: mean=19.8166 min=12.1860 max=23.7630 n=160
+  short_polls: mean=0.0000 min=0.0000 max=0.0000 n=160
+  short_inputs: mean=0.0000 min=0.0000 max=0.0000 n=160
+  local_half_begin_us: mean=123.1136 min=116.7610 max=129.0890 n=160
+  local_half_end_us: mean=174.7186 min=164.8920 max=189.8910 n=160
+  half_single: mean=268.5312 min=234.0000 max=285.0000 n=160
+  half_payload_bytes: mean=5852736.0000 min=5738496.0000 max=5971968.0000 n=160
+  fm_bytes: mean=9467520.0000 min=9093120.0000 max=9781248.0000 n=160
+  clos_bytes: mean=18427200.0000 min=18118656.0000 max=18776064.0000 n=160
+  partial_tokens: mean=952.5938 min=934.0000 max=972.0000 n=160
+  incremental_steps: mean=322.1938 min=245.0000 max=389.0000 n=160
+  partial_spills: mean=0.0000 min=0.0000 max=0.0000 n=160
+  member_helper_packed_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  member_helper_late_rows: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_candidates: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_packed: mean=0.0000 min=0.0000 max=0.0000 n=160
+  remote_helper_late: mean=0.0000 min=0.0000 max=0.0000 n=160
+  relay_prefetches: mean=0.0000 min=0.0000 max=0.0000 n=160
+  owner_prefetches: mean=0.0000 min=0.0000 max=0.0000 n=160
+  prefetch_ready: mean=0.0000 min=0.0000 max=0.0000 n=160
+  mixed_owners: mean=440.3125 min=420.0000 max=455.0000 n=160
+  paired_halves: mean=0.0000 min=0.0000 max=0.0000 n=160
+  resumed_owners: mean=0.0000 min=0.0000 max=0.0000 n=160
+  held_complete: mean=0.0000 min=0.0000 max=0.0000 n=160
+  end_core_max: mean=197.5710 min=188.3400 max=207.8310 n=160
+  worst_output_done={"rank": "1", "iteration": "7", "output_done_us": "204.955", "last_observed_us": "203.943", "last_return_us": "139.948", "return_wqes": "511", "active_qps": "32"}
+  supply: card_iters=160 prep_per_row=2.594234 prep_per_member_row=0.3238 issue_per_row=1.128724 clipped_any=0 sums={"rows": 81790.0, "prep_core_us": 212182.4320000001, "issue_core_us": 92318.35199999997, "codec_stall_core_us": 63039.83999999995, "payload_bytes": 502517760.0}
+    first_post_us: mean=29.7792 min=18.1010 max=36.0790 n=160
+    rows25_post_us: mean=67.2289 min=62.2030 max=73.5210 n=160
+    rows50_post_us: mean=93.0841 min=85.4360 max=98.4980 n=160
+    rows75_post_us: mean=115.0729 min=109.6860 max=120.4240 n=160
+    payload25_post_us: mean=67.2289 min=62.2030 max=73.5210 n=160
+    payload50_post_us: mean=93.0841 min=85.4360 max=98.4980 n=160
+    payload75_post_us: mean=115.0729 min=109.6860 max=120.4240 n=160
+    last_post_us: mean=141.4249 min=136.0270 max=148.9780 n=160
+    max_card_post_gap_us: mean=3.8710 min=1.6560 max=14.2530 n=160
+    prep_core_us: mean=1326.1402 min=1274.9120 max=1390.7040 n=160
+    codec_stall_core_us: mean=393.9990 min=366.4320 max=422.1280 n=160
+    issue_core_us: mean=576.9897 min=554.7520 max=647.2000 n=160
+    model_service_us: mean=125.6294 min=124.8461 max=125.8291 n=160
+    model_idle_us: mean=12.7350 min=7.6421 max=26.8618 n=160
+    model_max_idle_us: mean=3.1938 min=1.1242 max=14.0072 n=160
+    model_idle_to_rows25_us: mean=12.7319 min=7.6421 max=26.8618 n=160
+    model_idle_after_rows25_us: mean=0.0031 min=0.0000 max=0.5006 n=160
+    idle_overlap_next_prep_us: mean=1.0556 min=0.0000 max=4.7485 n=160
+    idle_overlap_next_issue_us: mean=11.4991 min=6.9048 max=16.1798 n=160
+    clipped_runs: mean=0.0000 min=0.0000 max=0.0000 n=160
+    rows: mean=511.1875 min=508.0000 max=512.0000 n=160
+    payload_bytes: mean=3140736.0000 min=3121152.0000 max=3145728.0000 n=160
+    runs: mean=511.1875 min=508.0000 max=512.0000 n=160
+  worst_idle={"bs": "512", "rank": "31", "iteration": "8", "active_qps": "32", "posted_0_20_bytes": "6144", "posted_20_40_bytes": "36864", "posted_40_60_bytes": "350208", "posted_60_80_bytes": "694272", "posted_80_100_bytes": "651264", "posted_100_120_bytes": "743424", "posted_120_140_bytes": "632832", "posted_140_160_bytes": "18432", "posted_160_180_bytes": "0", "posted_180_200_bytes": "0", "posted_200_220_bytes": "0", "posted_220_240_bytes": "0", "posted_240_260_bytes": "0", "posted_260_280_bytes": "0", "posted_280_300_bytes": "0", "all_active_started_us": "67.004", "first_qp_span_us": "48.903000000000006", "last_qp_span_us": "19.885999999999996", "payload25_post_us": "71.232", "payload50_post_us": "95.38900000000001", "payload75_post_us": "116.881", "rows25_post_us": "71.232", "rows50_post_us": "95.38900000000001", "rows75_post_us": "116.881", "runs": "510", "rows": "510", "payload_bytes": "3133440", "first_post_us": "18.101000000000003", "last_post_us": "142.552", "max_card_post_gap_us": "14.252999999999997", "prep_core_us": "1294.720000000002", "codec_stall_core_us": "376.30399999999975", "issue_core_us": "575.4879999999997", "model_service_us": "125.3376", "model_idle_us": "26.861840000000186", "model_max_idle_us": "14.007239999999996", "model_idle_to_rows25_us": "26.861840000000186", "model_idle_after_rows25_us": "0.0", "idle_overlap_next_prep_us": "2.1692400000000087", "idle_overlap_next_issue_us": "15.645360000000181", "max_idle_next_qp": "30", "max_idle_end_us": "32.354", "clipped_runs": "0"}
+  worst_gap={"bs": "512", "rank": "31", "iteration": "8", "active_qps": "32", "posted_0_20_bytes": "6144", "posted_20_40_bytes": "36864", "posted_40_60_bytes": "350208", "posted_60_80_bytes": "694272", "posted_80_100_bytes": "651264", "posted_100_120_bytes": "743424", "posted_120_140_bytes": "632832", "posted_140_160_bytes": "18432", "posted_160_180_bytes": "0", "posted_180_200_bytes": "0", "posted_200_220_bytes": "0", "posted_220_240_bytes": "0", "posted_240_260_bytes": "0", "posted_260_280_bytes": "0", "posted_280_300_bytes": "0", "all_active_started_us": "67.004", "first_qp_span_us": "48.903000000000006", "last_qp_span_us": "19.885999999999996", "payload25_post_us": "71.232", "payload50_post_us": "95.38900000000001", "payload75_post_us": "116.881", "rows25_post_us": "71.232", "rows50_post_us": "95.38900000000001", "rows75_post_us": "116.881", "runs": "510", "rows": "510", "payload_bytes": "3133440", "first_post_us": "18.101000000000003", "last_post_us": "142.552", "max_card_post_gap_us": "14.252999999999997", "prep_core_us": "1294.720000000002", "codec_stall_core_us": "376.30399999999975", "issue_core_us": "575.4879999999997", "model_service_us": "125.3376", "model_idle_us": "26.861840000000186", "model_max_idle_us": "14.007239999999996", "model_idle_to_rows25_us": "26.861840000000186", "model_idle_after_rows25_us": "0.0", "idle_overlap_next_prep_us": "2.1692400000000087", "idle_overlap_next_issue_us": "15.645360000000181", "max_idle_next_qp": "30", "max_idle_end_us": "32.354", "clipped_runs": "0"}
+  supply_table: first=29.7792 p25=67.2289 p50=93.0841 p75=115.0729 last=141.4249 paired_last_observed=193.6434 output_done=194.7725
+
+Last QP half dependency (roce_posts last submit QP -> same core short_*; producer on rank^8)
+BS1: cards_with_half_dependency=155 owner={"short_first_probe_us": {"max": 7.115, "mean": 6.2865, "min": 5.045, "n": 155}, "short_half_ready_us": {"max": 17.236, "mean": 14.2713, "min": 11.932, "n": 155}, "short_owner_ready_us": {"max": 17.432, "mean": 14.5123, "min": 12.667, "n": 155}} producer={"first_relay_frame_us": {"max": 15.474, "mean": 12.1064, "min": 10.248, "n": 155}, "half_sent0_us": {"max": 15.486, "mean": 12.118, "min": 10.259, "n": 155}}
+BS32: cards_with_half_dependency=159 owner={"short_first_probe_us": {"max": 8.155, "mean": 6.9023, "min": 5.006, "n": 159}, "short_half_ready_us": {"max": 29.304, "mean": 23.9272, "min": 19.216, "n": 159}, "short_owner_ready_us": {"max": 29.505, "mean": 24.1526, "min": 19.408, "n": 159}} producer={"first_relay_frame_us": {"max": 27.331, "mean": 20.8768, "min": 12.204, "n": 159}, "half_sent0_us": {"max": 27.342, "mean": 20.8888, "min": 12.215, "n": 159}}
+BS512: cards_with_half_dependency=0 owner={} producer={}
+
+Evidence
+{
+ "activation_bytes": {
+  "BS1_combine_clean": {
+   "max": 65536,
+   "mean": 65536,
+   "min": 65536,
+   "n": 32
+  },
+  "BS1_combine_stages": {
+   "max": 65536,
+   "mean": 65536,
+   "min": 65536,
+   "n": 32
+  },
+  "BS1_dispatch_clean": {
+   "max": 8192,
+   "mean": 8192,
+   "min": 8192,
+   "n": 32
+  },
+  "BS1_dispatch_stages": {
+   "max": 8192,
+   "mean": 8192,
+   "min": 8192,
+   "n": 32
+  },
+  "BS32_combine_clean": {
+   "max": 2097152,
+   "mean": 2097152,
+   "min": 2097152,
+   "n": 32
+  },
+  "BS32_combine_stages": {
+   "max": 2097152,
+   "mean": 2097152,
+   "min": 2097152,
+   "n": 32
+  },
+  "BS32_dispatch_clean": {
+   "max": 262144,
+   "mean": 262144,
+   "min": 262144,
+   "n": 32
+  },
+  "BS32_dispatch_stages": {
+   "max": 262144,
+   "mean": 262144,
+   "min": 262144,
+   "n": 32
+  },
+  "BS512_combine_clean": {
+   "max": 33554432,
+   "mean": 33554432,
+   "min": 33554432,
+   "n": 32
+  },
+  "BS512_combine_stages": {
+   "max": 33554432,
+   "mean": 33554432,
+   "min": 33554432,
+   "n": 32
+  },
+  "BS512_dispatch_clean": {
+   "max": 4194304,
+   "mean": 4194304,
+   "min": 4194304,
+   "n": 32
+  },
+  "BS512_dispatch_stages": {
+   "max": 4194304,
+   "mean": 4194304,
+   "min": 4194304,
+   "n": 32
+  }
+ },
+ "cache_modes": {
+  "full": 384
+ },
+ "clock_fail_count": 0,
+ "clock_fail_first": [],
+ "clock_verified": 384,
+ "counts": {
+  "cache.json": 384,
+  "clock_alignment.json": 384,
+  "replay_00.json": 384,
+  "stages_00.json": 192,
+  "stages_valid_json": 192
+ }
+}
