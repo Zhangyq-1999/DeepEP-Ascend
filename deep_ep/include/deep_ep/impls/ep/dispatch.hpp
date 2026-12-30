@@ -769,6 +769,7 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     // reuses the retired count TX allocation for the public expert totals.
     static constexpr bool kLocalPrefix = kEp32RankPrepack && kExperts % 32U == 0 &&
         kExperts <= 1024U && layout_t::kNumLocalExperts * sizeof(int64_t) <= kCountTxBytes;
+    static constexpr bool kPrefetchPrefix = kLocalPrefix && layout_t::kNumRouteBytes >= layout_t::kNumPrefixBytes;
     static constexpr int kPayloadBytes = int(layout_t::kData.packedPayloadBytes);
     static constexpr int kTokenStride = int(layout_t::kData.tokenStride);
     // Receiver lanes carry the metadata tail right after the packet.
@@ -1322,6 +1323,26 @@ __aicore__ inline void count_clear_dispatch_status(DispatchContext& ctx, __ubuf_
     __gm__ uint8_t* const stateGM_ = st.state_gm;
     __ubuf__ uint32_t* const snapshot_ = ub->workspace.phases.count.snapshot;
 
+    if constexpr (Layout::kLocalPrefix) {
+        // All count fragments are now in the prefix workspace. Reclaim by
+        // physical source, so a remote body and its commit cost one copy.
+        constexpr uint32_t chunk = layout_t::kNumCountSnapshotBytes;
+        constexpr uint32_t local = rscvStatusNum_ / epWorldSize_;
+        Fill(snapshot_, 0U, chunk / sizeof(uint32_t));
+        Sync<PIPE_V, PIPE_MTE3>();
+        for (uint32_t src = ctx.core.index - aivUsedCumSum_; src < epWorldSize_; src += aivUsedCumSum_) {
+            for (uint32_t k = 0; k < local;) {
+                const auto frame = CountFrame(rscvStatusNum_, epWorldSize_, useAllCoreCount_ ? coreNum_ : aivUsedCumSum_,
+                                              epRankId_, src, k, directRanks_);
+                for (uint32_t off = 0; off < frame.wireBytes; off += chunk) {
+                    const uint32_t left = frame.wireBytes - off;
+                    Store(stateGM_ + frame.frameOffset + off, snapshot_, left < chunk ? left : chunk);
+                }
+                k += frame.records;
+            }
+        }
+        return;
+    }
     if (packedFrames_) {
         // Called only after GetCumSum has observed every receiver's snapshot.
         // Exactly the owner of a frame's first logical record clears its wire.
@@ -1656,6 +1677,10 @@ __aicore__ inline void count_complete_cumsum(DispatchContext& ctx, __ubuf__ Layo
     count_wait_cumsum_flag(ctx, ub, st);
     if (profile_) profile_->Mark<29>();  // w29: prefix_ready_wait_clear_issue_end
     if constexpr (Layout::kLocalPrefix) {
+        // The prefix only aliases the retired histogram. Read it on MTE2
+        // while MTE3 clears the wire from a separate snapshot buffer.
+        if constexpr (Layout::kPrefetchPrefix)
+            Load(ub->workspace.phases.receiver.prefix, recvCntWorkspaceGM_, rscvStatusNum_ * sizeof(int32_t));
         // Every receiver has consumed its input frames before publishing.
         if (layout_t::kPackedFrames) count_clear_dispatch_status(ctx, ub, st);
         return;
@@ -3641,7 +3666,7 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
 
     // Count UB users are drained; the receiver section reuses that space.
     st.receiver = ctx.core.index - recvCoreNum_;
-    count_ub::Load(prefix_, prefixGM, experts_ * sizeof(int32_t));
+    if constexpr (!Layout::kPrefetchPrefix) count_ub::Load(prefix_, prefixGM, experts_ * sizeof(int32_t));
     if constexpr (Layout::kLocalPrefix) {
         auto* totals = reinterpret_cast<__ubuf__ int64_t*>(ub->count_tx);
         Sync<PIPE_MTE2, PIPE_V>();

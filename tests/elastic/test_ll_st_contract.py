@@ -1222,7 +1222,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     # One two-row run, including a negative signed int64 trace word.
     raw_post = 1250 | (448 << 17) | (200 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
     put(19, init_done=3000, helper_begin=raw_post - (1 << 64),
-        expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 1,
+        expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 4,
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
     put(19, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
         helper_rows=1 << 16, push_begin=14336, partial_send_first=23000, partial_send_last=23000,
@@ -1267,11 +1267,12 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     tail, = reporter["combine_tails"](path)
     assert tail["active_qps"] == tail["return_qps"] == 1
     assert cores[19]["expert_read_bytes"] == 0 and cores[33]["expert_read_bytes"] == 32768
-    assert (tail["fused_relay"], tail["fused_owner"], tail["fused_pairs"], tail["fused_resumed"]) == (1, 2, 2, 1)
+    assert (tail["mixed_owners"], tail["paired_halves"], tail["resumed_owners"], tail["held_complete"]) == (4, 2, 2, 1)
     assert tail["last_return_us"] == 22 and tail["return_bytes"] == 14336
     assert tail["scatter_active_sqs"] == tail["scatter_drains"] == 1
     assert tail["scatter_last_so_us"] == 8 and tail["scatter_first_final_us"] == 10
     assert tail["scatter_tokens_before_quiet"] == 4 and tail["scatter_quiet_max_us"] == 3
+    assert tail["scatter_early_drains"] == 0
     assert tail["half_tokens_before_quiet"] == 0 and tail["half_last_quiet_us"] == 19
     assert tail["remote_helper_candidates"] == 27 and tail["remote_helper_packed"] == 23
     assert tail["remote_helper_late"] == tail["member_helper_late_rows"] == 3
@@ -1280,6 +1281,11 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert cores[19]["incremental_steps"] == 3
     assert (tail["owner_prefetches"], tail["relay_prefetches"], tail["prefetch_ready"]) == (4, 5, 6)
     assert tail["member_helper_packed_rows"] == 25 and tail["last_member_helper_us"] == 17
+    cores[33].update(udma_quiet_begin_us=14, udma_quiet_end_us=17)
+    reporter["write_rows"](path, cores)
+    early, = reporter["combine_tails"](path)
+    assert early["scatter_early_drains"] == early["scatter_drains"] == 1
+    assert early["scatter_tokens_before_quiet"] == 0
     put(19, quiet_end=0)
     with pytest.raises(AssertionError, match="send/Quiet"):
         st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)

@@ -114,8 +114,8 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         prefix_consumed=row["first_wqe" if scatter else "packed_members"],
         frame_consumed=member_reads & 0xffffffff, ordered_dense_reads=member_reads >> 32,
         incremental_steps=progress & 65535,
-        fused_relay=folds & 65535, fused_owner=(folds >> 16) & 65535,
-        fused_pairs=(folds >> 32) & 65535, fused_resumed=(folds >> 48) & 65535,
+        mixed_owners=folds & 65535, paired_halves=(folds >> 16) & 65535,
+        resumed_owners=(folds >> 32) & 65535, held_complete=(folds >> 48) & 65535,
         owner_prefetches=(progress >> 16) & 65535, relay_prefetches=(progress >> 32) & 65535,
         prefetch_ready=(progress >> 48) & 65535,
         early_local_inputs=(row["partial_tokens"] >> (0 if scatter else 16)) & 65535,
@@ -590,8 +590,8 @@ def combine_tails(path):
                        owner_prefetches=total(owners, "owner_prefetches"),
                        relay_prefetches=total(owners, "relay_prefetches"),
                        prefetch_ready=total(owners, "prefetch_ready"),
-                       fused_relay=total(owners, "fused_relay"), fused_owner=total(owners, "fused_owner"),
-                       fused_pairs=total(owners, "fused_pairs"), fused_resumed=total(owners, "fused_resumed"),
+                       mixed_owners=total(owners, "mixed_owners"), paired_halves=total(owners, "paired_halves"),
+                       resumed_owners=total(owners, "resumed_owners"), held_complete=total(owners, "held_complete"),
                        gather_member_poll_max_us=edge(owners, "member_poll_ticks_us"),
                        gather_half_tail_us=edge(owners, "half_sent7_us"),
                        last_member_helper_us=edge(rows, "helper_end_us"),
@@ -606,7 +606,8 @@ def combine_tails(path):
                        final_last_us=edge(rows, "final_last_token_us"),
                        output_done_us=edge(rows, "output_done_us"))
             # Separate member sends from half returns. A core can enter
-            # Final but get no ticket. Count only useful work before Quiet.
+            # Final but get no ticket. Only credit tokens when the entire
+            # core finished output before Quiet. Partial overlap has no per-token timestamps.
             # With 56 cores, 32..39 own the member SQs. The other 16
             # may relay a half even if they did no indexing or encoding.
             queues = [r for r in rows if not int(r.get("direct_qp") or 0) and int(r.get("udma_batches") or 0)]
@@ -619,6 +620,8 @@ def combine_tails(path):
                 out[f"{label}_last_so_us"] = edge(senders, "udma_last_submit_us")
                 out[f"{label}_first_final_us"] = edge(senders, "source_begin_us", min)
                 out[f"{label}_tokens_before_quiet"] = total(overlap, "final_tokens")
+                out[f"{label}_early_drains"] = sum(1 for r in senders if r.get("output_done_us")
+                    and r.get("udma_quiet_end_us") and float(r["udma_quiet_end_us"]) < float(r["output_done_us"]))
                 out[f"{label}_quiet_max_us"] = edge(senders, "udma_quiet_ticks_us")
                 out[f"{label}_last_quiet_us"] = edge(senders, "udma_quiet_end_us")
             for i in range(8):
