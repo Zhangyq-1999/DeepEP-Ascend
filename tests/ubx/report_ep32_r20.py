@@ -302,10 +302,15 @@ def core_rows(path, operation, batch, tail, posts=None):
         records = [dict(zip(fields, row)) for row in raw]
         origin = min(row[begin] for row in records)
         last = max(row[end] for row in records)
+        copy_all = (dispatch and len(records) == 56 and len(fields) > 106 and
+                    all(row[fields[106]] == 0x5A5138 for row in records))
         for core, row in enumerate(records):
             if row["magic"] != layout["magic"] or row[end] < row[begin] or not row[begin]:
                 raise ValueError(f"Invalid stage record in {path}, sample {iteration}, core {core}")
-            if dispatch:
+            if copy_all:
+                role = ("stripe" if core < 2 else "expand" if core < 34 else "forward_count"
+                        if core < 42 else "fold" if core < 50 else "prefix" if core < 54 else "receive")
+            elif dispatch:
                 role = "receive" if core >= len(records) // 2 else "stripe" if core < 8 else "expand"
             else:
                 role = ("remote_reduce", "remote_half", "local_half", "final", "scatter")[row["role"]]
@@ -316,13 +321,13 @@ def core_rows(path, operation, batch, tail, posts=None):
                             sum(p["rows"] for p in run) != row["packed_returns"] + row["raw_returns"]):
                         raise ValueError(f"Inconsistent RoCE trace in {path}, sample {iteration}, QP {core}")
                     posts.extend(run)
-            if dispatch and role == "receive" and "stripe_poll_begin" in fields:
+            if dispatch and not copy_all and role == "receive" and "stripe_poll_begin" in fields:
                 # The receive side uses words 96..107 for task diagnostics.
                 # These are neither queue timestamps nor traffic counters.
                 for name in fields[89 if layout.get("direct_stripes") else 96:108]:
                     row[name] = 0
             if dispatch and "paired_mirror_post" in fields:
-                sender = role != "receive"
+                sender = not copy_all and role != "receive"
                 row["local_mirror_post"] = row[fields[30]] if sender else 0
                 row["udma_requests"] = row[fields[37]] if sender else 0
             out = dict(bs=batch, rank=trace["rank"], iteration=iteration, core=core, role=role,
@@ -338,7 +343,8 @@ def core_rows(path, operation, batch, tail, posts=None):
                         out[arrival] = ""
             if dispatch and layout.get("direct_stripes"):
                 # Word 30 doubles as a mirror timestamp on non-receivers.
-                recv = role == "receive"
+                recv = copy_all or role == "receive"
+                out["copy_all"] = int(copy_all)
                 for name, pos in (("prefix_join_end", 27), ("prefix_ready", 29),
                                   ("prefix_loaded", 30), ("tasks_built", 31)):
                     value = row[fields[pos]] if recv else 0
@@ -471,7 +477,8 @@ def dispatch_tails(path):
             rows = list(records)
             paired = [r for r in rows if r["paired_stripe_arrive_us"]]
             mirror = [r for r in rows if r["mirror_remote_arrive_us"]]
-            receivers = [r for r in rows if r["role"] == "receive"]
+            copy_all = rows[0].get("copy_all") == "1"
+            receivers = rows if copy_all else [r for r in rows if r["role"] == "receive"]
 
             def latest(group, field):
                 return max((float(r[field]) for r in group if r.get(field)), default="")
@@ -507,7 +514,8 @@ def dispatch_tails(path):
             if "paired_route_seen_us" in rows[0]:
                 out.update(paired_route_seen_us=latest(paired, "paired_route_seen_us"),
                            direct_fanout_end_us=latest(rows, "direct_fanout_end_us"),
-                           active_qps=sum(bool(r["rdma_quiet_end_us"]) for r in rows),
+                           active_qps=(sum(int(r["rdma_wqes"]) for r in rows) - 2 if copy_all
+                                       else sum(bool(r["rdma_quiet_end_us"]) for r in rows)),
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
