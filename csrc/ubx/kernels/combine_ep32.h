@@ -763,7 +763,10 @@ class PairedReduce {
                     continue;
                 }
                 const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
-                if (h < 1024U || peer == rank_) {
+                // Short remote rows already have a per-row tag. Issue
+                // them now instead of draining a codec ring to start RoCE.
+                const bool launch = (job & 8192U) && (job & 4095U) < 32U * L::slots;
+                if (h < 1024U || peer == rank_ || launch) {
                     Direct(peer, job & 16383U, first + r);
                     continue;
                 }
@@ -773,6 +776,8 @@ class PairedReduce {
                 }
                 desc[queued % slots] = job;
                 IssueCodec<false>(first + r, queued++ % slots);
+                // Publish the last raw row during the next encoding.
+                if (directPeer_ != UINT32_MAX && (directKey_ & 8192U)) FlushDirect();
             }
         }
         for (; sent < queued; ++sent) SendFrame(desc[sent % slots], sent % slots);
@@ -1749,7 +1754,7 @@ class PairedReduce {
             return frames;
         }
         Resume(role, j, mask);
-        return IssueSum(pos, role == 3U && activeBs_ >= 256U && j < 8U);
+        return IssueSum(pos, role == 3U && (activeBs_ <= 32U || (activeBs_ >= 256U && j < 8U)));
     }
     uint32_t halfFormat_ = 0U;
     __aicore__ inline uint32_t StoreHalf(uint32_t role, uint32_t j, uint32_t pos, uint32_t offset,
@@ -1978,7 +1983,7 @@ class PairedReduce {
         Resume(2U, j, own, other);
         // The first return per QP is a single row. Start the link
         // without a codec round trip, then resume normal compression.
-        return IssueSum(pos, !issued_ && activeBs_ >= 256U);
+        return IssueSum(pos, !issued_ && (activeBs_ <= 32U || activeBs_ >= 256U));
     }
     __aicore__ inline uint32_t StoreReturn(uint32_t j, uint32_t pos, uint64_t dst, uint32_t& formats, uint32_t packed)
     {
