@@ -436,6 +436,12 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out[f"member_submit{i}_us"] = out[arrival] if role == "scatter" else ""
                     if role == "scatter":
                         out[arrival] = ""
+            if dispatch and layout.get("stripe_prefix"):
+                # Only the paired stripe owners use 12..14 as prefix records.
+                n = row[fields[14]] if 8 <= core < 16 else 0
+                out.update(prefix_fanout_rows=n,
+                           prefix_fanout_seen_us=(row[fields[12]] - origin) / cycles if n else "",
+                           prefix_fanout_issue_us=(row[fields[13]] - origin) / cycles if n else "")
             if dispatch and "remote_row_work" in fields:
                 # Only the sharded prefix leaves words 12..14 free.
                 # A task owns first + 3*i before the stripe owner's tail row.
@@ -674,6 +680,12 @@ def dispatch_tails(path):
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
+            if "prefix_fanout_rows" in rows[0]:
+                early = [r for r in paired if int(r["prefix_fanout_rows"])]
+                out.update(prefix_fanout_lanes=len(early),
+                           prefix_fanout_rows=sum(int(r["prefix_fanout_rows"]) for r in early),
+                           prefix_fanout_first_us=min((float(r["prefix_fanout_seen_us"]) for r in early), default=""),
+                           prefix_fanout_last_us=latest(early, "prefix_fanout_issue_us"))
             if "remote_tokens" in rows[0]:
                 lanes = [r for r in rows if int(r["remote_tokens"])]
                 first = [float(r["remote_row_seen_us"]) for r in lanes]

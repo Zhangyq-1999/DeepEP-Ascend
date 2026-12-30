@@ -2591,6 +2591,13 @@ __simd_vf__ inline void PairedCountRecords(__ubuf__ int32_t* ids, uint32_t entri
     }
 }
 
+// The short fanout has already resolved the destination host.
+__aicore__ inline void post_local_packet(DispatchContext& ctx, uint32_t peer, uint64_t offset,
+                                         __ubuf__ uint8_t* data, uint32_t bytes)
+{
+    count_ub::Store(ctx.view.peer_ptr(peer) + ctx.window_offset + offset, data, bytes, 1U, 0U, true);
+}
+
 // A stripe has four consumers. The two primary consumers (local TX and paired
 // RX) mirror a token at most once to the other eight-rank group on this host.
 // The valid bitmap covers holes and an entirely empty remote half.
@@ -2753,6 +2760,40 @@ __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub
     }
 }
 
+// Short packets carry the rank high bit for all K slots in the header.
+// Visit just the local hits, in K order, and send once per destination.
+template <class Layout>
+__aicore__ inline void fanout_short_rows(DispatchContext& ctx, __ubuf__ uint8_t* wire,
+        uint32_t source, uint32_t rows, uint32_t& fm, uint32_t& clos, uint32_t& self)
+{
+    using L = typename Layout::layout_t;
+    constexpr auto data = L::kData;
+    constexpr uint32_t stride = data.tokenStride, experts = L::kNumLocalExperts;
+    const uint32_t rank = ctx.view.rank;
+    for (uint32_t i = 0; i < rows; ++i) {
+        auto* row = wire + i * stride;
+        const auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(row + data.headerWireOffset);
+        const auto* idx = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
+        const uint32_t mask = hdr[6] & 255U, high = hdr[6] >> 8U;
+        uint32_t slots = mask & ((rank & 16U) ? high : ~high), sent = 0U;
+        for (; slots; slots &= slots - 1U) {
+            const uint32_t earlier = (slots & (0U - slots)) - 1U;  // K positions before this hit
+            const uint32_t entry = idx[2U * __builtin_popcount(mask & earlier)];
+            const uint32_t expert = ep32_roce::RouteExpert(entry), peer = expert / experts;
+            if (sent & (1U << peer)) continue;
+            sent |= 1U << peer;
+            const auto off = DispatchServerDedupDispatchOffset(data, source, peer, expert % experts,
+                ep32_roce::RouteOrdinal(entry), 32U, experts, Layout::kNumMaxTokensPerRank);
+            post_local_packet(ctx, peer, off, row, stride);
+#ifdef DEEPEP_EP32_STAGES
+            if (rank == peer) ++self;
+            else if ((rank ^ peer) < 4U) ++fm;
+            else ++clos;
+#endif
+        }
+    }
+}
+
 // Direct fanout for a short source. Only the header and K directory
 // cross to the opposite local reducer. Expert packets never bounce there.
 // The receiver expands repeated destinations using the existing slot planes.
@@ -2760,11 +2801,11 @@ template <class Layout>
 __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         uint32_t role, uint32_t qp, uint32_t count, ep32_roce::Stripe stripe,
         uint64_t input, uint64_t image, uint64_t done,
-        uint32_t& fm, uint32_t& clos, uint32_t& self)
+        uint32_t early, uint32_t& fm, uint32_t& clos, uint32_t& self)
 {
     using L = typename Layout::layout_t;
     constexpr auto data = L::kData;
-    constexpr uint32_t stride = uint32_t(data.tokenStride), experts = L::kNumLocalExperts;
+    constexpr uint32_t stride = uint32_t(data.tokenStride);
     constexpr uint32_t header = data.headerWireOffset;
     constexpr uint32_t meta = data.relayReadIndexWireOffset - header + 64U;
     const uint32_t rank = ctx.view.rank, other = rank ^ 8U, source = rank ^ (role << 3U);
@@ -2781,8 +2822,35 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         const uint32_t end = math::min<uint32_t>(first + window, stripe.end);
         const uint32_t rows = end - first;
         if (rows) {
-            const uint32_t bytes = rows * stride;
-            asc_copy_gm2ub_align(wire, src + uint64_t(first) * stride, 1U, bytes, 0U, 0U, false,
+            auto* start = src + uint64_t(first) * stride;
+            if (early) {
+                // Prefix and suffix share one UB window. Only the QP owner
+                // observes completion. Poll the suffix while forwarding.
+                const uint32_t bytes = early * stride;
+                asc_copy_gm2ub_align(wire, start, 1U, bytes, 0U, 0U, false,
+                                     asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
+                Sync<PIPE_MTE2, PIPE_S>();
+                auto* tail = start + rows * stride - 32U;
+                asc_copy_gm2ub_align(ticket, tail, 1U, 32U, 0U, 0U, false,
+                                     asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+                Sync<PIPE_S, PIPE_MTE3>();
+                fanout_short_rows<Layout>(ctx, wire, source, early, fm, clos, self);
+#ifdef DEEPEP_EP32_STAGES
+                ctx.profile->Mark<13>();
+#endif
+                const auto* tag = reinterpret_cast<__ubuf__ uint32_t*>(ticket);
+                for (;;) {
+                    Sync<PIPE_MTE2, PIPE_S>();
+                    if (ep32_roce::CurrentStripe(tag[2], tag[4], ctx.magic)) break;
+                    asc_copy_gm2ub_align(ticket, tail, 1U, 32U, 0U, 0U, false,
+                                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+                }
+#ifdef DEEPEP_EP32_STAGES
+                ctx.profile->Detail(117U, ctx.profile->Clock());
+#endif
+            }
+            const uint32_t bytes = (rows - early) * stride;
+            asc_copy_gm2ub_align(wire + early * stride, start + early * stride, 1U, bytes, 0U, 0U, false,
                                  asc_load_l2_cache_mode::NOTALLOC_CLEAN, bytes, bytes);
             Sync<PIPE_MTE2, PIPE_S>();
             Sync<PIPE_S, PIPE_MTE3>();
@@ -2796,32 +2864,14 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
             mark[1] = count;
             mark[2] = ~ctx.magic;
             Sync<PIPE_S, PIPE_MTE3>();
-            comm::Packet(ctx.view, other, ctx.window_offset + done, ticket, 32U, 7U, false);
+            post_local_packet(ctx, other, done, ticket, 32U);
         }
         // Empty stripes publish the length too, with no expert or fold rows.
         if (!rows) {
             Sync<PIPE_MTE3, PIPE_MTE2>();
             break;
         }
-        for (uint32_t i = first; i < end; ++i) {
-            auto* row = wire + (i - first) * stride;
-            auto* hdr = reinterpret_cast<__ubuf__ uint32_t*>(row + header);
-            auto* idx = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
-            uint32_t sent = 0U;
-            for (uint32_t j = 0U; j < hdr[5]; ++j) {
-                const uint32_t entry = idx[j * 2U], expert = ep32_roce::RouteExpert(entry), peer = expert / experts;
-                if (((peer ^ rank) & 16U) || (sent & (1U << peer))) continue;
-                sent |= 1U << peer;
-                const auto off = DispatchServerDedupDispatchOffset(data, source, peer, expert % experts,
-                    ep32_roce::RouteOrdinal(entry), 32U, experts, Layout::kNumMaxTokensPerRank);
-                comm::Packet(ctx.view, peer, ctx.window_offset + off, row, stride, 7U, false);
-#ifdef DEEPEP_EP32_STAGES
-                if (rank == peer) ++self;
-                else if ((rank ^ peer) < 4U) ++fm;
-                else ++clos;
-#endif
-            }
-        }
+        fanout_short_rows<Layout>(ctx, wire + early * stride, source, rows - early, fm, clos, self);
         // The fold's V -> MTE3 -> MTE2 chain also retires all outbound
         // packet reads before the next window can overwrite these lanes.
         save_ep32_folds<Layout, true>(ctx, ub, input, role, qp, count, {first, end}, ~0ULL, &foldTicks);
@@ -2888,20 +2938,24 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
         }
         const bool direct = Layout::DirectStripe(count);
         const auto stripe = direct ? ep32_roce::Producer(count, qp, qps) : ep32_roce::Partition(count, qp);
+        uint32_t early = 0U;
         if constexpr (Layout::kPairCount) {
             if (role == 2U) {
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(93U, ctx.profile->Clock());
 #endif
 #ifdef DEEPEP_EP32_UDMA
-                // Begin the first tail probe before the remote histogram.
-                // The two count records occupy only the front of wire.
-                const bool probe = direct && stripe.begin != stripe.end;
-                auto* tail = local + input + uint64_t(stripe.end) * stride - 32U;
+                // One strided probe covers both the midpoint and tail of
+                // a single-window stripe. A ready tail keeps the one-load path.
+                const uint32_t n = stripe.end - stripe.begin;
+                const bool probe = direct && n;
+                const uint32_t split = n < Layout::kSenderLanes ? n / 2U : 0U;
+                const uint32_t pitch = split ? (n - split) * stride : 32U;
+                auto* at = local + input + uint64_t(split ? stripe.begin + split : stripe.end) * stride - 32U;
                 auto* sample = wire + Layout::kPairCountBytes;
                 if (probe)
-                    asc_copy_gm2ub_align(sample, tail, 1U, 32U, 0U, 0U, false,
-                                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+                    asc_copy_gm2ub_align(sample, at, split ? 2U : 1U, 32U, 0U, 0U, false,
+                                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, pitch, 32U);
 #endif
                 expand_paired_counts<Layout>(ctx, ub, qp, count);
 #ifdef DEEPEP_EP32_UDMA
@@ -2909,22 +2963,28 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
                     const auto* tag = reinterpret_cast<__ubuf__ uint32_t*>(sample);
                     for (;;) {
                         Sync<PIPE_MTE2, PIPE_S>();
-                        if (ep32_roce::CurrentStripe(tag[2], tag[4], ctx.magic)) break;
-                        asc_copy_gm2ub_align(sample, tail, 1U, 32U, 0U, 0U, false,
-                                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+                        if (split && ep32_roce::CurrentStripe(tag[10], tag[12], ctx.magic)) break;
+                        if (ep32_roce::CurrentStripe(tag[2], tag[4], ctx.magic)) {
+                            early = split;
+                            break;
+                        }
+                        asc_copy_gm2ub_align(sample, at, split ? 2U : 1U, 32U, 0U, 0U, false,
+                                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, pitch, 32U);
                     }
                 }
 #endif
             }
         }
 #ifdef DEEPEP_EP32_STAGES
-        ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
+        if (role == 2U) ctx.profile->Value<14>(early);
+        if (early) ctx.profile->Mark<12>();
+        else ctx.profile->Detail(116U + task / qps, ctx.profile->Clock());
 #endif
         if (direct) {
             if (mirror || stripe.begin == stripe.end)
                 save_ep32_folds<Layout>(ctx, ub, input, role, qp, count, stripe, ~0ULL);
             if (!mirror) {
-                short_fanout<Layout>(ctx, ub, role, qp, count, stripe, input, image, done, fm, clos, self);
+                short_fanout<Layout>(ctx, ub, role, qp, count, stripe, input, image, done, early, fm, clos, self);
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(94U, ctx.profile->Clock());
                 constexpr uint32_t headerBytes = data.relayReadIndexWireOffset - data.headerWireOffset + 64U;
@@ -3342,6 +3402,15 @@ __aicore__ inline ReceiverProbeResult receiver_probe(DispatchContext& ctx, __ubu
     ub::SumPacketFlags(sums_, flags_, count, blocks * 8U);
 #ifdef DEEPEP_EP32_UDMA
     if constexpr (Layout::kStreamPaired) {
+        if (count == 1U) {
+            // Only slot zero can be ready. Keep the sum for alias loads.
+            Sync<PIPE_V, PIPE_S>();
+            const float value = sums_[0];
+            const bool shared = value == float(blocks * 8U) + 0.5f || value < 0.0f;
+            const bool ready = shared || value == float(blocks * 8U);
+            if (ready) reinterpret_cast<__ubuf__ uint32_t*>(sums_)[3] = 0U;
+            return {uint32_t(ready), uint32_t(shared)};
+        }
         asc_sync_pipe(PIPE_V);
         asc_vf_call<ep32_roce::ReadyRows>(dim3(32), sums_, count, blocks);
     }

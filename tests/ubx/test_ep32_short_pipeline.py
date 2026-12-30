@@ -621,3 +621,71 @@ int main(){
     subprocess.run([cxx, "-std=c++17", "-O2", "-I", str(root / "deep_ep/include"),
                     str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+
+def test_scatter_token_waves(tmp_path):
+    """Check the kernel masks against the source token, including partial warps."""
+    cxx = shutil.which("c++")
+    if not cxx:
+        pytest.skip("Requires C++17")
+    source = (Path(__file__).resolve().parents[2] / "csrc/ubx/kernels/combine_ep32.h").read_text()
+    start = source.index("inline void ScatterJobs(")
+    scatter = source[start:source.index("\n}", start) + 2]
+    model = r"""
+#include <cassert>
+#include <cstdint>
+#define __ubuf__
+struct { unsigned x; } threadIdx;
+uint32_t words[4], invocation;
+bool gather;
+uint32_t asc_ballot(bool predicate) {
+    assert(invocation < 4);
+    if (gather && predicate) words[invocation] |= 1u << (threadIdx.x % 32);
+    return words[invocation++];
+}
+""" + scatter + r"""
+int main() {
+    int32_t triples[256*3];
+    uint32_t jobs[256+72];
+    for (unsigned n=0; n<=64; ++n) for (unsigned phase=0; phase<8; ++phase) {
+        unsigned desc[4]={n, (64u<<8)|64u, (128u<<8)|31u, (159u<<8)|(64u-n)};
+        for (unsigned i=0; i<256; ++i) {
+            triples[3*i]=(i*3+n)%32;
+            triples[3*i+1]=(i*31+n)%512;
+            triples[3*i+2]=i%8;
+        }
+        for (unsigned strips=1; strips<=4; strips+=3) {
+            const unsigned rank=phase*4, bins=strips==1 ? 2 : 9;
+            for (auto& v:jobs) v=~0u;
+            for (unsigned w=0; w<64*strips; w+=32) {
+                for (auto& v:words) v=0;
+                // First collect the predicate bits, then replay each lane with the full ballot.
+                for (int pass=1; pass>=0; --pass) {
+                    gather=pass;
+                    for (threadIdx.x=w; threadIdx.x<w+32; ++threadIdx.x) {
+                        invocation=0;
+                        ScatterJobs(triples,jobs,rank,phase,desc[0],desc[1],desc[2],desc[3],strips);
+                    }
+                }
+            }
+            for (unsigned i=0; i<strips*64; ++i) {
+                const unsigned d=desc[i/64], len=d&255u;
+                unsigned expected=bins;
+                if (i%64<len) {
+                    const unsigned row=(d>>8)+(i%64+len*phase/8)%len;
+                    assert(jobs[i]>>17==row);
+                    const unsigned index=(i/64)*64 + row - (d>>8); // UB strips are padded to 64
+                    const unsigned wave=strips==1 ? 0 : triples[3*index+1]/64;
+                    expected=((triples[3*index]^rank)&16) ? wave : bins-1;
+                }
+                for (unsigned b=0; b<bins; ++b)
+                    assert(((jobs[256+b*strips*2+i/32]>>(i%32))&1u)==(b==expected));
+            }
+        }
+    }
+}
+"""
+    src, exe = tmp_path / "scatter.cpp", tmp_path / "scatter"
+    src.write_text(model)
+    subprocess.run([cxx, "-std=c++17", "-O2", str(src), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

@@ -63,6 +63,9 @@ void asc_vf_call(unsigned workers, Args... args) {
 #define asc_sync_wait(...) ((void)0)
 #define asc_copy_gm2ub_align(d,s,n,len,a,b,c,mode,src,dst) do { \
     for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
+    if (holdTail && (n)==2 && (len)==32 && (src)>=pitch && (dst)==32) { \
+        reinterpret_cast<unsigned*>(d)[10]=0; ++earlyProbes; \
+    } \
 } while(0)
 #define asc_copy_ub2gm_align(d,s,n,len,mode,dst,src) do { \
     for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
@@ -93,6 +96,8 @@ struct Sim {
 constexpr auto d=Sim::kData;
 constexpr auto plan=Sim::kPrepack;
 constexpr uint64_t pitch=d.tokenStride;
+bool holdTail;
+unsigned earlyProbes=0;
 uint8_t* local;
 alignas(32) uint8_t counts[16][plan.end];
 struct View {
@@ -109,6 +114,8 @@ struct Profile {
     unsigned Clock(){return 1;}
     void Detail(unsigned, unsigned){}
     template<int> void Mark(){}
+    unsigned prefix=0;
+    template<int W> void Value(unsigned v){if(W==14)prefix=v;}
 };
 struct DispatchContext {
     View view; struct {unsigned index;} core;
@@ -174,6 +181,21 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
     assert(peer==e/20 && idx[0]==0 && idx[1]==1000+k);
     assert(off==DispatchServerDedupDispatchOffset(d,src,peer,e%20,t,32,20,512));
 }
+}
+void post_local_packet(DispatchContext& ctx, unsigned peer, uint64_t off, uint8_t* row, unsigned bytes) {
+    assert((ctx.view.rank >> 4) == (peer >> 4));
+    comm::Packet(ctx.view, peer, ctx.window_offset + off, row, bytes, 7U, false);
+}
+// Exercise short RDMA probes while leaving large transfers on the host DMA stub.
+#define DEEPEP_EP32_UDMA
+namespace deep_ep::ep32_roce {
+template<class Layout,class Context> struct Fanout {
+    static constexpr bool supported=false;
+    Context& ctx;
+    Layout* ub;
+    unsigned fm=0,clos=0,self=0,mirrors=0;
+    void Drain(){}
+};
 }
 """ + function + r"""
 int main() {
@@ -262,12 +284,18 @@ int main() {
             auto image=role&1 ? plan.mirror+(role/2)*512*pitch : role ? plan.rx : plan.tx;
             for(unsigned t=0;t<count;++t) {
                 auto row=local+image+t*pitch;
+                if(role==2 && Sim::DirectStripe(count)) {
+                    auto* tail=reinterpret_cast<unsigned*>(row+pitch-32);
+                    tail[2]=ep32_roce::GenerationWord(2);
+                    tail[4]=ep32_roce::GenerationWord(0);
+                }
                 auto h=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
                 auto idx=reinterpret_cast<unsigned*>(row+d.relayReadIndexWireOffset);
                 h[0]=src; h[1]=t; h[3]=1; h[4]=h[5]=h[6]=0;
                 for(unsigned k=0;k<8;++k) if(enabled(t,k)) {
                     unsigned e=expertOf(src,t,k);
                     h[4]|=1U<<(e/160); h[6]|=1U<<k;
+                    if(Sim::DirectStripe(count)) h[6]|=(e/320U)<<(8U+k);
                     idx[2*h[5]]=ep32_roce::RouteEntry(e,t);
                     idx[2*h[5]+1]=1000+k;
                     h[5]++;
@@ -295,7 +323,15 @@ int main() {
         for(unsigned c=0;c<28;++c) {
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
+            holdTail=(rank&1) && c>=8 && c<16 && Sim::DirectStripe(remote);
             expand_ep32_stripes(ctx,&sim);
+#ifdef DEEPEP_EP32_STAGES
+            if(c>=8 && c<16){
+                auto stripe=ep32_roce::Producer(remote,c-8,8);
+                auto n=stripe.end-stripe.begin;
+                assert(profile.prefix==(holdTail && n<Sim::kSenderLanes ? n/2 : 0));
+            }
+#endif
         }
         for(unsigned i=0;i<16;++i){
             auto* frame=reinterpret_cast<unsigned*>(counts[i]+(rank^16)*20*512);
@@ -349,6 +385,7 @@ int main() {
             }
         }
     }
+    assert(earlyProbes>0);
 }
 """
     source = tmp_path / "expand.cpp"

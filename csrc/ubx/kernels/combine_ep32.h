@@ -159,7 +159,7 @@ __simt_vf__ __launch_bounds__(256) inline void MteJobs(__ubuf__ const int32_t* t
 // page-relative first row and the number of valid entries, excluding pad.
 __simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_t* triples,
         __ubuf__ uint32_t* jobs, uint32_t rank, uint32_t phase,
-        uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+        uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t strips)
 {
     const uint32_t i = threadIdx.x;
     const uint32_t strip = (i & 128U) ? ((i & 64U) ? d : c) : ((i & 64U) ? b : a);
@@ -168,16 +168,30 @@ __simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_
     const uint32_t row = offset < n ? offset : offset - n;
     const uint32_t pos = ((i & ~63U) + row) * 3U;
     const uint32_t owner = lane < n ? uint32_t(triples[pos]) : rank;
+    const uint32_t token = lane < n ? uint32_t(triples[pos + 1U]) : 0U;
     const uint32_t far = asc_ballot(((owner ^ rank) & 16U) != 0U);
-    if (!(i & 31U)) {
+    const uint32_t warp = i / 32U, bit = i & 31U;
+    auto* masks = jobs + 256U;
+    // Each warp writes one word per wave. The three ballots split the
+    // remote set by source token without sorting or moving any payload.
+    if (strips == 4U) {
+        const uint32_t lo = asc_ballot((token & 64U) != 0U);
+        const uint32_t mid = asc_ballot((token & 128U) != 0U);
+        const uint32_t hi = asc_ballot((token & 256U) != 0U);
+        if (bit < 8U)
+            masks[bit * 8U + warp] = far & ((bit & 1U) ? lo : ~lo) &
+                ((bit & 2U) ? mid : ~mid) & ((bit & 4U) ? hi : ~hi);
+    } else if (!bit) {
+        masks[warp] = far;
+    }
+    if (!bit) {
         const uint32_t left = n > lane ? n - lane : 0U;
         const uint32_t valid = left >= 32U ? ~0U : (1U << left) - 1U;
-        jobs[256U + i / 32U] = far;
-        jobs[264U + i / 32U] = valid & ~far;
+        masks[(strips == 4U ? 64U : 2U) + warp] = valid & ~far;
     }
     if (lane < n)
         jobs[i] = (((strip >> 8U) + row) << 17U) | ((owner & 7U) << 14U) |
-                  (((rank ^ owner) >> 3U) << 12U) | (uint32_t(triples[pos + 1U]) << 3U) | uint32_t(triples[pos + 2U]);
+                  (((rank ^ owner) >> 3U) << 12U) | (token << 3U) | uint32_t(triples[pos + 2U]);
 }
 
 // Each bit represents one real source row on this lane. Construct masks
@@ -3118,7 +3132,7 @@ class PairedReduce {
     static constexpr uint32_t tileRows = 64U;
     static constexpr uint32_t pageRows = 4U * tileRows;
     static constexpr uint32_t workBase = sumBase + 2U * pageRows * 12U;
-    static_assert(workBase + (pageRows + 16U) * 4U <= arenaBytes);
+    static_assert(workBase + (pageRows + 9U * 8U) * 4U <= arenaBytes);
 
     __aicore__ inline void ReadSlice(uint32_t start, uint32_t n, uint32_t segment)
     {
@@ -3190,27 +3204,29 @@ class PairedReduce {
         Page page{};
         ReadPage(page, 0U, rows < span ? rows : span, worker, team, 0U);
         auto jobs = ub_[workBase].template ReinterpretCast<uint32_t>();
+        auto masks = jobs[pageRows].template ReinterpretCast<uint64_t>();
         auto targets = status_[32U];
         uint32_t launched = 0U, packed = 0U, sent = 0U;
         for (uint32_t start = 0U, bank = 0U; start < rows; start += span, bank ^= 1U) {
             auto table = ub_[sumBase + bank * pageRows * 12U].template ReinterpretCast<int32_t>();
-            const uint32_t threads = tileRows * page.count;
+            const uint32_t strips = page.count;
             // The encoder can have an input in flight on any of events 0..2.
             UbxTransport::Sync<HardEvent::MTE2_V>(slots);
-            asc_vf_call<ScatterJobs>(dim3(threads), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+            asc_vf_call<ScatterJobs>(dim3(tileRows * strips), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
                 reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), rank_, (worker + rank_) & 7U,
-                page.strip[0], page.strip[1], page.strip[2], page.strip[3]);
+                page.strip[0], page.strip[1], page.strip[2], page.strip[3], strips);
             if (start + span < rows) {
                 const uint32_t next = rows - start - span;
                 ReadPage(page, start + span, next < span ? next : span, worker, team, bank ^ 1U);
             }
             Fence<HardEvent::V_S>();
-            const uint32_t words = threads / 32U;
-            for (uint32_t w = 0U; w < 2U * words; ++w) {
-                const uint32_t index = w < words ? w : w - words;
-                const uint32_t off = w < words ? 256U : 264U;
-                for (uint32_t bits = jobs.GetValue(off + index); bits; bits &= bits - 1U) {
-                    const uint32_t entry = jobs.GetValue(index * 32U + __builtin_ctz(bits));
+            // One 64-bit word per strip. Waves only select issue order.
+            // The input, codec and send slots stay live across boundaries.
+            const uint32_t words = strips == 4U ? 9U * 4U : 2U;
+            for (uint32_t w = 0U; w < words; ++w) {
+                const uint32_t firstJob = (w & (strips - 1U)) * tileRows;
+                for (uint64_t bits = masks.GetValue(w); bits; bits &= bits - 1U) {
+                    const uint32_t entry = jobs.GetValue(firstJob + __builtin_ctzll(bits));
                     const uint32_t row = entry >> 17U, job = entry & 0x1ffffU;
                     const uint32_t s = launched % slots;
                     if (launched >= slots) WaitFlag<HardEvent::V_MTE2>(s);
