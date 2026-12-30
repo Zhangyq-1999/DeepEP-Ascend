@@ -1267,7 +1267,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
     put(19, merged_returns=1 | (9 << 16) | (11 << 32) | (7 << 48), first_relay_frame=5500,
         packed_members=5 | (8 << 16) | (3 << 32) | (2 << 48),
-        raw_members=4 | (6 << 16) | (12 << 32) | (3 << 48), local_mte_bytes=8192 | (4 << 32) | (1 << 48),
+        raw_members=(4 | (6 << 16) | (12 << 32) | (3 << 48) | (1 << 63)) - (1 << 64),
+        local_mte_bytes=8192 | (4 << 32) | (1 << 48),
         rdma_packets=2, packed_returns=1, raw_returns=1,
         helper_rows=2, push_begin=14848, partial_send_first=19000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
@@ -1295,6 +1296,17 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert cores[19]["return_input_prefetches"] == 1 and cores[19]["merged_returns"] == 0
     gather = cores[19]
     assert gather["first_relay_frame_us"] == 4.5 and gather["quiet_begin_us"] == ""
+    assert gather["relay_pair_waves"] == 0x80 and gather["relay_pair_batches"] == 1
+    # Receiver rank 15 gets data from relay rank 7 on the same core.
+    paired = dict(post, rank=15, wave=7, rows=2)
+    split = [dict(paired, rows=1), dict(paired, rows=1, post_us=25)]
+    other = dict(post, rank=15, wave=6)
+    reporter["match_relay_pairs"]([paired, *split, other], cores)
+    assert paired["from_relay_pair"] == 1 and other["from_relay_pair"] == 0
+    merged, = reporter["supply_report"]([paired, other])
+    divided, = reporter["supply_report"](split)
+    assert (merged["relay_pairs_merged"], merged["relay_pairs_split"]) == (1, 0)
+    assert (divided["relay_pairs_merged"], divided["relay_pairs_split"]) == (0, 1)
     assert (gather["w0_relay_member_misses"], gather["w0_owner_member_misses"], gather["w0_half_misses"]) == (9, 11, 7)
     assert (gather["prefix_consumed"], gather["remote_prefix_reads"]) == (5, 2)
     assert (gather["lookahead_windows"], gather["lookahead_hits"]) == (8, 3)
@@ -1348,6 +1360,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert cores[48]["ordered_dense_reads"] == 21 and tail["ordered_dense_reads"] == 21 + 12
     assert tail["framed_reads"] == 13 + 4 and tail["prefix_reads"] == 12 + 5
     assert tail["first_relay_frame_us"] == 4.5
+    assert tail["relay_pair_batches"] == 1 and tail["relay_frame_rows"] == 3
     assert (tail["w0_relay_member_misses"], tail["w0_owner_member_misses"], tail["w0_half_misses"]) == (9, 11, 7)
     assert (tail["witness_sent"], tail["witness_received"], tail["witness_escapes"]) == (4, 6, 1)
     assert cores[19]["incremental_steps"] == 3

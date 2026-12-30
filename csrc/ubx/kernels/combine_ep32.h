@@ -2222,8 +2222,11 @@ class PairedReduce {
         }
         const uint32_t bytes = count * 512U;
         DataCopy(Gm(rank_ ^ 8U, L::RelayFrame(lane_.token(j))), row, bytes);
-        p_->Add(trace::frame_rows, 1ULL << 48U);
         if constexpr (Profile) {
+            // A relay core owns at most one pair per wave. Slot zero
+            // starts that pair, so the high byte identifies paired waves.
+            const uint64_t waveBit = slot ? 0ULL : 1ULL << (56U + j / 8U);
+            p_->Add(trace::frame_rows, (1ULL << 48U) | waveBit);
             if (!Single(mask)) {
                 p_->Add(count == rawFrames ? trace::half_raw : trace::half_packed);
                 p_->Add(trace::half_multi_bytes, bytes);

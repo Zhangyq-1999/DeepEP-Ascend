@@ -199,6 +199,20 @@ def decode_posts(row, cycles, origin, bs, rank, iteration, qp):
         previous = post
 
 
+def match_relay_pairs(posts, cores):
+    # For a long source the other half keeps the same core number as
+    # the RoCE owner. Match by identity, never by clocks across ranks.
+    masks = {(int(r["bs"]), int(r["rank"]) ^ 8, int(r["iteration"]), int(r["core"])):
+             int(r["relay_pair_waves"]) for r in cores
+             if "relay_pair_waves" in r and r["role"] == "remote_reduce"}
+    if not masks:
+        return
+    for p in posts:
+        bits = masks.get((p["bs"], p["rank"], p["iteration"], p["qp"]))
+        wave = p["wave"]
+        p["from_relay_pair"] = (bits >> wave) & 1 if bits is not None and 0 <= wave < 8 else ""
+
+
 def supply_report(posts):
     """A work-conserving 25 GB/s payload model across all QPs on one card.
 
@@ -245,6 +259,11 @@ def supply_report(posts):
                 quartiles.append(now)
             finish = max(now, finish) + p["payload_bytes"] / 25000.0
             previous = now
+        if "from_relay_pair" in ordered[0]:
+            # Two successive single posts from one pair count as one split.
+            matched = [p for p in ordered if p["from_relay_pair"] == 1]
+            traffic["relay_pairs_merged"] = sum(p["rows"] == 2 for p in matched)
+            traffic["relay_pairs_split"] = len({(p["qp"], p["wave"]) for p in matched if p["rows"] == 1})
         yield dict(bs=key[0], rank=key[1], iteration=key[2], active_qps=len(starts),
                    **traffic, all_active_started_us=max(starts.values()), first_qp_span_us=max(starts.values()) - first,
                    last_qp_span_us=last - min(ends.values()),
@@ -389,8 +408,11 @@ def core_rows(path, operation, batch, tail, posts=None):
                     row["packed_returns"] &= 0xffffffff
                 else:
                     row["packed_members"] &= 65535
+                if layout.get("relay_pair_waves"):
+                    pairs = (frames >> 56) & 255
+                    out.update(relay_pair_waves=pairs, relay_pair_batches=bin(pairs).count("1"))
                 out.update(witness_sent=(tx >> 32) & 65535, witness_escapes=(tx >> 48) & 65535,
-                           witness_received=(frames >> 16) & 65535, relay_frame_rows=(frames >> 48) & 65535,
+                           witness_received=(frames >> 16) & 65535, relay_frame_rows=(frames >> 48) & 255,
                            first_relay_frame_us=(seen - origin) / cycles if seen else "",
                            remote_map_leads=leads, remote_prefix_reads=(prefix >> 48) & 65535,
                            lookahead_windows=(prefix >> 16) & 65535, lookahead_hits=(prefix >> 32) & 65535)
@@ -738,6 +760,8 @@ def combine_tails(path):
                               "w0_relay_member_misses", "w0_owner_member_misses", "w0_half_misses"):
                     out[field] = total(rows, field)
                 out["first_relay_frame_us"] = edge(owners, "first_relay_frame_us", min)
+            if "relay_pair_batches" in rows[0]:
+                out["relay_pair_batches"] = total(rows, "relay_pair_batches")
             if "short_polls" in rows[0]:
                 for field in ("short_polls", "short_inputs", "short_forwarded", "short_prefetches"):
                     out[field] = total(rows, field)
@@ -876,6 +900,8 @@ def report(root, summary_csv="r20_summary.csv"):
         write_rows(root / f"{op}_tail.csv", tails(root / f"{op}_cores.csv"))
     if posts:
         posts.sort(key=lambda p: (p["bs"], p["rank"], p["iteration"], p["post_us"]))
+        with (root / "combine_cores.csv").open(newline="") as stream:
+            match_relay_pairs(posts, csv.DictReader(stream))
         write_rows(root / "roce_posts.csv", posts)
         write_rows(root / "roce_supply.csv", supply_report(posts))
     totals = list(dc_totals(data["results"]))
