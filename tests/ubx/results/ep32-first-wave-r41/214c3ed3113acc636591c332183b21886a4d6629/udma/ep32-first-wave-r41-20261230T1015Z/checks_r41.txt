@@ -1,0 +1,22 @@
+480 rank-iters route_exchanges: 0 / 480
+all rank-iters active==return (all bs): True
+bs32 rank5 active/return qps: Counter({('31', '31'): 5})
+bs32 all ranks active!=return: 0
+bs32 rank5 owner_rows/return_bytes: 31.0 190464.0
+sq equal all (scatter/half): True
+bs512 scatter/half active: Counter({('7', '16'): 160})
+bs512 squeeze/early drain max: 7.0 0
+bs512 token_before_quiet max scatter/half: 0 136.0
+combine cores rows: 26880 max udma_quiets/core: 1.0
+BS1 cross_host==payload+32*runs: 160/160; mean cross=6176.00 payload=6144.00 runs=1.00
+BS32 cross_host==payload+32*runs: 160/160; mean cross=197503.00 payload=196480.00 runs=31.97
+BS512 cross_host==payload+32*runs: 160/160; mean cross=3153928.40 payload=3144320.00 runs=300.26
+BS1 prefetch owner=0.00 relay=0.00 ready=0.00 hit=0.00%
+BS32 prefetch owner=0.00 relay=0.00 ready=0.00 hit=0.00%
+BS512 prefetch owner=289.76 relay=236.12 ready=440.60 hit=83.78%
+BS512 first_post=53.36 last_post=216.00 last_observed=241.13
+  bw first_post->last_observed: 16.75 GB/s/card, x32=535.9 GB/s (payload=3144320 B)
+  bw first_post->last_post: 19.33 GB/s/card, x32=618.7 GB/s (payload=3144320 B)
+BS1 mixed_owners expected=30 values=[30] iters=[5, 6, 7, 8, 9]
+BS32 mixed_owners expected=889 values=[889] iters=[5, 6, 7, 8, 9]
+BS512 mixed_owners expected=14090 values=[14090] iters=[5, 6, 7, 8, 9]
