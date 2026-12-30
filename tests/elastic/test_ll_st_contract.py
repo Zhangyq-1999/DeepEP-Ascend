@@ -1231,7 +1231,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     put(19, init_done=3000, helper_begin=packed, helper_end=raw, push_end=0x32,
         expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 4,
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
-    put(19, merged_returns=1, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
+    put(19, merged_returns=1, rdma_packets=2, packed_returns=1, raw_returns=1,
         helper_rows=2, push_begin=14848, partial_send_first=19000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
         half_sent0=13500, first_wqe=19000, last_wqe=23000, udma_issue_ticks=1200)
@@ -1240,7 +1240,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         udma_last_submit=9000, source_begin=11000, output_done=24000, final_tokens=4,
         udma_quiet_begin=25000, udma_quiet_end=28000, udma_quiet_ticks=3000)
     put(18, role=4, members_pushed=8, push_end=15500)
-    put(40, rdma_packets=(8704 << 32) + (1 << 16) + 1, quiet_begin=27500, quiet_end=28500, partial_send_first=6000, partial_send_last=7900,
+    put(40, rdma_packets=(8704 << 32) + (1 << 16) + 1, partial_send_first=6000, partial_send_last=7900,
         udma_batches=2, udma_quiets=1, udma_quiet_begin=15000, udma_quiet_end=20000, udma_quiet_ticks=5000,
         source_begin=22000, output_done=26000, final_tokens=3)
     put(41, helper_begin=4000, helper_end=18000, helper_rows=25)
@@ -1308,8 +1308,12 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     early, = reporter["combine_tails"](path)
     assert early["scatter_early_drains"] == early["scatter_drains"] == 1
     assert early["scatter_tokens_before_quiet"] == 0
-    put(19, quiet_end=0)
-    with pytest.raises(AssertionError, match="send/Quiet"):
+    assert tail["explicit_roce_quiets"] == 0 and tail["last_quiet_us"] == ""
+    put(19, quiet_end=28000)
+    with pytest.raises(AssertionError, match="Unexpected explicit RoCE Quiet"):
+        st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
+    put(19, quiet_end=0, partial_send_last=0)
+    with pytest.raises(AssertionError, match="Missing RoCE post"):
         st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
 
 
@@ -1327,6 +1331,41 @@ def test_ep32_dc_and_short_stripes(tmp_path):
         records[0][1] = 0
         with pytest.raises(AssertionError, match="send/Quiet"):
             st.save_ep32_stages(tmp_path / "d.json", schema, 0, [records], dispatch=True, expect_paired=True)
+
+    schema["auto_roce"] = True
+    for n in (1, 8):
+        records = [[9, 0, 2 if i < n else 0] for i in range(56)]
+        st.save_ep32_stages(tmp_path / "nbi.json", schema, 0, [records], dispatch=True, expect_paired=True)
+        records[n - 1][1] = 250
+        with pytest.raises(AssertionError, match="Unexpected explicit RoCE Quiet"):
+            st.save_ep32_stages(tmp_path / "nbi.json", schema, 0, [records], dispatch=True, expect_paired=True)
+
+
+@pytest.mark.parametrize("bs,expected", [(1, 32), (32, 1023), (512, 16358)])
+def test_ep32_r43_return_bank_dependencies(bs, expected):
+    # A replay can reuse its parity bank only after the destination
+    # finished the previous use. Prove the reverse edge for these routes
+    # from actual data dependencies, independently of clock alignment.
+    routes = st.make_routes(32, bs, 8, 640, 0)
+    deps = [set() for _ in routes]
+    writes = []
+    for dst, tokens in enumerate(routes):
+        for experts in tokens:
+            ranks = [expert // 20 for expert in experts]
+            deps[dst].update(ranks)
+            remote = [rank for rank in ranks if rank // 16 != dst // 16]
+            if not remote:
+                continue
+            src = remote[0] if bs >= 256 and len(remote) == 1 else dst ^ 16
+            writes.append((src, dst))
+            deps[dst].add(src)
+    assert len(writes) == expected
+    # Dispatch also waits for its peer, including on a short stripe.
+    assert all((rank ^ 16) in need for rank, need in enumerate(deps))
+    assert all(dst in deps[src] for src, dst in writes)
+    if bs == 512:
+        assert sum(dst ^ 16 != src for src, dst in writes) <= 270
+        assert all(len(need) == 32 for need in deps)
 
 
 def test_ep32_independent_checks_keep_runtime_errors_fatal(monkeypatch):

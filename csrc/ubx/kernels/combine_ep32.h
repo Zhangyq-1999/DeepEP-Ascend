@@ -620,9 +620,9 @@ class PairedReduce {
     static constexpr uint32_t rxMaps = 158720U;
     // A four-team owner posts at most sixteen row runs and one route
     // batch. Keep its SHMEM scratch live across all four FP32 slots.
-    static constexpr uint32_t retireUb = tableUb + 2U * L::raw;
-    static_assert(retireUb + 320U + 16U * 128U + 128U <= rxMaps);
-    static_assert(tableUb + 320U + 64U * 128U + 128U <= rxMaps);
+    static constexpr uint32_t returnWorkUb = tableUb + 2U * L::raw;
+    static_assert(returnWorkUb + 18U * 128U <= rxMaps);
+    static_assert(tableUb + 66U * 128U <= rxMaps);
     static_assert(rxMaps + lanes * signalOffset <= 160U * 1024U);
     static constexpr uint32_t mapOffset = 256U, mapBytes = 8U * 32U;
     struct DenseSize {
@@ -682,7 +682,7 @@ class PairedReduce {
         auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx + L::ReturnOffset(t, bytes));
         Fence<HardEvent::MTE3_S>();
         aclshmemx_roce_qp_put_nbi(dst, src, Ptr(ub_[formatUb]), bytes, peer, GetBlockIdx(), 7U);
-        soloPeers_ |= 1U << peer;
+        if constexpr (Profile) soloPeers_ |= 1U << peer;
         p_->First(prof::partial_send_first);
         p_->Last(prof::partial_send_last);
         if constexpr (Profile) p_->Add(prof::rdma_packets, (uint64_t(bytes) << 32U) | 1U);
@@ -1180,7 +1180,6 @@ class PairedReduce {
         const uint32_t block = lane.step ? 1U : 8U;
         const uint32_t peer = rank_ ^ 16U;
         auto* local = args_->peerMems[rank_] + bank_;
-        aclshmemx_submit_state_t batch{};
         for (uint32_t j = 0; j < n; j += block) {
             const uint32_t count = n - j < block ? n - j : block;
             const uint32_t t = lane.token(j);
@@ -1195,23 +1194,18 @@ class PairedReduce {
                 n, rank_);
             Fence<HardEvent::V_MTE3>();
             DataCopy(Gm(rank_, Routes(0)), routes_, RouteBytes(n) + (n > 8U ? 32U : 0U));
-            // Build the first request during the local store. Publish fences
-            // the body and the submit below waits for the local tag as well.
-            aclshmemx_roce_qp_put_nbi(UbxTransport::RemoteAddress(args_, peer, bank_ + Routes(2)),
-                local + Routes(0), Ptr(scratch_), RouteBytes(n), peer, q_, 7U, aclshmemx_defer_t(batch));
         }
         Publish(rank_, RouteFlag(0), bs_);
         p_->Mark(trace::routed);
         Fence<HardEvent::MTE3_S>();
-        auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + RouteFlag(2));
         if (n) {
-            aclshmemx_roce_qp_put_nbi(dst, local + RouteFlag(0), Ptr(scratch_), 32U, peer, q_, 7U,
-                                      aclshmemx_submit_t(batch));
-            issued_ = 320U;
-        } else {
-            UbxTransport::Put(args_, peer, dst, local + RouteFlag(0), 32U, scratch_);
+            UbxTransport::Put(args_, peer, UbxTransport::RemoteAddress(args_, peer, bank_ + Routes(2)),
+                              local + Routes(0), RouteBytes(n), scratch_);
             issued_ = 128U;
         }
+        UbxTransport::Put(args_, peer, UbxTransport::RemoteAddress(args_, peer, bank_ + RouteFlag(2)),
+                          local + RouteFlag(0), 32U, scratch_[issued_]);
+        issued_ += 128U;
         p_->First(prof::first_wqe);
         p_->Last(prof::last_wqe);
         p_->Add(prof::cross_host_rdma_bytes, RouteBytes(n) + 32U);
@@ -1972,7 +1966,8 @@ class PairedReduce {
         // Start short transfers and the first large return without encoding.
         return IssueSum<true>(0U, activeBs_ <= 32U || (!issued_ && activeBs_ >= 256U));
     }
-    // Each QP owns its TX rows through its final Quiet.
+    // Banked TX rows stay immutable across the next launch. The receiver
+    // consumes the footer, and the HNS backend recovers SQ credits on demand.
     uint64_t lastPost_ = 0U, maxGap_ = 0U, supplyBegin_ = 0U, initCycle_ = 0U;
     uint32_t traceRun_ = 0U;
     __aicore__ inline uint64_t Quanta(uint64_t ticks, uint32_t bits)
@@ -2083,7 +2078,7 @@ class PairedReduce {
     {
         const uint32_t team = GetBlockIdx() / lanes;
         const bool parallel = DirectTeam();
-        scratch_ = ub_[parallel ? retireUb : tableUb];
+        scratch_ = ub_[parallel ? returnWorkUb : tableUb];
         routes_ = ub_[hostRoutesUb];
         if (!team) {
             if (!planned_) PublishRoutes();
@@ -2159,15 +2154,6 @@ class PairedReduce {
         }
         p_->Mark(prof::partial_end);
     }
-    __aicore__ inline void Retire()
-    {
-        if (issued_) {
-            p_->Mark(prof::quiet_begin);
-            UbxTransport::Quiet(rank_ ^ 16U, scratch_[issued_]);
-            p_->Mark(prof::quiet_end);
-        }
-    }
-
     // The local relay is independent of the inter-host SUM. Compressors
     // retire their own UB slots before taking on this part of the scatter.
     __aicore__ inline void Relay(uint32_t role, uint64_t mask)
@@ -2389,7 +2375,7 @@ class PairedReduce {
         OutputTile tiles[2];
         uint32_t busy = 0U, live = 0U, w = 0U;
         bool exhausted = n <= 8U;
-        constexpr uint32_t residentRows = (retireUb - tableUb) / (sizeof(float) * h) + 3U;
+        constexpr uint32_t residentRows = (returnWorkUb - tableUb) / (sizeof(float) * h) + 3U;
         if (exhausted) {
             const bool all = n > 2U && n <= residentRows && n <= 4U;
             BeginTile(tiles[0], 0U, n, all ? 3U : 255U);
@@ -2473,19 +2459,9 @@ public:
         } else if (core < 3U * lanes) {
             Relay(core < 2U * lanes ? 3U : 1U, ~0ULL);
         }
-        // On smaller devices the SQ workspace overlaps the fourth sum.
-        // Otherwise overlap NIC completion with independent local folds.
-        if (gather && !DirectTeam()) Retire();
         const uint32_t resident = DirectTeam() && bs_ > 32U ? 0U : 3U;
         Final(core / lanes == resident ? 0U : 1U);
-        if (gather && DirectTeam()) Retire();
-        if (soloPeers_) {
-            if constexpr (Profile) p_->Add(prof::rdma_packets, uint64_t(__builtin_popcount(soloPeers_)) << 16U);
-            p_->Mark(prof::quiet_begin);
-            for (; soloPeers_; soloPeers_ &= soloPeers_ - 1U)
-                UbxTransport::Quiet(uint32_t(__builtin_ctz(soloPeers_)), ub_[tableUb]);
-            p_->Mark(prof::quiet_end);
-        }
+        if constexpr (Profile) p_->Add(prof::rdma_packets, uint64_t(__builtin_popcount(soloPeers_)) << 16U);
 #if defined(DEEPEP_EP32_UDMA)
         if (drainPeer_ != UINT32_MAX) Drain(drainPeer_);
 #endif

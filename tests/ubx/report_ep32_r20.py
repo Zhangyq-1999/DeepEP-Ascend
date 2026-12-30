@@ -535,7 +535,9 @@ def dispatch_tails(path):
             if "paired_route_seen_us" in rows[0]:
                 out.update(paired_route_seen_us=latest(paired, "paired_route_seen_us"),
                            direct_fanout_end_us=latest(rows, "direct_fanout_end_us"),
-                           active_qps=sum(bool(r["rdma_quiet_end_us"]) for r in rows),
+                           active_qps=sum(int(r["rdma_wqes"]) > 0 for r in rows if int(r["core"]) < 8),
+                           paired_wqes=sum(int(r["rdma_wqes"]) for r in rows if int(r["core"]) < 8),
+                           explicit_roce_quiets=sum(bool(r["rdma_quiet_end_us"]) for r in rows),
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
@@ -590,7 +592,8 @@ def combine_tails(path):
 
             out = dict(bs=bs, rank=rank, iteration=iteration, last_core=last["core"],
                        end_us=last["end_us"], last_role=last["role"],
-                       active_qps=sum(bool(r["quiet_end_us"]) for r in owners),
+                       active_qps=sum(int(r["rdma_packets"]) > 0 for r in owners),
+                       explicit_roce_quiets=sum(bool(r["quiet_end_us"]) for r in rows),
                        return_qps=sum(bool(r["partial_send_first_us"]) for r in owners),
                        route_exchanges=total(owners, "route_exchange"),
                        last_lane_load_us=edge(owners, "route_arrive_us"),

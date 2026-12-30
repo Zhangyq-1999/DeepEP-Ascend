@@ -1173,18 +1173,12 @@ __aicore__ inline void count_send(DispatchContext& ctx, __ubuf__ Layout* ub, Cou
             if (bytes) count_ub::Store(base + plan.routeTx, reinterpret_cast<__ubuf__ uint8_t*>(routes_),
                                        bytes, 1U, 0U, true);
             auto* done = comm::RemoteAddress(view_, peer, countWindow_ + plan.done);
-            if (bytes) {
-                aclshmemx_submit_state_t batch{};
-                aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(view_, peer, countWindow_ + plan.routeRx),
-                    base + plan.routeTx, scratch, bytes, peer, 0U, 7U, aclshmemx_defer_t(batch));
-                // Defer cannot ring the DB. Retire both local writes just
-                // before submitting the ordered ticket on this same SQ.
-                Sync<PIPE_MTE3, PIPE_S>();
-                aclshmemx_roce_qp_put_nbi(done, base + plan.end, scratch, 32U, peer, 0U, 7U, aclshmemx_submit_t(batch));
-            } else {
-                Sync<PIPE_MTE3, PIPE_S>();
-                comm::Put(view_, peer, done, base + plan.end, 32U, scratch);
-            }
+            // Both writes are SO on HNS 1825. Use ordinary NBI requests:
+            // an aggregate would pin the batch workspace until QP Quiet.
+            Sync<PIPE_MTE3, PIPE_S>();
+            if (bytes) comm::Put(view_, peer, comm::RemoteAddress(view_, peer, countWindow_ + plan.routeRx),
+                                 base + plan.routeTx, bytes, scratch);
+            comm::Put(view_, peer, done, base + plan.end, 32U, scratch + 128U);
 #ifdef DEEPEP_EP32_STAGES
             ctx.profile->Detail(64U, ctx.profile->Clock());
             ctx.profile->Detail(65U, bytes);
@@ -2294,14 +2288,14 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
             ctx.profile->Detail(65U, size);
 #endif
 #ifdef DEEPEP_LL_RDMA
-            aclshmemx_submit_state_t batch{};
-            aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(ctx.view, peer,
+            // Producer tickets already cover routeTx. Issue it while
+            // the local completion record is still being stored.
+            comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer,
                       ctx.window_offset + Layout::kPrepack.routeRx + at),
-                      local + Layout::kPrepack.routeTx + at, work, size, peer, qp, 7U, aclshmemx_defer_t(batch));
+                      local + Layout::kPrepack.routeTx + at, size, work);
             asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
             asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
-            aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(ctx.view, peer, done), ready,
-                                      work, 32U, peer, qp, 7U, aclshmemx_submit_t(batch));
+            comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, done), ready, 32U, work + 128U);
 #endif
 #ifdef DEEPEP_EP32_STAGES
             ctx.profile->Detail(64U, ctx.profile->Clock());
@@ -2346,7 +2340,7 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
         ctx.profile->Detail(111U, first);
     }
 #endif
-    if (bytes && !stream && !direct)
+    if (bytes && !stream)
         comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer,
                   ctx.window_offset + Layout::kSameCardPayloadOffset + offset),
                   local + Layout::kPrepackWireOffset + offset, bytes, work);
@@ -2359,22 +2353,14 @@ __aicore__ inline void send_ep32_stripe(DispatchContext& ctx, SenderPhaseState& 
         asc_copy_ub2gm_align(ready, out, 1U, 32U, asc_store_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
         asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
         asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
-#ifdef DEEPEP_LL_RDMA
-        if (direct) {
-            aclshmemx_submit_state_t batch{};
-            aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(ctx.view, peer,
-                ctx.window_offset + Layout::kSameCardPayloadOffset + offset), local + Layout::kPrepackWireOffset + offset,
-                work, bytes, peer, qp, 7U, aclshmemx_defer_t(batch));
-            aclshmemx_roce_qp_put_nbi(comm::RemoteAddress(ctx.view, peer, done), ready,
-                work, 32U, peer, qp, 7U, aclshmemx_submit_t(batch));
-        } else
-#endif
-            comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, done), ready, 32U, work + 128U);
+        comm::Put(ctx.view, peer, comm::RemoteAddress(ctx.view, peer, done), ready, 32U, work + 128U);
     }
 #ifdef DEEPEP_EP32_STAGES
     if (!stream) ctx.profile->Detail(112U, ctx.profile->Clock());
     ctx.profile->Detail(114U, bytes);
-    ctx.profile->Detail(115U, stream ? 2U + ep32_roce::phases : direct && !qp ? 4U : bytes ? 2U : 1U);
+    // Include the independent directory or paired histogram PUT.
+    const uint32_t countPosts = direct ? (!qp ? 2U : 0U) : uint32_t(Layout::kPairCount);
+    ctx.profile->Detail(115U, countPosts + (stream ? 2U + ep32_roce::phases : bytes ? 2U : 1U));
 #endif
 }
 
@@ -4037,19 +4023,21 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
         if constexpr (ub_layout_t::kEp32RankPrepack) {
             if (sender_state.use_ep32_relay) {
                 expand_ep32_stripes<ub_layout_t>(context, ub);
-                // TX records are immutable through local expansion. Retire the
-                // paired queue only at the end, before its source can be reused.
-                if (core.index < ub_layout_t::kEp32Qps &&
-                    (!ub_layout_t::DirectStripe(context.num_tokens) || !core.index || core.index < context.num_tokens)) {
-                    const uint32_t peer = uint32_t(context.view.rank) ^ ub_layout_t::kRelayPeerStride;
+                // Paired counts, routes and stripes use banked NBI sources.
+                // HNS polls for credits internally. Other layouts still
+                // need to retire their independent count/relay requests.
+                if constexpr (!ub_layout_t::kPairCount) {
+                    if (core.index < ub_layout_t::kEp32Qps) {
+                        const uint32_t peer = uint32_t(context.view.rank) ^ ub_layout_t::kRelayPeerStride;
 #ifdef DEEPEP_EP32_STAGES
-                    profile_state.Detail(107U, profile_state.Clock());
+                        profile_state.Detail(107U, profile_state.Clock());
 #endif
-                    comm::Quiet(peer, sender_state.rdma_workspace + (ub_layout_t::kStreamPaired ? 768U : 512U));
+                        comm::Quiet(peer, sender_state.rdma_workspace + (ub_layout_t::kStreamPaired ? 768U : 512U));
 #ifdef DEEPEP_EP32_STAGES
-                    profile_state.Detail(113U, profile_state.Clock());
+                        profile_state.Detail(113U, profile_state.Clock());
 #endif
-                    context.retirement.Completed(peer);
+                        context.retirement.Completed(peer);
+                    }
                 }
             }
         } else if constexpr (ub_layout_t::kSameCardRelay && !ub_layout_t::kEp32TwoByEight) {

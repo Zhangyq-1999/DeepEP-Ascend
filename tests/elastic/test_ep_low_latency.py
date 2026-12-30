@@ -2155,7 +2155,8 @@ def dispatch_stage_layout(native):
         "fm_payload_bytes", "clos_payload_bytes", "mirror_payload_bytes", "self_payload_bytes",
         "expanded_rows", "mirror_rows", "rx_last_ready", "quantized_rows"
     ]
-    return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000, direct_stripes=True)
+    return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000, direct_stripes=True,
+                auto_roce=True)
 
 
 def ep32_combine_stage_layout(layout):
@@ -2171,7 +2172,7 @@ def ep32_combine_stage_layout(layout):
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
-                return_supply=True, single_returns=True, embedded_epoch=True,
+                return_supply=True, single_returns=True, embedded_epoch=True, auto_roce=True,
                 fields=[names.get(key, key) for key in layout["fields"]])
 
 
@@ -2185,18 +2186,27 @@ def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
         quiet = fields.index("rdma_quiet_end" if dispatch else "quiet_end")
         for batch in rows:
             owners = [i for i, row in enumerate(batch) if row[quiet]]
-            if dispatch and layout.get("direct_stripes"):
+            if layout.get("auto_roce"):
+                # The two kernels publish the WQE counts at submission.
+                # A missing Quiet timestamp is expected for banked NBI.
+                if owners:
+                    raise AssertionError(f"Unexpected explicit RoCE Quiet on rank {rank}: {owners}")
+                if dispatch:
+                    if not any(row[fields.index("rdma_wqes")] for row in batch[:8]):
+                        raise AssertionError(f"No paired Dispatch posts on rank {rank}")
+                else:
+                    for i, row in enumerate(batch):
+                        if not (row[fields.index("rdma_packets")] & 65535):
+                            continue
+                        if row[fields.index("role")] not in (0, 4) or not row[fields.index("partial_send_last")]:
+                            raise AssertionError(f"Missing RoCE post on rank {rank}, core {i}")
+            elif dispatch and layout.get("direct_stripes"):
                 posted = [i for i, row in enumerate(batch[:8]) if row[fields.index("rdma_wqes")]]
                 if owners != posted or not posted:
                     raise AssertionError(f"Dispatch RoCE send/Quiet mismatch: post={posted}, quiet={owners}")
             elif not dispatch and layout.get("overlap_returns"):
                 posted = [i for i, row in enumerate(batch) if row[fields.index("rdma_packets")]]
-                # The sparse direct path uses the index readers or the
-                # short-row senders. They must drain each active SQ too.
-                if owners != posted or any(
-                    batch[i][fields.index("role")] != 4
-                    for i in posted if i >= 32
-                ):
+                if owners != posted or any(batch[i][fields.index("role")] != 4 for i in posted if i >= 32):
                     raise AssertionError(f"RoCE send/Quiet mismatch on rank {rank}: post={posted}, quiet={owners}")
             elif owners != list(range(8)):
                 raise AssertionError(f"Expected eight paired RoCE owners, got {owners}")
