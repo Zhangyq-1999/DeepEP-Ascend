@@ -2171,7 +2171,8 @@ def ep32_combine_stage_layout(layout):
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
-                return_supply=True, single_returns=True, fields=[names.get(key, key) for key in layout["fields"]])
+                return_supply=True, single_returns=True, embedded_epoch=True,
+                fields=[names.get(key, key) for key in layout["fields"]])
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
@@ -2193,7 +2194,7 @@ def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
                 # The sparse direct path uses the index readers or the
                 # short-row senders. They must drain each active SQ too.
                 if owners != posted or any(
-                    batch[i][fields.index("role")] != 4 or batch[i][fields.index("rdma_packets")] % 2
+                    batch[i][fields.index("role")] != 4
                     for i in posted if i >= 32
                 ):
                     raise AssertionError(f"RoCE send/Quiet mismatch on rank {rank}: post={posted}, quiet={owners}")

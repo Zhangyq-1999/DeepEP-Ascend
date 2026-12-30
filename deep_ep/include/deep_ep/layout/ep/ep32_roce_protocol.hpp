@@ -192,6 +192,31 @@ constexpr __aicore__ __forceinline__ uint64_t ReturnRows(uint32_t n, uint32_t te
 {
     return (0x0101010101010101ULL * (n <= 4U ? 1U : 3U)) << ReturnStart(n, team);
 }
+// Short sources fit two tokens on each of 16 owners. For <= 8 tokens
+// use separate relay cores so the two halves can both start immediately.
+constexpr __aicore__ __forceinline__ uint32_t ShortGatherMask(uint32_t owner, uint32_t relay)
+{
+    const uint32_t a = owner < 16U ? owner : 16U;
+    const uint32_t b = relay < 16U ? relay : 16U;
+    const uint32_t shift = owner <= 8U && relay <= 8U ? 8U : 0U;
+    return ((1U << a) - 1U) | (((1U << b) - 1U) << shift);
+}
+constexpr __aicore__ __forceinline__ uint32_t ShortRelayTeam(uint32_t owner, uint32_t relay, uint32_t team)
+{
+    return owner <= 8U && relay <= 8U ? team ^ 1U : team;
+}
+constexpr __aicore__ __forceinline__ uint32_t ShortTasks(uint32_t team)
+{
+    return 5U << team;
+}
+// Cores 24..31 begin local output immediately. The unused prefix cores
+// form a dense sender team with 32..55, without a task counter or barrier.
+constexpr __aicore__ __forceinline__ uint32_t ShortSender(uint32_t core, uint32_t gather)
+{
+    if (core >= 32U) return core - 8U - __builtin_popcount(gather);
+    return core - __builtin_popcount(gather & ((1U << core) - 1U));
+}
+
 // Local relays keep full windows for UDMA aggregation. Split early and
 // late work between them instead of giving one team the entire tail.
 constexpr __aicore__ __forceinline__ uint64_t LocalRelayRows(uint32_t team)
@@ -244,16 +269,24 @@ struct ReduceLayout {
     static constexpr uint64_t routes = halfFlag + 2ULL * rows * 32U;
     static constexpr uint64_t routeFlag = routes + 4ULL * qps * planStride;
     static constexpr uint64_t tx = routeFlag + 4ULL * qps * 32U;
-    static constexpr uint64_t rx = tx + rows * raw;
-    // Single-hit and paired senders own disjoint tokens in one receive bank.
-    static constexpr uint64_t txFlag = rx + rows * raw;
-    static constexpr uint64_t rxFlag = txFlag + rows * 32U;
+    // Right-align each RoCE write so the final 512 B packet always
+    // terminates in the same cache line, independent of compression.
+    static constexpr uint32_t returnStride = raw + 512U;
+    static constexpr uint64_t rx = tx + rows * returnStride;
+    static constexpr __aicore__ __forceinline__ uint32_t ReturnBytes(uint32_t packed, uint32_t width)
+    {
+        return packed ? packed * 512U : (width / 256U + 1U) * 512U;
+    }
+    static constexpr __aicore__ __forceinline__ uint32_t ReturnOffset(uint32_t slot, uint32_t bytes)
+    {
+        return (slot + 1U) * returnStride - bytes;
+    }
     // Raw rows keep their original slot. The dense region contains only
     // encodable rows, in (token,K) order, for one producer and one wave.
     static constexpr uint32_t groups = 32U, denseRows = 128U;
     static constexpr uint32_t directories = 8U * groups, directoryBytes = 1024U;
     static constexpr uint64_t denseStride = uint64_t(denseRows) * 15U * 512U;
-    static constexpr uint64_t txDirectory = rxFlag + rows * 32U;
+    static constexpr uint64_t txDirectory = rx + rows * returnStride;
     static constexpr uint64_t rxDirectory = txDirectory + directories * directoryBytes;
     static constexpr uint64_t stage = rxDirectory + directories * directoryBytes;
     static constexpr uint64_t dense = stage + directories * denseStride;
@@ -268,8 +301,7 @@ struct ReduceLayout {
     // seven padding words per lane, and a private final ready record.
     static constexpr uint32_t shardRows = 4096U, shardStride = 16896U;
     static constexpr uint64_t soloTx = sharedIndex + 32ULL * shardStride;
-    static constexpr uint64_t soloTags = soloTx + 16ULL * rows * raw;
-    static constexpr uint64_t end = soloTags + 16ULL * rows * 32U;
+    static constexpr uint64_t end = soloTx + 16ULL * rows * returnStride;
     static constexpr __aicore__ __forceinline__ uint32_t Slot(uint32_t role, uint32_t t, uint32_t k)
     {
         return (role * rows + t) * slots + k;
@@ -293,7 +325,7 @@ struct Lane {
     constexpr __aicore__ __forceinline__ uint32_t index(uint32_t j) const {
         return token(j) * slices + part;
     }
-    // Keep the short-source tags contiguous for a single receive snapshot.
+    // Keep each lane contiguous for a single strided footer snapshot.
     constexpr __aicore__ __forceinline__ uint32_t ReturnSlot(uint32_t j) const {
         return step == qps ? first * (32U / qps) + j : index(j);
     }

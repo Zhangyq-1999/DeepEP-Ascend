@@ -1219,20 +1219,28 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
             records[i][fields.index(key)] = number
     for i in range(56):
         put(i, entry=1000, end=30000 + i, role=0 if i < 32 else 4, magic=layout["magic"], bs=512)
-    # One two-row run, including a negative signed int64 trace word.
+    # Retain coverage of signed int64 words in archived aggregated traces.
     raw_post = 1250 | (448 << 17) | (200 << 27) | (25 << 40) | (75 << 51) | (2 << 62)
-    put(19, init_done=3000, helper_begin=raw_post - (1 << 64), push_end=3,
+    previous, = reporter["decode_posts"](
+        dict.fromkeys(reporter["RETURN_SLOTS"], 0) | dict(init_done=3000, helper_begin=raw_post - (1 << 64)),
+        1000, 1000, 512, 7, 0, 19)
+    assert previous["rows"] == 2 and previous["payload_bytes"] == 14336
+    # One compressed write followed by one full BF16 row with its footer.
+    packed = 1000 | (192 << 17) | (125 << 27) | (10 << 40) | (35 << 51) | (1 << 62)
+    raw = 1250 | (272 << 17) | (100 << 27) | (25 << 40) | (75 << 51) | (1 << 62)
+    put(19, init_done=3000, helper_begin=packed, helper_end=raw, push_end=0x32,
         expert_read_bytes=(1 << 48) | (2 << 32) | (2 << 16) | 4,
         scatter_read_end_or_prefix_steps=(6 << 48) | (5 << 32) | (4 << 16) | 3)
     put(19, merged_returns=1, rdma_packets=2, quiet_begin=27100, quiet_end=28000, packed_returns=1, raw_returns=1,
-        helper_rows=1 << 16, push_begin=14336, partial_send_first=23000, partial_send_last=23000,
+        helper_rows=2, push_begin=14848, partial_send_first=19000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
-        half_sent0=13500, first_wqe=23000, last_wqe=23000, udma_issue_ticks=1200)
+        half_sent0=13500, first_wqe=19000, last_wqe=23000, udma_issue_ticks=1200)
     put(33, half_sent0=27, half_sent1=23, half_sent6=3, raw_returns=3, udma_batches=3, udma_quiets=1,
         expert_read_bytes=32768,
         udma_last_submit=9000, source_begin=11000, output_done=24000, final_tokens=4,
         udma_quiet_begin=25000, udma_quiet_end=28000, udma_quiet_ticks=3000)
-    put(40, rdma_packets=(16384 << 32) + (1 << 16) + 4, quiet_begin=27500, quiet_end=28500, partial_send_first=6000, partial_send_last=7900,
+    put(18, role=4, members_pushed=8, push_end=15500)
+    put(40, rdma_packets=(8704 << 32) + (1 << 16) + 1, quiet_begin=27500, quiet_end=28500, partial_send_first=6000, partial_send_last=7900,
         udma_batches=2, udma_quiets=1, udma_quiet_begin=15000, udma_quiet_end=20000, udma_quiet_ticks=5000,
         source_begin=22000, output_done=26000, final_tokens=3)
     put(41, helper_begin=4000, helper_end=18000, helper_rows=25)
@@ -1242,11 +1250,13 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     st.save_ep32_stages(p, layout, 7, [records], dispatch=False, expect_paired=True)
     posts = []
     cores = list(reporter["core_rows"](p, "combine", 512, 1, posts))
-    post, = posts
-    assert post["post_us"] == 22 and post["codec_stall_us"] == 0.4 and post["payload_bytes"] == 14336
+    first, post = posts
+    assert first["rows"] == post["rows"] == 1 and first["wave"] == 1
+    assert first["payload_bytes"] == 6144 and first["post_us"] == 18
+    assert post["post_us"] == 22 and post["codec_stall_us"] == 0.4 and post["payload_bytes"] == 8704
     assert post["wave"] == 2
     assert cores[19]["return_input_prefetches"] == 1 and cores[19]["merged_returns"] == 0
-    assert cores[40]["solo_rows"] == 2 and cores[40]["solo_first_us"] == 5
+    assert cores[40]["solo_rows"] == 1 and cores[40]["solo_first_us"] == 5
     assert cores[40]["solo_last_us"] == 6.9 and cores[40]["streamed_first_us"] == ""
     assert cores[19]["helper_begin_us"] == "" and cores[19]["fm_bytes"] == 0
     # A 2 us hole on one QP is fully covered by a second QP. Removing it
@@ -1263,7 +1273,7 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert uneven["payload75_post_us"] == 22
     assert gap["max_card_post_gap_us"] == 2 and gap["active_qps"] == 1
     assert cores[19]["half_packed"] == cores[19]["raw_returns"] == 1
-    assert cores[19]["return_runs_2"] == 1 and cores[19]["roce_submit_ticks_us"] == 1.2
+    assert cores[19]["return_runs_1"] == 2 and cores[19]["roce_submit_ticks_us"] == 1.2
     assert cores[48]["half_payload_bytes"] == 8192 and cores[48]["cross_host_rdma_bytes"] == 0
     assert cores[48]["prefix_consumed"] == 12 and cores[48]["frame_consumed"] == 13
     assert cores[48]["half_sent0_us"] == 20.2 and cores[48]["half_sent1_us"] == 25
@@ -1271,13 +1281,16 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     reporter["write_rows"](path, cores)
     tail, = reporter["combine_tails"](path)
     assert tail["active_qps"] == tail["return_qps"] == 1
-    assert tail["solo_rows"] == 2 and tail["solo_payload_bytes"] == 16384 and tail["solo_sqs"] == 1
+    assert tail["solo_rows"] == 1 and tail["solo_payload_bytes"] == 8704 and tail["solo_sqs"] == 1
     assert tail["return_input_prefetches"] == 1
     assert tail["combined_first_us"] == 5 and tail["combined_last_us"] == 22
-    assert tail["combined_payload_bytes"] == 16384 + 14336
+    assert tail["combined_payload_bytes"] == 8704 + 14848
+    assert tail["return_wqes"] == 3 and cores[40]["cross_host_rdma_bytes"] == 8704
+    assert tail["borrowed_senders"] == 1 and tail["borrowed_rows"] == 8 and tail["gather_cores"] == 31
+    assert tail["borrowed_end_us"] == 14.5
     assert cores[19]["expert_read_bytes"] == 0 and cores[33]["expert_read_bytes"] == 32768
     assert (tail["mixed_owners"], tail["paired_halves"], tail["resumed_owners"], tail["held_complete"]) == (4, 2, 2, 1)
-    assert tail["last_return_us"] == 22 and tail["return_bytes"] == 14336
+    assert tail["last_return_us"] == 22 and tail["return_bytes"] == 14848
     assert tail["scatter_active_sqs"] == tail["scatter_drains"] == 1
     assert tail["scatter_last_so_us"] == 8 and tail["scatter_first_final_us"] == 10
     assert tail["scatter_tokens_before_quiet"] == 4 and tail["scatter_quiet_max_us"] == 3

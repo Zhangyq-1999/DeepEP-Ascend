@@ -77,11 +77,11 @@ def mixed_returns(out, row, role, core, cores, stamp, remote_first):
     out["half_single"] = out["partial_tokens"] - out["half_packed"] - out["half_raw"]
 
 
-def direct_returns(out, row, role, core, cores, stamp, cycles):
+def direct_returns(out, row, role, core, cores, stamp, cycles, embedded=False):
     """R33 reuses the 128-word ABI. Interpret each word only for its writer."""
     qp = role == "remote_reduce"
     scatter = role == "scatter"
-    sender = scatter and core < 40
+    sender = scatter and 32 <= core < 40
     late = scatter and cores == 56 and core >= 40
     remote = role == "remote_half" or (qp and cores == 56)
     local = role == "local_half" or late
@@ -111,7 +111,7 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
         remote_member_last_submit_us=stamp("half_sent4") if sender else "",
         local_member_first_submit_us=stamp("half_sent5") if sender else "",
         local_w0_scatter_end_us=stamp("half_sent7") if sender else "",
-        solo_rows=(row["rdma_packets"] & 65535) // 2 if scatter else 0,
+        solo_rows=(row["rdma_packets"] & 65535) // (1 if embedded else 2) if scatter else 0,
         solo_payload_bytes=row["rdma_packets"] >> 32 if scatter else 0,
         solo_sqs=(row["rdma_packets"] >> 16) & 65535 if scatter else 0,
         solo_first_us=stamp("partial_send_first") if scatter and row["rdma_packets"] else "",
@@ -151,8 +151,8 @@ def direct_returns(out, row, role, core, cores, stamp, cycles):
     else:
         out["first_wqe_us"] = out["last_wqe_us"] = out["partial_begin_us"] = out["partial_end_us"] = ""
         out["route_post_us"] = ""
-        out["rdma_packets"] = 2 * out["solo_rows"]
-        out["cross_host_rdma_bytes"] = out["solo_payload_bytes"] + out["solo_rows"] * 32
+        out["rdma_packets"] = (1 if embedded else 2) * out["solo_rows"]
+        out["cross_host_rdma_bytes"] = out["solo_payload_bytes"] + (0 if embedded else out["solo_rows"] * 32)
         if out["solo_rows"]:
             out["streamed_first_us"] = out["streamed_last_us"] = ""
         if row["helper_begin"] or out["shared_index_bytes"]:
@@ -406,7 +406,8 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out["index_end_us"] = stamp("partial_end") if scatter else ""
                     out["shared_index_bytes"] = row["partial_begin"] if scatter else 0
                     if layout.get("overlap_returns"):
-                        direct_returns(out, row, role, core, len(records), stamp, cycles)
+                        direct_returns(out, row, role, core, len(records), stamp, cycles, layout.get("embedded_epoch"))
+                        out["borrowed_rows"] = out["member_rows"] if scatter and core < 24 else 0
                         ahead = layout.get("single_returns") and role == "remote_reduce"
                         out["return_input_prefetches"] = row["merged_returns"] if ahead else 0
                         if ahead:
@@ -600,6 +601,11 @@ def combine_tails(path):
                        remote_last_submit_us=edge(rows, "remote_member_last_submit_us"),
                        local_first_submit_us=edge(rows, "local_member_first_submit_us", min),
                        return_input_prefetches=total(owners, "return_input_prefetches"),
+                       gather_cores=len(owners),
+                       borrowed_senders=sum(int(r.get("borrowed_rows") or 0) > 0 for r in rows),
+                       borrowed_rows=total(rows, "borrowed_rows"),
+                       borrowed_end_us=edge([r for r in rows if int(r.get("borrowed_rows") or 0)], "push_end_us"),
+                       return_wqes=total(rows, "rdma_packets"),
                        solo_rows=total(rows, "solo_rows"),
                        solo_first_us=edge(rows, "solo_first_us", min),
                        solo_last_us=edge(rows, "solo_last_us"),

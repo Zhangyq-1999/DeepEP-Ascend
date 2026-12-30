@@ -376,10 +376,86 @@ static void singleHostReturns() {
         const auto lane = SourceLane(512, (t >> 3U) & 7U);
         const unsigned j = t / 64U * 8U + t % 8U;
         assert(lane.ReturnSlot(j) == t && RunFormat(RunField(t, 0), j) == 1U);
-        assert(L::rx + (t + 1U) * L::raw <= L::txFlag);
+        assert(L::rx + (t + 1U) * L::returnStride <= L::txDirectory);
     }
 }
+static void shortTeam() {
+    for (unsigned a = 0; a <= 32; ++a) for (unsigned b = 0; b <= 32; ++b) {
+        const unsigned active = ShortGatherMask(a, b);
+        unsigned owners[32]{}, relays[32]{}, nextSender = 0;
+        for (unsigned core = 0; core < 56; ++core) {
+            if (core >= 24 && core < 32) continue;
+            if (core >= 32 || !(active & (1U << core))) {
+                assert(ShortSender(core, active) == nextSender++);
+                continue;
+            }
+            assert(core < 16);
+            const unsigned team = core / qps, q = core % qps;
+            const auto owner = SourceLane(a, q), relay = SourceLane(b, q);
+            const auto otherTeam = ShortRelayTeam(a, b, team);
+            assert(owner.count > team || relay.count > otherTeam);
+            for (unsigned j = 0; j < owner.count; ++j)
+                if (ShortTasks(team) & (1U << j)) ++owners[owner.token(j)];
+            for (unsigned j = 0; j < relay.count; ++j)
+                if (ShortTasks(otherTeam) & (1U << j)) ++relays[relay.token(j)];
+        }
+        assert(nextSender == 48U - __builtin_popcount(active));
+        for (unsigned t = 0; t < 32; ++t) {
+            assert(owners[t] == unsigned(t < a));
+            assert(relays[t] == unsigned(t < b));
+        }
+        for (unsigned rows : {0U, 1U, 8U, 17U, 32U, 256U, 2047U}) {
+            unsigned done = 0;
+            for (unsigned core = 0; core < nextSender; ++core) {
+                const auto range = Producer(rows, core, nextSender);
+                assert(range.begin == done);
+                done = range.end;
+            }
+            assert(done == rows);
+        }
+    }
+}
+
+static void embeddedEpoch() {
+    using L = ReduceLayout;
+    static_assert((L::tx | L::rx | L::soloTx | L::returnStride) % 512U == 0);
+    static_assert(L::ReturnBytes(0, 4096) == 8704 && L::ReturnBytes(12, 4096) == 6144);
+    for (unsigned h = 32; h <= 4096; h += 32) {
+        const auto bytes = L::ReturnBytes(0, h);
+        assert(bytes % 512 == 0 && bytes >= h * 2 + 8 && bytes <= L::returnStride);
+        for (unsigned slot = 0; slot < L::rows; ++slot) {
+            const auto at = L::ReturnOffset(slot, bytes);
+            assert(at >= slot * L::returnStride && at + bytes == L::ReturnOffset(slot, 32) + 32);
+        }
+    }
+    // Reuse both banks across compressed/raw transitions. Copy the final
+    // packet last and ensure the preceding writes cannot publish the row.
+    constexpr unsigned words = L::returnStride / sizeof(uint32_t);
+    std::array<uint32_t, words> bank[2]{}, tx{};
+    std::mt19937 rnd(43);
+    for (unsigned epoch = 1; epoch < 2049; ++epoch) {
+        const unsigned packed = epoch % 5 == 0 ? 0 : 12 + epoch % 4;
+        const auto bytes = L::ReturnBytes(packed, 4096);
+        const auto start = L::ReturnOffset(0, bytes) / sizeof(uint32_t);
+        auto& rx = bank[epoch & 1];
+        const auto used = packed ? bytes - 8 : L::raw;
+        for (unsigned i = 0; i < used / sizeof(uint32_t); ++i) tx[i] = rnd();
+        for (unsigned i = used / sizeof(uint32_t); i < bytes / sizeof(uint32_t); ++i) tx[i] = epoch;
+        tx[bytes / sizeof(uint32_t) - 1] ^= packed;
+        for (unsigned i = 0; i < bytes / 512; ++i) {
+            assert(rx[words - 2] != epoch);
+            std::memcpy(rx.data() + start + i * 128, tx.data() + i * 128, 512);
+        }
+        assert(rx[words - 2] == epoch);
+        const unsigned format = RunFormat(RunField(7, rx[words - 1] ^ epoch), 7);
+        assert(format == (packed ? packed : 1));
+        assert(std::memcmp(tx.data(), rx.data() + start, used) == 0);
+    }
+}
+
 int main() {
+    shortTeam();
+    embeddedEpoch();
     singleHostReturns();
     returnSchedule();
     // Every possible set of K holes. Include repeated ranks, same low
