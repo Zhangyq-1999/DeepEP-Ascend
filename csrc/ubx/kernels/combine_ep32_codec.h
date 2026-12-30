@@ -66,13 +66,14 @@ __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, 
     auto palette = asc_select(a, asc_duplicate_scalar(uint8_t(0)), asc_eq_scalar(positions, int8_t(0), bytes));
     palette = asc_select(b, palette, asc_eq_scalar(positions, int8_t(1), bytes));
     palette = asc_select(c, palette, asc_eq_scalar(positions, int8_t(2), bytes));
-    // The last partial frame must not include stale bytes from the prior
-    // slot occupant. Only the literal area needs padding.
-    const auto padding = asc_duplicate_scalar(uint8_t(0));
-    constexpr uint32_t padEnd = Uniform ? rawFrames * 512U : maxPacked;
+    if constexpr (!Uniform) {
+        // Compatibility layouts also support dense PUTs with an
+        // independent length table and a different footer size.
+        const auto padding = asc_duplicate_scalar(uint8_t(0));
 #pragma unroll 1
-    for (uint16_t i = Row::palette; i < padEnd; i += 256U) asc_storealign(packet + i, padding, bytes);
-    asc_mem_bar(VST_VST);
+        for (uint16_t i = Row::palette; i < maxPacked; i += 256U) asc_storealign(packet + i, padding, bytes);
+        asc_mem_bar(VST_VST);
+    }
     uint32_t paletteBytes = 8U;
     asc_storealign(packet + Row::palette, palette, asc_update_mask_b8(paletteBytes));
     auto* ends = reinterpret_cast<__ubuf__ uint32_t*>(packet + Row::palette + 8U);
@@ -102,15 +103,25 @@ __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, 
         asc_squeeze_and_storeunalign(residual, packed, residualState, high, literal);
         asc_storealign_squeeze_status(ends + i);
     }
-    // Snapshot the existing counter before finalizing. No packet reload.
-    asc_storealign_squeeze_status(count);
+    if constexpr (Uniform) {
+        // The last offset already records the true literal count. Pad
+        // only one frame via the live stream, before looking up its size.
+        // For a raw fallback the copy below replaces the payload.
+        vector_uint8_t tmp;
+        const auto zeros = asc_duplicate_scalar(uint8_t(0));
+        asc_squeeze_and_storeunalign(residual, tmp, residualState, zeros, bytes);
+        asc_squeeze_and_storeunalign(residual, tmp, residualState, zeros, bytes);
+    } else {
+        asc_storealign_squeeze_status(count);
+    }
     asc_squeeze_and_storeunalign_finalize(residual, residualState);
     if constexpr (Stamp) {
         asc_mem_bar(VST_LD);
         // 504 = 8 * 63. 8323 * 63 - 2^19 = 61, so for x < 8192
         // the product below rounds down exactly as x / 63 does.
         static_assert((body + Row::width + 503U) / 8U < 8192U);
-        const uint32_t x = (body + 503U + count[0]) >> 3U;
+        const uint32_t size = body + ends[Row::groups - 1U];
+        const uint32_t x = (size + 503U) >> 3U;
         const uint32_t request = (x * 8323U) >> 19U;
         const uint32_t n = Uniform && request >= rawFrames ? rawFrames : request;
         if constexpr (Uniform) {
@@ -137,13 +148,10 @@ __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, 
         auto* words = reinterpret_cast<__ubuf__ uint32_t*>(packet);
         auto move = asc_lt_scalar(u, Uniform || active ? active - 2U : 0U, all);
         auto payload = asc_gather(words, where, move);
-        auto values = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch ^ n),
+        auto values = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(Uniform ? ~epoch : ~epoch ^ n),
                                  asc_eq_scalar(odd, 0U, all));
         if constexpr (Uniform) {
-            // Only the first frame needs to carry the frame count.
-            auto common = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch),
-                                     asc_eq_scalar(odd, 0U, all));
-            values = asc_select(values, common, asc_lt_scalar(u, 2U, all));
+            values = asc_select(asc_duplicate_scalar(~epoch ^ n), values, asc_eq_scalar(u, 1U, all));
         }
         asc_mem_bar(VLD_VST);
         asc_scatter(words, payload, asc_add_scalar(u, 126U * n, all), move);

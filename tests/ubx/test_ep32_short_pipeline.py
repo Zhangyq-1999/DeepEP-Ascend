@@ -446,6 +446,34 @@ int main() {
     subprocess.run([str(exe)], check=True)
 
 
+def test_framed_tail_reuse():
+    """No previous packet can supply even a padding byte, including on raw fallback."""
+    pitch = 10368
+    for hidden in range(1024, 4097, 256):
+        body = hidden + 100 * (hidden // 256) + 8
+        raw = 2 * hidden
+        full = (raw + 503) // 504
+        dirty = b"X" * pitch
+        current = b"Y" * pitch
+        assert 5 * pitch + raw <= 60416
+        for literals in range(hidden + 1):
+            end = body + literals
+            frames = (((end + 503) >> 3) * 8323) >> 19
+            fallback = end > (full - 1) * 504
+            assert fallback == (frames >= full)
+            row = bytearray(dirty)
+            row[:end] = current[:end]
+            row[end:end + 512] = bytes(512)
+            if fallback:
+                frames = full
+                row[:raw] = current[:raw]
+            # The next step moves the embedded tag positions into the
+            # remaining 8 bytes per frame, tested by test_framed_exchange.
+            assert end + 512 + 32 <= pitch
+            assert b"X" not in row[:frames * 504]
+            assert row[end + 512:] == dirty[end + 512:]
+
+
 def test_framed_exchange():
     """Each 504-byte payload keeps eight bytes free per frame, including raw rows."""
     from struct import pack, unpack_from

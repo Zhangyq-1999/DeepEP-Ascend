@@ -3032,7 +3032,8 @@ class PairedReduce {
 
     // The frame experiment uses one representation for scatter, both
     // subtotals, local loopback and RoCE. All addresses use source tokens.
-    static constexpr uint32_t packetPitch = 10240U;
+    static constexpr uint32_t packetPitch = 10368U;
+    static_assert(WaveCodec::body + WaveCodec::Row::width + 512U + 32U <= packetPitch);
     static constexpr uint32_t probeBase = 60416U, pagePitch = 2688U;
     static constexpr uint32_t planBase = 86016U, planSpan = 2048U;
     static constexpr uint32_t pendingBase = 107520U, sqBase = 108544U;
@@ -3074,7 +3075,7 @@ class PairedReduce {
         const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
         const uint32_t bytes = 512U * WireLength(s);
         WaitFlag<HardEvent::V_MTE3>(s + 1U);
-        DataCopy(Gm(peer, L::frames + uint64_t(job & 16383U) * L::frameStride), Packet(s), bytes);
+        DataCopy(Gm(peer, L::frames + uint64_t(job & 16383U) * L::frameStride), WireSlot(s), bytes);
         SetFlag<HardEvent::MTE3_V>(s);
         if constexpr (Profile) {
             if (peer != rank_) CountLink(peer, bytes);
@@ -3129,7 +3130,7 @@ class PairedReduce {
                 const uint32_t s = launched % slots;
                 if (launched >= slots) WaitFlag<HardEvent::V_MTE2>(s);
                 p_->First(prof::expert_first_read);
-                DataCopy(Raw(s), UbxTransport::Tensor(expert_ + uint64_t(start + row) * rawBytes), rawBytes);
+                DataCopy(WireSlot(slots + s), UbxTransport::Tensor(expert_ + uint64_t(start + row) * rawBytes), rawBytes);
                 SetFlag<HardEvent::MTE2_V>(s);
                 targets[s] = job;
                 ++launched;
@@ -3138,7 +3139,7 @@ class PairedReduce {
                     const uint32_t enc = packed % slots;
                     if (packed >= slots) WaitFlag<HardEvent::MTE3_V>(enc);
                     WaitFlag<HardEvent::MTE2_V>(enc);
-                    WireEncode(Raw(enc), Packet(enc), enc);
+                    WireEncode(WireSlot(slots + enc), WireSlot(enc), enc);
                     SetFlag<HardEvent::V_MTE2>(enc);
                     ++packed;
                     if (packed - sent >= 2U) {
