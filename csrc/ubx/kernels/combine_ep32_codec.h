@@ -2,7 +2,7 @@
 #include <c_api/reg_compute/reg_compute.h>
 #include <deep_ep/layout/ep/ep32_roce_protocol.hpp>
 
-// EP16 palette and literal encoding. The format bit travels with the ordered ready write.
+// The code table, literal offsets and sign plane are shared by all three hops.
 namespace UbxCombine::Ep32::WaveCodec {
 struct Row {
 #ifdef DEEPEP_EP32_ROW_HIDDEN
@@ -28,67 +28,55 @@ constexpr uint32_t body = Row::body;
 constexpr uint32_t scratch = 9984U;
 constexpr uint32_t plane = Row::groups * 32U;
 static_assert(body + Row::width + 32U <= scratch);
-template <uint16_t Blocks>
-__simd_callee__ inline void SamplePalette(__ubuf__ uint8_t* raw, vector_uint8_t& a, vector_uint8_t& palette)
+// A histogram lane starts at one. Removing a winner by zeroing its
+// count therefore picks three distinct magnitudes even for constant rows.
+__simd_callee__ inline vector_uint8_t TakeMode(vector_uint16_t& hist)
 {
-    const auto bytes = asc_create_mask_b8(PAT_ALL);
-    const auto magnitude = asc_duplicate_scalar(uint8_t(127));
     const auto bins = asc_create_mask_b16(PAT_ALL);
-    const auto one = asc_duplicate_scalar(uint16_t(1));
-    vector_uint16_t hist = one;
-    for (uint16_t i = 0; i < Blocks; ++i) {
-        vector_uint8_t low, high;
-        asc_loadalign_deintlv(low, high, raw + i * 512U);
-        uint32_t n = Row::elements - i * 256U;
-        if constexpr (Row::elements < Blocks * 256U)
-            asc_frequency_histogram_bin0(hist, asc_and(high, magnitude, bytes), asc_update_mask_b8(n));
-        else
-            asc_frequency_histogram_bin0(hist, asc_and(high, magnitude, bytes), bytes);
-    }
-    // One maximum over four-bin windows, weighted by the number of signs
-    // encoded per bin. The fourth bin's negative values remain literals.
-    const auto mask = asc_duplicate_scalar(uint16_t(127));
-    auto prev = asc_arange(int16_t(-1));
-    auto next = asc_arange(int16_t(1));
-    auto last = asc_arange(int16_t(2));
-    const auto h0 = asc_gather(hist, asc_and(reinterpret_cast<vector_uint16_t&>(prev), mask, bins));
-    const auto h2 = asc_gather(hist, asc_and(reinterpret_cast<vector_uint16_t&>(next), mask, bins));
-    const auto h3 = asc_gather(hist, asc_and(reinterpret_cast<vector_uint16_t&>(last), mask, bins));
-    const auto hits = asc_add(asc_add(hist, h2, bins), h3, bins);
-    auto best = asc_reduce_max(asc_add(asc_add(hits, hits, bins), h0, bins), bins);
-    a = asc_gather(reinterpret_cast<vector_uint8_t&>(best), asc_duplicate_scalar(uint8_t(2)));
-    // Window indices in wire order. Keep the four padding bytes zero.
-    auto offsets = asc_duplicate_scalar(0x7f020100U);
-    const auto indices = asc_add(a, reinterpret_cast<vector_uint8_t&>(offsets), bytes);
-    uint32_t count = 4U;
-    palette =
-        asc_select(asc_and(indices, magnitude, bytes), asc_duplicate_scalar(uint8_t(0)), asc_update_mask_b8(count));
+    auto best = asc_reduce_max(hist, bins);
+    auto i = asc_arange(int16_t(0));
+    const auto index = asc_gather(best, asc_duplicate_scalar(uint16_t(1)));
+    hist = asc_select(hist, asc_duplicate_scalar(uint16_t(0)),
+                      asc_ne(reinterpret_cast<vector_uint16_t&>(i), index, bins));
+    return asc_gather(reinterpret_cast<vector_uint8_t&>(best), asc_duplicate_scalar(uint8_t(2)));
 }
-// Keep all eight low bits. The sign bit plus two indices encode either
-// six signed matches or those same six and the fourth positive bin.
-template <bool Framed, bool Stamp = false>
+// Two index planes select three arbitrary magnitudes. The fourth code
+// carries a literal high byte. Low bytes and all sign bits are lossless.
+template <bool Stamp, bool Uniform = false>
 __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, __ubuf__ uint32_t* count,
                                uint32_t epoch = 0U)
 {
     const auto bytes = asc_create_mask_b8(PAT_ALL);
     const auto magnitude = asc_duplicate_scalar(uint8_t(127));
-    vector_uint8_t a, palette;
-    SamplePalette<(Framed && Row::elements > 256U) ? 2U : 1U>(raw, a, palette);
+    auto hist = asc_duplicate_scalar(uint16_t(1));
+    constexpr uint16_t samples = Row::elements > 256U ? 2U : 1U;
+    for (uint16_t i = 0; i < samples; ++i) {
+        vector_uint8_t low, high;
+        asc_loadalign_deintlv(low, high, raw + i * 512U);
+        uint32_t n = Row::elements - i * 256U;
+        if constexpr (Row::elements < samples * 256U)
+            asc_frequency_histogram_bin0(hist, asc_and(high, magnitude, bytes), asc_update_mask_b8(n));
+        else
+            asc_frequency_histogram_bin0(hist, asc_and(high, magnitude, bytes), bytes);
+    }
+    const auto a = TakeMode(hist);
+    const auto b = TakeMode(hist);
+    const auto c = TakeMode(hist);
+    const auto positions = asc_arange(int8_t(0));
+    auto palette = asc_select(a, asc_duplicate_scalar(uint8_t(0)), asc_eq_scalar(positions, int8_t(0), bytes));
+    palette = asc_select(b, palette, asc_eq_scalar(positions, int8_t(1), bytes));
+    palette = asc_select(c, palette, asc_eq_scalar(positions, int8_t(2), bytes));
     // The last partial frame must not include stale bytes from the prior
     // slot occupant. Only the literal area needs padding.
     const auto padding = asc_duplicate_scalar(uint8_t(0));
-    // Keep one induction address. Expanding this loop spills the stamped
-    // VF arguments to memory and inserts a scalar wait before every call.
-    #pragma unroll 1
-    for (uint16_t i = Row::palette; i < maxPacked; i += 256U) asc_storealign(packet + i, padding, bytes);
+    constexpr uint32_t padEnd = Uniform ? rawFrames * 512U : maxPacked;
+#pragma unroll 1
+    for (uint16_t i = Row::palette; i < padEnd; i += 256U) asc_storealign(packet + i, padding, bytes);
     asc_mem_bar(VST_VST);
     uint32_t paletteBytes = 8U;
     asc_storealign(packet + Row::palette, palette, asc_update_mask_b8(paletteBytes));
     auto* ends = reinterpret_cast<__ubuf__ uint32_t*>(packet + Row::palette + 8U);
     auto* residual = packet + body;
-    const auto fourth = asc_and(asc_add_scalar(a, uint8_t(127), bytes), magnitude, bytes);
-    const auto bias = asc_duplicate_scalar(uint8_t(0x80));
-    const auto lowMask = asc_duplicate_scalar(uint8_t(0x7d));
     vector_store_unalign residualState;
     asc_squeeze_and_storeunalign_init();
     for (uint16_t i = 0; i < Row::groups; ++i) {
@@ -102,16 +90,12 @@ __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, 
             low = asc_select(low, asc_duplicate_scalar(uint8_t(0)), valid);
         }
         auto sign = asc_lt_scalar(reinterpret_cast<vector_int8_t&>(high), int8_t(0), bytes);
-        // The three consecutive bins encode as 0,1,2. Set the high bit
-        // to keep subtraction in [1,255], then ignore bit 7 for modulo 128.
-        const auto delta = asc_sub(asc_or(high, bias, bytes), a, bytes);
-        // Masking out bit 1 leaves zero only at offsets 0 and 2.
-        const auto lo = asc_ne_scalar(asc_and(delta, lowMask, bytes), uint8_t(0), bytes);
-        const auto offset = asc_and(delta, magnitude, bytes);
-        const auto hi = asc_ge_scalar(offset, uint8_t(2), bytes);
-        const auto miss = asc_ge_scalar(offset, uint8_t(3), bytes);
+        const auto key = asc_and(high, magnitude, bytes);
+        const auto other = asc_ne(key, a, bytes);
+        const auto lo = asc_and(other, asc_ne(key, c, bytes), bytes);
+        const auto hi = asc_and(other, asc_ne(key, b, bytes), bytes);
+        const auto literal = asc_and(lo, hi, bytes);
         asc_storealign(packet + i * 256U, low, bytes);
-        const auto literal = asc_and(miss, asc_ne(high, fourth, bytes), bytes);
         asc_storealign(packet + Row::width + i * 32U, asc_or(sign, literal, bytes));
         asc_storealign(packet + Row::width + plane + i * 32U, lo);
         asc_storealign(packet + Row::width + 2U * plane + i * 32U, hi);
@@ -123,42 +107,48 @@ __simd_vf__ inline void Encode(__ubuf__ uint8_t* raw, __ubuf__ uint8_t* packet, 
     asc_squeeze_and_storeunalign_finalize(residual, residualState);
     if constexpr (Stamp) {
         asc_mem_bar(VST_LD);
-        const uint32_t n = (body + count[0] + 503U) / 504U;
-        // Mask out both scatters on a raw fallback. Keep the whole
-        // operation in this VF, including the frame count dependency.
-        const uint32_t active = n < firstFrame + 4U && n * 512U < Row::payload ? n * 2U : 0U;
-        // Each trailer overwrites two words. Pack the displaced
-        // words immediately before the last trailer in one VF.
+        // 504 = 8 * 63. 8323 * 63 - 2^19 = 61, so for x < 8192
+        // the product below rounds down exactly as x / 63 does.
+        static_assert((body + Row::width + 503U) / 8U < 8192U);
+        const uint32_t x = (body + 503U + count[0]) >> 3U;
+        const uint32_t request = (x * 8323U) >> 19U;
+        const uint32_t n = Uniform && request >= rawFrames ? rawFrames : request;
+        if constexpr (Uniform) {
+            // Both representations use one vector launch and one fixed-size
+            // reservation. Raw rows use the full frame count as their tag.
+            asc_mem_bar(VST_VST);
+            uint32_t one = 1U;
+            asc_storealign(count, asc_duplicate_scalar(n), asc_update_mask_b32(one));
+            const uint32_t copy = (n == rawFrames) * (Row::payload / 256U);
+            for (uint32_t block = 0U; block < copy; ++block) {
+                vector_uint8_t x;
+                asc_loadalign(x, raw + block * 256U);
+                asc_storealign(packet + block * 256U, x, bytes);
+            }
+            asc_mem_bar(VST_VLD);
+        }
+        const uint32_t active = Uniform || (n < firstFrame + 4U && n * 512U < Row::payload) ? n * 2U : 0U;
         const auto all = asc_create_mask_b32(PAT_ALL);
         auto seq = asc_arange(int32_t(0));
         const auto u = reinterpret_cast<vector_uint32_t&>(seq);
         auto odd = asc_and(u, asc_duplicate_scalar(1U), all);
         auto frame = asc_shiftright_scalar(u, uint16_t(1), all);
-        auto where = asc_add(asc_add_scalar(asc_mul_scalar(frame, 128U, all), 126U, all), odd, all);
+        auto where = asc_add(asc_mul_scalar(frame, 126U, all), asc_add_scalar(u, 126U, all), all);
         auto* words = reinterpret_cast<__ubuf__ uint32_t*>(packet);
-        auto move = asc_lt_scalar(u, active ? active - 2U : 0U, all);
+        auto move = asc_lt_scalar(u, Uniform || active ? active - 2U : 0U, all);
         auto payload = asc_gather(words, where, move);
         auto values = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch ^ n),
                                  asc_eq_scalar(odd, 0U, all));
+        if constexpr (Uniform) {
+            // Only the first frame needs to carry the frame count.
+            auto common = asc_select(asc_duplicate_scalar(epoch), asc_duplicate_scalar(~epoch),
+                                     asc_eq_scalar(odd, 0U, all));
+            values = asc_select(values, common, asc_lt_scalar(u, 2U, all));
+        }
         asc_mem_bar(VLD_VST);
         asc_scatter(words, payload, asc_add_scalar(u, 126U * n, all), move);
         asc_scatter(words, values, where, asc_lt_scalar(u, active, all));
     }
-}
-// Only the final raw row needs a trailer. Write the predecessor format
-// with the padding in one VF, without patching a vector result in Scalar.
-__simd_vf__ inline void StampRawPair(__ubuf__ uint32_t* pad, uint32_t epoch, uint32_t prefix)
-{
-    constexpr uint32_t words = (512U - Row::payload % 512U) / 4U;
-    constexpr uint32_t start = words > 64U ? 64U : 0U;
-    const auto all = asc_create_mask_b32(PAT_ALL);
-    const auto generation = asc_duplicate_scalar(epoch);
-    if constexpr (start) asc_storealign(pad, generation, all);
-    auto index = asc_arange(int32_t(0));
-    const auto last = asc_eq_scalar(index, int32_t(words - start - 1U), all);
-    uint32_t n = words - start;
-    asc_storealign(pad + start, asc_select(asc_duplicate_scalar(epoch ^ (prefix << 4U)), generation, last),
-                   asc_update_mask_b32(n));
 }
 __simd_callee__ inline void LoadPalette(__ubuf__ uint8_t* packet, vector_uint8_t& p0, vector_uint8_t& p1,
                                         vector_uint8_t& p2, vector_uint8_t& p3)
@@ -274,6 +264,26 @@ __simd_callee__ inline void DecodeBody(__ubuf__ uint8_t* packet, __ubuf__ float*
             DecodeFold128<First, Unit, Final>(accum + 128U * i, data, factors, out, 128U * i);
         }
     }
+}
+// The stash is in the last frame. Restore the displaced words in
+// registers in the same VF that decodes the row and consumes the gate.
+template <bool First, bool Last>
+__simd_vf__ inline void ConsumeWire(__ubuf__ uint8_t* packet, __ubuf__ float* sum, float gate,
+                                    uint32_t frames, __ubuf__ uint16_t* result)
+{
+    auto* words = reinterpret_cast<__ubuf__ uint32_t*>(packet);
+    const auto all = asc_create_mask_b32(PAT_ALL);
+    auto seq = asc_arange(int32_t(0));
+    const auto u = reinterpret_cast<vector_uint32_t&>(seq);
+    const auto valid = asc_lt_scalar(u, 2U * (frames - 1U), all);
+    auto chunk = asc_shiftright_scalar(u, uint16_t(1), all);
+    auto offset = asc_add(asc_mul_scalar(chunk, 128U, all), asc_and(u, asc_duplicate_scalar(1U), all), all);
+    auto saved = asc_gather(words, asc_add_scalar(u, frames * 126U, all), valid);
+    asc_mem_bar(VLD_VST);
+    asc_scatter(words, saved, asc_add_scalar(offset, 126U, all), valid);
+    asc_mem_bar(VST_VLD);
+    asc_mem_bar(VST_LD);
+    DecodeBody<First, false, Last>(packet, sum, gate, frames != rawFrames, result);
 }
 template <bool First, bool Unit>
 __simd_vf__ inline void FoldSlice(__ubuf__ uint8_t* packet, __ubuf__ float* accum, float weight, uint32_t width)

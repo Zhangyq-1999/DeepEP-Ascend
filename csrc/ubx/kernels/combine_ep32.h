@@ -556,7 +556,7 @@ class PairedReduce {
             // there avoids a compiler-generated V-to-S wait per encoder call.
             WaveCodec::Encode<false>(Ptr(raw), Ptr(Packet(s)), count);
         } else {
-            WaveCodec::Encode<true, true>(Ptr(raw), Ptr(Packet(s)), count, epoch_);
+            WaveCodec::Encode<true>(Ptr(raw), Ptr(Packet(s)), count, epoch_);
             SetFlag<HardEvent::V_S>(s + 1U);
         }
         p_->Add(trace::encoder_rows);
@@ -2084,7 +2084,7 @@ class PairedReduce {
         } else {
             Resume(role, j, mask, slot);
             PipeBarrier<PIPE_V>();
-            WaveCodec::Encode<false, true>(Ptr(row), Ptr(RunPacket(slot)),
+            WaveCodec::Encode<true>(Ptr(row), Ptr(RunPacket(slot)),
                 reinterpret_cast<__ubuf__ uint32_t*>(Format(slot).GetPhyAddr()), epoch_);
             const uint64_t start = p_->Clock();
             Fence<HardEvent::V_S>();
@@ -2462,46 +2462,29 @@ class PairedReduce {
             (Quanta(post - issue, 11U) << 51U) | (uint64_t(rows) << 62U);
         p_->Set(field, value);
     }
-    // Both rows have been issued to V before either length is read.
-    // The pair occupies adjacent TX reservations and publishes one footer.
-    __aicore__ inline uint32_t StageReturn(uint32_t off, uint32_t a, uint32_t b, bool pair)
+    // One immutable TX reservation and one in-band completion per token.
+    __aicore__ inline uint32_t StageReturn(uint32_t off, uint32_t packed)
     {
-        uint32_t prefix = 0U, bytes = 0U;
-        if (pair) {
-            auto row = RunRaw(0U);
-            if (a) {
-                if (a == UINT32_MAX) a = ConsumeSum<true>(0U, row);
-                Fence<HardEvent::S_MTE3>();
-            }
-            prefix = a ? a : 1U;
-            bytes = wire::RowBytes(prefix, h);
-            DataCopy(Payload(rank_, L::tx + off), row, bytes);
-            p_->Add(a ? prof::packed_returns : prof::raw_returns);
-        }
-        const uint32_t pos = pair ? 1U : 0U;
+        constexpr uint32_t pos = 0U;
         auto data = RunRaw(pos);
-        uint32_t packed = pair ? b : a;
         if (packed == UINT32_MAX) packed = ConsumeSum<true>(pos, data);
         const uint32_t last = L::ReturnBytes(packed, h);
         if (packed) {
             auto tail = data[last - 32U].template ReinterpretCast<uint32_t>();
             tail.SetValue(6U, epoch_);
-            tail.SetValue(7U, epoch_ ^ ((prefix << 4U) | packed));
+            tail.SetValue(7U, epoch_ ^ packed);
             Fence<HardEvent::S_MTE3>();
-        } else if (pair) {
-            // Pad only the last raw row. Its trailer is outside the BF16 data.
-            WaveCodec::StampRawPair(reinterpret_cast<__ubuf__ uint32_t*>(Ptr(data[rawBytes])), epoch_, prefix);
-            Fence<HardEvent::V_MTE3>();
         } else {
             AppendRawEpoch(data, last);
         }
-        DataCopy(Payload(rank_, L::tx + off + bytes), data, last);
+        DataCopy(Payload(rank_, L::tx + off), data, last);
         p_->Add(packed ? prof::packed_returns : prof::raw_returns);
-        return bytes + last;
+        return last;
     }
-    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes, uint32_t rows)
+    template <bool Framed = false>
+    __aicore__ __attribute__((noinline)) void PostReturn(uint32_t slot, uint32_t bytes)
     {
-        const uint32_t off = L::ReturnOffset(slot + rows - 1U, bytes);
+        const uint32_t off = Framed ? slot * L::returnStride : L::ReturnOffset(slot, bytes);
         const uint32_t peer = rank_ ^ 16U;
         auto* src = args_->peerMems[rank_] + bank_ + L::tx + slot * L::txStride;
         auto* dst = UbxTransport::RemoteAddress(args_, peer, bank_ + L::rx + off);
@@ -2523,16 +2506,16 @@ class PairedReduce {
             const uint64_t now = p_->Clock();
             if (lastPost_ && now - lastPost_ > maxGap_) maxGap_ = now - lastPost_;
             lastPost_ = now;
-            if (DirectTeam()) TracePost(begin, now, bytes, rows);
+            if (DirectTeam()) TracePost(begin, now, bytes, 1U);
             p_->Set(trace::post_gap, maxGap_);
             p_->Add(trace::returns_bytes, bytes);
-            p_->Add(trace::return_runs, 1ULL << ((rows - 1U) * 16U));
+            p_->Add(trace::return_runs);
             p_->First(prof::partial_send_first);
             p_->Last(prof::partial_send_last);
         }
     }
     __aicore__ inline bool DirectTeam() { return GetBlockNum() == 56U; }
-    __aicore__ inline void ReturnReady(uint32_t j, bool pair = false)
+    __aicore__ inline void ReturnReady(uint32_t j)
     {
         const uint32_t first = j & ~7U;
         if constexpr (Profile) {
@@ -2542,14 +2525,10 @@ class PairedReduce {
             returnWait_ = 0U;
         }
         AcquireOutput(0U);
-        const uint32_t a = PrepareReturn(j, 0U);
-        // Leave slot 1 in flight on a single post. For a pair, overlap its
-        // retirement and second reduction with the first row's encoding.
-        if (pair) AcquireOutput(1U);
-        const uint32_t b = pair ? PrepareReturn(j + 1U, 1U) : 0U;
+        const uint32_t format = PrepareReturn(j, 0U);
         const uint32_t slot = lane_.ReturnSlot(j);
-        const uint32_t bytes = StageReturn(slot * L::txStride, a, b, pair);
-        PostReturn(slot, bytes, pair ? 2U : 1U);
+        const uint32_t bytes = StageReturn(slot * L::txStride, format);
+        PostReturn(slot, bytes);
         WaveEnd(prof::subtotal_post0, first / 8U);
     }
 
@@ -2626,16 +2605,8 @@ class PairedReduce {
             QueueWindow(set, role);
             for (; ready; ready &= ready - 1U) {
                 const uint32_t j = first + uint32_t(__builtin_ctz(ready));
-                if (other) {
-                    SendFramed(role, j, (ready & (ready - 1U)) ? 0U : 1U);
-                } else {
-                    // Prime the first eight QPs. Pair only a contiguous,
-                    // already-complete sibling in this same snapshot.
-                    const bool pair = L::CanPair(j, ready) && (issued_ || GetBlockIdx() >= lanes) &&
-                                      activeBs_ >= 256U && width_ == h;
-                    ReturnReady(j, pair);
-                    if (pair) ready &= ready - 1U;
-                }
+                if (other) SendFramed(role, j, (ready & (ready - 1U)) ? 0U : 1U);
+                else ReturnReady(j);
             }
         }
     }
@@ -3059,6 +3030,502 @@ class PairedReduce {
         p_->Mark(prof::output_done);
     }
 
+    // The frame experiment uses one representation for scatter, both
+    // subtotals, local loopback and RoCE. All addresses use source tokens.
+    static constexpr uint32_t packetPitch = 10240U;
+    static constexpr uint32_t probeBase = 60416U, pagePitch = 2688U;
+    static constexpr uint32_t planBase = 86016U, planSpan = 2048U;
+    static constexpr uint32_t pendingBase = 107520U, sqBase = 108544U;
+    static constexpr uint32_t statusBase = 110592U, sumBase = 112640U;
+    static constexpr uint32_t sumBytes = 4U * h;
+    static constexpr uint32_t kept = (160U * 1024U - sumBase) / sumBytes;
+    static constexpr uint32_t halfBit = 256U, peerBit = 512U;
+    static constexpr uint64_t savedBase = L::member;
+    static constexpr uint64_t partialBase = savedBase + 4ULL * L::rows * 2U * L::raw;
+    static_assert(partialBase + 2ULL * L::rows * L::frameStride <= L::memberFlag);
+    static_assert(probeBase + 2U * pagePitch <= planBase && planBase + planSpan * 2 <= pendingBase);
+    static constexpr uint32_t listMax = 32U;
+    static_assert(listMax * 64U <= planSpan && planBase + 2U * planSpan <= pendingBase);
+    static_assert(5U * packetPitch + rawBytes <= probeBase && 16U * 128U <= statusBase - sqBase);
+    uint32_t spillLive_ = 0U;
+    uint32_t outputTurn_ = 0U, outputLive_ = 0U, readTurn_ = 0U, readLive_ = 0U;
+    __aicore__ inline LocalTensor<uint8_t> WireSlot(uint32_t slot) { return ub_[slot * packetPitch]; }
+    __aicore__ inline uint32_t WireLength(uint32_t s)
+    {
+        const uint64_t at = p_->Clock();
+        WaitFlag<HardEvent::V_S>(s + 1U);
+        const uint32_t n = Format(s).GetValue(0);
+        if constexpr (Profile) {
+            const uint64_t elapsed = p_->Clock() - at;
+            p_->Add(prof::encode_ticks, elapsed);
+            returnWait_ = elapsed;
+        }
+        return n;
+    }
+    __aicore__ inline void WireEncode(LocalTensor<uint8_t> src, LocalTensor<uint8_t> packet, uint32_t s)
+    {
+        WaveCodec::Encode<true, true>(Ptr(src), Ptr(packet),
+            reinterpret_cast<__ubuf__ uint32_t*>(Format(s).GetPhyAddr()), epoch_);
+        SetFlag<HardEvent::V_S>(s + 1U);
+        SetFlag<HardEvent::V_MTE3>(s + 1U);
+    }
+    __aicore__ inline void SendWireRow(uint32_t job, uint32_t s)
+    {
+        const uint32_t peer = (rank_ & ~7U) | (job >> 14U);
+        const uint32_t bytes = 512U * WireLength(s);
+        WaitFlag<HardEvent::V_MTE3>(s + 1U);
+        DataCopy(Gm(peer, L::frames + uint64_t(job & 16383U) * L::frameStride), Packet(s), bytes);
+        SetFlag<HardEvent::MTE3_V>(s);
+        if constexpr (Profile) {
+            if (peer != rank_) CountLink(peer, bytes);
+            else p_->Add(trace::local_rows);
+            p_->Add(bytes == 512U * rawFrames ? prof::raw_members : prof::packed_members);
+            p_->Add(prof::members_pushed);
+            if (job & 8192U) p_->Last(prof::source_end);
+            else p_->First(prof::partial_plan_done);
+            WaveEnd(prof::member_seen0, (job >> 9U) & 7U);
+        }
+    }
+    __aicore__ inline void WireScatter(uint32_t rows, uint32_t worker, uint32_t team)
+    {
+        auto part = wire::Producer(rows, worker, team);
+        if (part.begin == part.end) return;
+        p_->Mark(prof::push_begin);
+        p_->Set(prof::total_rows, part.end - part.begin);
+        p_->Set(trace::encoder_rows, part.end - part.begin);
+        GlobalTensor<int32_t> triples;
+        triples.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(triples_));
+        auto table = ub_[indexUb].template ReinterpretCast<int32_t>();
+        auto jobs = ub_[indexUb + 12U * maxRows].template ReinterpretCast<uint32_t>();
+        uint32_t targets[slots], launched = 0U, packed = 0U, sent = 0U;
+        for (uint32_t start = part.begin; start < part.end; start += maxRows) {
+            const uint32_t n = part.end - start < maxRows ? part.end - start : maxRows;
+            if (start != part.begin) Fence<HardEvent::S_MTE2>();
+            DataCopyPad(table, triples[3U * start], {1U, n * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
+            if (n > 8U) {
+                Fence<HardEvent::MTE2_V>();
+                asc_vf_call<MteJobs>(dim3(256), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+                                     reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), n, rank_);
+                Fence<HardEvent::V_S>();
+            } else Fence<HardEvent::MTE2_S>();
+            const uint32_t words = (n + 31U) / 32U;
+            uint32_t bits = 0U, cursor = 0U;
+            for (uint32_t i = 0U; i < n; ++i) {
+                uint32_t row = i, job;
+                if (n > 8U) {
+                    while (!bits) {
+                        const uint32_t w = cursor < words ? cursor : cursor - words;
+                        bits = jobs.GetValue(n + w);
+                        if (cursor++ >= words) bits = ~bits & (w + 1U == words ? UINT32_MAX >> ((0U - n) & 31U) : UINT32_MAX);
+                    }
+                    row = ((cursor <= words ? cursor : cursor - words) - 1U) * 32U + __builtin_ctz(bits);
+                    bits &= bits - 1U;
+                    job = jobs.GetValue(row);
+                } else {
+                    const uint32_t src = table.GetValue(3U * row);
+                    job = ((src & 7U) << 14U) | L::Slot(wire::Role(rank_, src), table.GetValue(3U * row + 1U),
+                                                       table.GetValue(3U * row + 2U));
+                }
+                const uint32_t s = launched % slots;
+                if (launched >= slots) WaitFlag<HardEvent::V_MTE2>(s);
+                p_->First(prof::expert_first_read);
+                DataCopy(Raw(s), UbxTransport::Tensor(expert_ + uint64_t(start + row) * rawBytes), rawBytes);
+                SetFlag<HardEvent::MTE2_V>(s);
+                targets[s] = job;
+                ++launched;
+                if (launched - packed < 2U && start + i + 1U != part.end) continue;
+                do {
+                    const uint32_t enc = packed % slots;
+                    if (packed >= slots) WaitFlag<HardEvent::MTE3_V>(enc);
+                    WaitFlag<HardEvent::MTE2_V>(enc);
+                    WireEncode(Raw(enc), Packet(enc), enc);
+                    SetFlag<HardEvent::V_MTE2>(enc);
+                    ++packed;
+                    if (packed - sent >= 2U) {
+                        SendWireRow(targets[sent % slots], sent % slots);
+                        ++sent;
+                    }
+                } while (start + i + 1U == part.end && packed < launched);
+            }
+        }
+        if (sent != packed) SendWireRow(targets[sent % slots], sent % slots);
+        for (uint32_t s = 0U; s < slots && s < packed; ++s) {
+            WaitFlag<HardEvent::V_MTE2>(s);
+            WaitFlag<HardEvent::MTE3_V>(s);
+        }
+        p_->Mark(prof::push_end);
+    }
+
+    // Rows separated by 64 tokens have the same fold lane. Gather just
+    // our task rows into aligned 64-byte records, interleaving the lanes.
+    __aicore__ inline LocalTensor<uint32_t> PlanRow(uint32_t role, uint32_t index)
+    {
+        return ub_[planBase + (role & 1U) * planSpan + index * 64U].template ReinterpretCast<uint32_t>();
+    }
+    __aicore__ inline void QueuePlan(uint32_t role, uint32_t begin, uint32_t end, uint32_t step)
+    {
+        const uint32_t n = lengths_[role];
+        const bool strided = n > 32U && !(64U % step);
+        const uint32_t period = strided ? 64U / step : listMax;
+        for (uint32_t i = 0U; i < period && begin + i * step < end; ++i) {
+            const uint32_t t = begin + i * step;
+            const uint32_t blocks = strided ? (end - t + 63U) / 64U : 1U;
+            const uint32_t offset = wire::FoldRow(capacity_, role, n, t);
+            auto dst = PlanRow(role, i).template ReinterpretCast<uint8_t>();
+            DataCopyPad(dst, UbxTransport::Tensor(folds_ + offset),
+                DataCopyExtParams{uint16_t(blocks), 40U, 280U, 2U * (period - 1U), 0U},
+                DataCopyPadExtParams<uint8_t>{false, 0U, 0U, 0U});
+        }
+    }
+    __aicore__ inline uint32_t Dependencies(uint32_t map, uint32_t role)
+    {
+        const uint32_t local = map >> (8U * role);
+        if (role & 1U) return local & 255U;
+        return (local & 255U) | ((local & 65280U) ? halfBit : 0U) | (!role && (map >> 16U) ? peerBit : 0U);
+    }
+    __aicore__ inline uint64_t Inbox(uint32_t role, uint32_t t, uint32_t k)
+    {
+        if (k < 8U) return L::frames + uint64_t(L::Slot(role, t, k)) * L::frameStride;
+        if (k == 8U) return partialBase + uint64_t((role >> 1U) * L::rows + t) * L::frameStride;
+        return L::rx + uint64_t(t) * L::returnStride;
+    }
+    __aicore__ inline LocalTensor<uint64_t> FlagPage(uint32_t page)
+    {
+        return ub_[probeBase + page * pagePitch].template ReinterpretCast<uint64_t>();
+    }
+    __aicore__ inline void ProbeWire(uint32_t task, uint32_t page)
+    {
+        const uint32_t t = task & 511U, role = (task >> 9U) & 3U;
+        const auto flags = FlagPage(page);
+        for (uint32_t bits = (task >> 11U) & 1023U; bits; bits &= bits - 1U) {
+            const uint32_t k = __builtin_ctz(bits);
+            GlobalTensor<uint64_t> in;
+            in.SetGlobalBuffer(reinterpret_cast<__gm__ uint64_t*>(args_->peerMems[rank_] + bank_ + Inbox(role,t,k) + 504U));
+            in.SetL2CacheHint(CacheMode::CACHE_MODE_DISABLE);
+            DataCopyPad<uint64_t, PaddingMode::Compact>(flags[k * 32U], in,
+                DataCopyExtParams{uint16_t(rawFrames), 8U, 504U, 0U, 0U},
+                DataCopyPadExtParams<uint64_t>{false, 0U, 0U, 0U});
+        }
+        SetFlag<HardEvent::MTE2_V>(page + 4U);
+    }
+    __aicore__ inline uint32_t WireReady(uint32_t task, uint32_t page, uint32_t& sizes, uint32_t& high)
+    {
+        const uint32_t remaining = (task >> 11U) & 1023U;
+        auto flags = FlagPage(page);
+        auto matches = ub_[probeBase + page * pagePitch + 2560U];
+        WaitFlag<HardEvent::MTE2_V>(page + 4U);
+        Compares(matches, flags, (uint64_t(~epoch_) << 32U) | epoch_, CMPMODE::EQ, 320U);
+        Fence<HardEvent::V_S>();
+        uint32_t ready = 0U;
+        for (uint32_t bits = remaining; bits; bits &= bits - 1U) {
+            const uint32_t k = __builtin_ctz(bits);
+            const uint64_t word = flags.GetValue(32U * k);
+            const uint32_t n = uint32_t(word >> 32U) ^ ~epoch_;
+            if (uint32_t(word) != epoch_ || n < WaveCodec::firstFrame || n > rawFrames) continue;
+            const uint32_t seen = matches.template ReinterpretCast<uint32_t>().GetValue(k);
+            const uint32_t mask = (1U << n) - 2U;
+            if ((seen & mask) != mask) continue;
+            ready |= 1U << k;
+            if (k < 6U) sizes |= n << (k * 5U);
+            else high |= n << ((k - 6U) * 5U);
+        }
+        return wire::ReadyPrefix(remaining, ready);
+    }
+    __aicore__ inline uint32_t WireSize(uint32_t k, uint32_t lo, uint32_t hi)
+    {
+        return (k < 6U ? lo >> (5U * k) : hi >> (5U * (k - 6U))) & 31U;
+    }
+    __aicore__ inline void ReadWire(uint32_t role, uint32_t t, uint32_t k, uint32_t n, uint32_t s)
+    {
+        if (readLive_ & (1U << s)) WaitFlag<HardEvent::V_MTE2>(s);
+        DataCopy(WireSlot(s), Payload(rank_, Inbox(role, t, k)), n * 512U);
+        SetFlag<HardEvent::MTE2_V>(s);
+        readLive_ |= 1U << s;
+    }
+    __aicore__ inline void ReadContribution(uint32_t role, uint32_t token, uint32_t bits,
+                                            uint32_t low, uint32_t high, uint32_t seq)
+    {
+        const uint32_t k = __builtin_ctz(bits);
+        ReadWire(role, token, k, WireSize(k, low, high), seq % 3U);
+    }
+    __aicore__ inline void RetirePacket(uint32_t slot)
+    {
+        if (outputLive_ & (1U << slot)) WaitFlag<HardEvent::MTE3_V>(slot + 3U);
+    }
+    __aicore__ inline void CompletePacket(uint32_t slot)
+    {
+        SetFlag<HardEvent::MTE3_V>(slot + 3U);
+        outputLive_ |= 1U << slot;
+        outputTurn_ ^= 1U;
+    }
+    __aicore__ inline void Deliver(uint32_t role, uint32_t t, uint32_t n)
+    {
+        const uint32_t bytes = n * 512U;
+        auto packet = WireSlot(3U + outputTurn_);
+        if (role == 2U) {
+            DataCopy(Payload(rank_, L::tx + uint64_t(t) * L::txStride), packet, bytes);
+            CompletePacket(outputTurn_);
+            if constexpr (Profile) {
+                p_->Add(n == rawFrames ? prof::raw_returns : prof::packed_returns);
+                p_->Add(prof::push_end, uint64_t(1U + (t >> 6U)) << (traceRun_ * 4U));
+            }
+            PostReturn<true>(t, bytes);
+            WaveEnd(prof::subtotal_post0, t / 64U);
+        } else {
+            DataCopy(Gm(rank_ ^ 8U, Inbox(role ^ 1U, t, 8U)), packet, bytes);
+            CompletePacket(outputTurn_);
+            p_->Add(prof::partial_tokens);
+            if (role == 3U) p_->First(prof::quiet_begin);
+            p_->Add(prof::same_host_peer_mte_bytes, bytes);
+            WaveEnd(prof::half_sent0, t / 64U);
+        }
+    }
+
+    // K order is fixed. Task state changes only for a consumed prefix.
+    // A one-contribution subtotal keeps the exact original BF16 and gate.
+    __aicore__ __attribute__((noinline)) void ConsumeTask(uint32_t task, uint32_t take,
+            uint32_t lo, uint32_t hi, bool resident)
+    {
+        const uint32_t t = task & 511U, role = (task >> 9U) & 3U;
+        const uint32_t remaining = (task >> 11U) & 1023U;
+        auto row = PlanRow(role, task >> 26U);
+        const uint32_t map = row.GetValue(8U), initial = Dependencies(map, role);
+        bool fresh = remaining == initial;
+        const bool done = take == remaining;
+        if constexpr (Profile) {
+            if (role == 2U && done) {
+                supplyBegin_ = p_->Clock();
+                returnWait_ = 0U;
+                if (bs_ <= 32U) p_->First(prof::final_end4);
+            }
+            if (take & peerBit) {
+                p_->First(prof::remote_ready_first);
+                p_->Last(prof::remote_ready_last);
+                WaveEnd(prof::subtotal_seen0, t / 64U);
+            }
+            if (take & halfBit) {
+                WaveEnd(prof::half_seen0, t / 64U);
+                if (role == 2U && bs_ <= 32U) p_->First(prof::final_end5);
+            }
+            if (role == 2U && done && (initial & halfBit) && (initial & 255U)) p_->Add(trace::host_inputs);
+            if (!done) p_->Add(prof::expert_last_read);
+
+            if (!role && (take & 511U)) p_->First(prof::partial_first_token);
+        }
+        if (role && Single(initial)) {
+            if (role & 1U) p_->Add(prof::local_mte_bytes);
+            const uint32_t k = __builtin_ctz(initial), n = WireSize(k, lo, hi);
+            RetirePacket(outputTurn_);
+            UbxTransport::Sync<HardEvent::V_MTE2>(7U);
+            DataCopy(WireSlot(3U + outputTurn_), Payload(rank_, Inbox(role,t,k)), n * 512U);
+            Fence<HardEvent::MTE2_MTE3>();
+            Deliver(role, t, n);
+            return;
+        }
+        const uint32_t index = resident ? ((task >> 21U) & 31U) : ((task >> 21U) & 1U);
+        auto acc = ub_[sumBase + index * sumBytes];
+        if (!resident && (spillLive_ & (1U << index))) {
+            WaitFlag<HardEvent::MTE3_V>(index + 5U);
+            spillLive_ &= ~(1U << index);
+        }
+        const uint64_t spill = savedBase + uint64_t(role * 512U + t) * sumBytes;
+        const uint32_t dst = role ? 5U : 3U + outputTurn_;
+        auto result = WireSlot(dst);
+        if (!fresh && !resident) {
+            UbxTransport::Sync<HardEvent::V_MTE2>(7U);
+            DataCopy(acc, Payload(rank_, spill), sumBytes);
+        }
+        uint32_t ahead = take;
+        for (uint32_t depth = 0U; depth < 2U && ahead; ++depth) {
+            ReadContribution(role, t, ahead, lo, hi, readTurn_ + depth);
+            ahead &= ahead - 1U;
+        }
+        if (!role && done) RetirePacket(outputTurn_);
+        auto* sum = reinterpret_cast<__ubuf__ float*>(Ptr(acc));
+        auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(result));
+        for (uint32_t bits = take; bits; bits &= bits - 1U) {
+            const uint32_t k = __builtin_ctz(bits);
+            const uint32_t n = WireSize(k, lo, hi);
+            const uint32_t s = readTurn_ % 3U;
+            if (ahead) {
+                ReadContribution(role, t, ahead, lo, hi, readTurn_ + 2U);
+                ahead &= ahead - 1U;
+            }
+            ++readTurn_;
+            uint32_t gates = 1U << k;
+            if (k == 8U) gates = (map >> (8U * (role + 1U))) & 255U;
+            if (k == 9U) gates = ((map >> 16U) | (map >> 24U)) & 255U;
+            const float weight = Single(gates) ? row.template ReinterpretCast<float>().GetValue(__builtin_ctz(gates)) : 1.0f;
+            auto* input = Ptr(WireSlot(s));
+            WaitFlag<HardEvent::MTE2_V>(s);
+            if (done && Single(bits)) {
+                if (fresh) WaveCodec::ConsumeWire<true, true>(input, sum, weight, n, out);
+                else WaveCodec::ConsumeWire<false, true>(input, sum, weight, n, out);
+            } else {
+                if (fresh) WaveCodec::ConsumeWire<true, false>(input, sum, weight, n, out);
+                else WaveCodec::ConsumeWire<false, false>(input, sum, weight, n, out);
+            }
+            SetFlag<HardEvent::V_MTE2>(s);
+            fresh = false;
+        }
+        if (!done) {
+            if (!resident) {
+                p_->Add(prof::merged_returns);
+                Fence<HardEvent::V_MTE3>();
+                DataCopy(Payload(rank_, spill), acc, sumBytes);
+                SetFlag<HardEvent::MTE3_V>(index + 5U);
+                spillLive_ |= 1U << index;
+            }
+            return;
+        }
+        if (role) {
+            RetirePacket(outputTurn_);
+            PipeBarrier<PIPE_V>();
+            WireEncode(result, WireSlot(3U + outputTurn_), outputTurn_);
+            const uint32_t n = WireLength(outputTurn_);
+            WaitFlag<HardEvent::V_MTE3>(outputTurn_ + 1U);
+            Deliver(role, t, n);
+        } else {
+            Fence<HardEvent::V_MTE3>();
+            DataCopy(UbxTransport::Tensor(output_ + t * rawBytes), result, rawBytes);
+            CompletePacket(outputTurn_);
+            p_->First(prof::final_first_token);
+            p_->Last(prof::final_last_token);
+            p_->Add(prof::final_tokens);
+            WaveEnd(prof::final_end0, t / 64U);
+        }
+    }
+    __aicore__ inline LocalTensor<uint32_t> Waiting()
+    {
+        return ub_[pendingBase].template ReinterpretCast<uint32_t>();
+    }
+    __aicore__ inline void Admit(uint32_t role, uint32_t t, uint32_t index, uint32_t& count)
+    {
+        const uint32_t map = PlanRow(role, index).GetValue(8U);
+        const uint32_t deps = Dependencies(map, role);
+        if (deps) Waiting().SetValue(count, t | (role << 9U) | (deps << 11U) | (count << 21U) | (index << 26U));
+        else if (!role) {
+            RetirePacket(outputTurn_);
+            auto out = WireSlot(3U + outputTurn_);
+            Duplicate(out.template ReinterpretCast<uint16_t>(), uint16_t(0), h);
+            Fence<HardEvent::V_MTE3>();
+            DataCopy(UbxTransport::Tensor(output_ + t * rawBytes), out, rawBytes);
+            CompletePacket(outputTurn_);
+            p_->Add(prof::final_tokens);
+        }
+        count += deps != 0U;
+    }
+    // Keep two independent flag reads in flight. Reuse a consumed page
+    // before decoding the selected data. Compact only unfinished tasks.
+    __aicore__ __attribute__((noinline)) void ProgressWire(uint32_t count)
+    {
+        auto pending = Waiting();
+        const bool resident = count <= kept;
+        while (count) {
+            const uint32_t depth = count < 2U ? 1U : 2U;
+            uint32_t left = 0U;
+            bool spilled = false;
+            for (uint32_t i = 0U; i < depth; ++i) ProbeWire(pending.GetValue(i), i);
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t task = pending.GetValue(i), page = i & 1U;
+                const uint32_t mask = (task >> 11U) & 1023U;
+                const uint32_t role = (task >> 9U) & 3U;
+                uint32_t lo = 0U, hi = 0U;
+                if constexpr (Profile) if (role == 2U && bs_ <= 32U) {
+                    p_->First(prof::final_end3);
+                    p_->Add(prof::final_end1);
+                    p_->Add(prof::final_end2, __builtin_popcount(mask));
+                }
+                const uint64_t start = p_->Clock();
+                const uint32_t take = WireReady(task, page, lo, hi);
+                p_->Elapsed(role ? prof::member_poll_ticks : prof::final_poll_ticks, start);
+                if (i + depth < count) {
+                    Fence<HardEvent::S_MTE2>();
+                    ProbeWire(pending.GetValue(i + depth), page);
+                }
+                const bool advance = take && (resident || !(role & 1U) || take == mask);
+                if (advance) {
+                    ConsumeTask(task, take, lo, hi, resident);
+                    spilled |= !resident && take != mask;
+                }
+                if (!advance || take != mask) pending.SetValue(left++, advance ? task ^ (take << 11U) : task);
+            }
+            if (left) {
+                if (spilled) {
+                    for (uint32_t bits = spillLive_; bits; bits &= bits - 1U)
+                        WaitFlag<HardEvent::MTE3_V>(uint32_t(__builtin_ctz(bits)) + 5U);
+                    spillLive_ = 0U;
+                    Fence<HardEvent::MTE3_MTE2>();
+                }
+                Fence<HardEvent::S_MTE2>();
+            }
+            count = left;
+        }
+    }
+    __aicore__ inline void PairSchedule(uint32_t rows)
+    {
+        const uint32_t core = GetBlockIdx();
+        const uint32_t far = lengths_[2] > lengths_[3] ? lengths_[2] : lengths_[3];
+        const uint32_t owners = far < 32U ? far : 32U;
+        const uint32_t senders = 56U - owners;
+        scratch_ = ub_[sqBase];
+        status_ = ub_[statusBase].template ReinterpretCast<uint32_t>();
+        p_->Set(prof::role, core < owners ? 0U : 4U);
+        uint32_t count = 0U;
+        if (core < owners) {
+            const uint32_t relay = (core + owners / 2U) % owners;
+            if (core < lengths_[2]) QueuePlan(2U, core, lengths_[2], owners);
+            if (relay < lengths_[3]) QueuePlan(3U, relay, lengths_[3], owners);
+            Fence<HardEvent::MTE2_S>();
+            p_->Mark(prof::route_arrive);
+            p_->Mark(prof::partial_begin);
+            for (uint32_t t = 0U, j = 0U; t < far; t += owners, ++j) {
+                if (t + relay < lengths_[3]) Admit(3U, t + relay, j, count);
+                if (t + core < lengths_[2]) Admit(2U, t + core, j, count);
+            }
+            ProgressWire(count);
+            p_->Mark(prof::partial_end);
+        } else {
+            const uint32_t i = core - owners;
+            WireScatter(rows, i, senders);
+            // Reuse senders for local halves. Give the first team twice
+            // the weight of the team which also handles the tail.
+            const uint32_t n = lengths_[1];
+            const uint32_t share = (senders + 2U) / 3U;
+            const uint32_t early = n < share ? n : share, late = senders - early;
+            const uint32_t pivot = (2U * n + senders + early - 1U) / (senders + early) * early;
+            const uint32_t begin = i < late ? pivot + i : i - late;
+            const uint32_t end = i < late || pivot > n ? n : pivot;
+            if (begin < end) {
+                const uint32_t step = i < late ? late : early;
+                QueuePlan(1U, begin, end, step);
+                Fence<HardEvent::MTE2_S>();
+                p_->Mark(prof::partial_begin);
+                for (uint32_t t = begin, j = 0U; t < end; t += step, ++j) Admit(1U, t, j, count);
+                ProgressWire(count);
+                p_->Mark(prof::partial_end);
+            }
+        }
+        // Preserve the logical scatter-then-owner order for final rows.
+        const uint32_t id = core < owners ? senders + core : core - owners;
+        const uint32_t first = lengths_[0] * id / 56U;
+        const uint32_t last = lengths_[0] * (id + 1U) / 56U;
+        if (first < last) {
+            p_->Mark(prof::source_begin);
+            Fence<HardEvent::S_MTE2>();
+            QueuePlan(0U, first, last, 1U);
+            Fence<HardEvent::MTE2_S>();
+            count = 0U;
+            for (uint32_t t = first; t < last; ++t) Admit(0U, t, t - first, count);
+            ProgressWire(count);
+        }
+        for (uint32_t bits = readLive_; bits; bits &= bits - 1U)
+            WaitFlag<HardEvent::V_MTE2>(uint32_t(__builtin_ctz(bits)));
+        for (uint32_t bits = outputLive_; bits; bits &= bits - 1U)
+            WaitFlag<HardEvent::MTE3_V>(uint32_t(__builtin_ctz(bits)) + 3U);
+        if (first < last) p_->Mark(prof::output_done);
+    }
+
 public:
     __aicore__ inline void Run(const __gm__ UbxTransport::Args* args, GM_ADDR expert, GM_ADDR triples,
                               GM_ADDR counts, GM_ADDR weights, GM_ADDR ids, GM_ADDR output,
@@ -3086,10 +3553,17 @@ public:
         }
         // Every core makes the same assignment from the four actual
         // source lengths. No task hand-off or shared completion counter.
-        const bool count = core >= groupCores || (DirectTeam() && bs_ <= 2U * lanes && core < 24U);
+        constexpr bool framed = h >= 1024U && h % 256U == 0U;
+        const bool count = (framed && DirectTeam()) || core >= groupCores || (DirectTeam() && bs_ <= 2U * lanes && core < 24U);
         uint32_t rows = 0;
         if (count) rows = ExpertRows();
         else LoadLengths();
+        if constexpr (framed) {
+            if (planned_ && DirectTeam()) {
+                PairSchedule(rows);
+                return;
+            }
+        }
         // Borrow QP owners only while each active owner has at most one
         // return. Otherwise use all four teams to feed the remote card.
         const bool compact = DirectTeam() && planned_ && bs_ <= 2U * lanes &&

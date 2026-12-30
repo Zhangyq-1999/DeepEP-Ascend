@@ -369,11 +369,6 @@ struct Harness {
     struct {unsigned count = 64;} lane_;
     std::mt19937_64 rng{51};
     unsigned calls = 0, role_ = 0, first_ = 0;
-    static constexpr unsigned lanes = 8, h = 4096;
-    using L = wire::ReduceLayout;
-    unsigned issued_ = 0, activeBs_ = 0, width_ = h, core = 0;
-    unsigned GetBlockIdx() { return core; }
-    unsigned pairs = 0, singles = 0, snapshot = 0;
     uint64_t sent[2]{};
     unsigned mode = 0;
 """
@@ -395,8 +390,9 @@ struct Harness {
         set.live = false;
         unsigned pending = set.work.Rows(set.first);
         assert(pending);
-        snapshot = mode == 0 ? 0 : (mode == role ? pending : pending & rng());
-        return snapshot;
+        if (mode == 0) return 0;
+        if (mode == role) return pending;
+        return pending & rng();
     }
     void SelectSet(RouteSet& set, unsigned offset) {
         assert(!set.live);
@@ -418,23 +414,11 @@ struct Harness {
         mask |= 1ULL << j;
     }
     void SendFramed(unsigned role, unsigned j, unsigned) { consume(role, j); }
-    void ReturnReady(unsigned j, bool pair) {
-        consume(2, j);
-        if (pair) {
-            assert(activeBs_ >= 256 && (issued_ || core >= lanes));
-            assert((j & 1) == 0 && ((snapshot >> (j & 7)) & 3) == 3);
-            consume(2, j + 1);
-            ++pairs;
-        } else ++singles;
-        ++issued_;
-    }
+    void ReturnReady(unsigned j) { consume(2, j); }
 """
     model += schedule + r"""
     void check(unsigned a, unsigned b) {
         sent[0] = sent[1] = calls = 0;
-        issued_ = 0;
-        activeBs_ = a * 8;
-        core = rng() % 32;
         RouteSet host, relay;
         auto rows = [&](unsigned n) {
             uint64_t valid = n == 64 ? ~0ULL : (1ULL << n) - 1;
@@ -452,12 +436,147 @@ int main() {
         for (unsigned n = 0; n <= 64; ++n)
             for (unsigned other = 0; other <= 64; ++other)
                 m.check(n, other);
-    assert(m.pairs && m.singles);
 }
 """
     src = tmp_path / "stream.cpp"
     src.write_text(model.replace("__aicore__", ""))
     exe = tmp_path / "stream"
+    subprocess.run([cxx, "-std=c++17", "-O2", "-I", str(root / "deep_ep/include"),
+                    str(src), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
+def test_framed_exchange():
+    """Each 504-byte payload keeps eight bytes free per frame, including raw rows."""
+    from struct import pack, unpack_from
+
+    for size in range(1, 8192 * 8 - 503):
+        assert ((((size + 503) >> 3) * 8323) >> 19) == (size + 503) // 504
+    for hidden in range(1024, 4097, 256):
+        first = (hidden + 100 * (hidden // 256) + 8 + 503) // 504
+        full = (2 * hidden + 503) // 504
+        for n in range(first, full + 1):
+            size = 2 * hidden if n == full else n * 504
+            source = bytes((x * 37 + x // 256) & 255 for x in range(size))
+            for epoch in (1, 0x81000002, 0xffffffff):
+                wire = bytearray(n * 512)
+                wire[:size] = source
+                words = [i * 512 + 504 for i in range(n)]
+                trailer = n * 504
+                for i, dest in enumerate(words):
+                    if i + 1 < n:
+                        wire[trailer + i * 8:trailer + i * 8 + 8] = wire[dest:dest + 8]
+                    wire[dest:dest + 8] = pack("<II", epoch, (epoch ^ 0xffffffff) ^ (n if not i else 0))
+                flags = [unpack_from("<II", wire, offset) for offset in words]
+
+                def complete(tags):
+                    count = tags[0][1] ^ epoch ^ 0xffffffff
+                    return (tags[0][0] == epoch and first <= count <= full and
+                            all(tag == (epoch, epoch ^ 0xffffffff) for tag in tags[1:count]))
+
+                assert complete(flags)
+                for i in range(n):
+                    late = flags.copy()
+                    late[i] = (epoch - 1, late[i][1])
+                    assert not complete(late)
+                for i, dest in enumerate(words[:-1]):
+                    wire[dest:dest + 8] = wire[trailer + i * 8:trailer + i * 8 + 8]
+                assert wire[:size] == source
+
+
+def test_reference_schedules(tmp_path):
+    """Execute the actual task and DMA address arithmetic with host-side memory."""
+    cxx = shutil.which("c++")
+    if not cxx:
+        pytest.skip("Requires C++17")
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "csrc/ubx/kernels/combine_ep32.h").read_text()
+
+    def method(name):
+        start = source.index("__aicore__ inline void " + name + "(")
+        return source[start:source.index("\n    }", start) + 6].replace("__aicore__", "")
+
+    model = r"""
+#include <deep_ep/layout/ep/ep32_roce_protocol.hpp>
+#include <algorithm>
+#include <cassert>
+#include <cstring>
+namespace wire = deep_ep::ep32_roce;
+struct Record {
+    unsigned id;
+    template<class T> Record ReinterpretCast() { return *this; }
+};
+struct UbxTransport { static unsigned Tensor(unsigned a) {return a;} };
+struct DataCopyExtParams {unsigned blocks, bytes, gap, padding, r;};
+template<class T> struct DataCopyPadExtParams {bool pad; unsigned a,b,c;};
+enum class HardEvent { MTE2_S,S_MTE2,V_MTE2,MTE3_V };
+template<HardEvent> void Fence(){}
+template<HardEvent> void WaitFlag(unsigned){}
+namespace prof { enum tag {role,route_arrive,partial_begin,partial_end,source_begin,output_done}; }
+struct Stats { void Mark(prof::tag){} void Set(prof::tag,unsigned){} };
+struct Schedule {
+    unsigned core, lengths_[4], visits[4][512], offsets[64], capacity_=512, folds_=0;
+    unsigned readLive_=0, outputLive_=0, outputTurn_=0, scatter, team;
+    static constexpr unsigned listMax=32;
+    unsigned GetBlockIdx(){return core;}
+    Stats stats, *p_=&stats;
+    void WireScatter(unsigned, unsigned i, unsigned n){
+        assert(i==scatter++ && n==team);
+    }
+    Record PlanRow(unsigned role, unsigned i){
+        assert(i<32);
+        return {(role&1)*32+i};
+    }
+    void DataCopyPad(Record dst, unsigned src, DataCopyExtParams p, DataCopyPadExtParams<uint8_t>){
+        assert(p.bytes==40 && !(p.padding&1));
+        for(unsigned i=0;i<p.blocks;++i){
+            assert(dst.id<64);
+            offsets[dst.id]=src;
+            src+=p.bytes+p.gap;
+            dst.id+=1+p.padding/2;
+        }
+    }
+    void Admit(unsigned role, unsigned t, unsigned j, unsigned& count){
+        assert(t<lengths_[role] && count<32 && j<32);
+        assert(offsets[PlanRow(role,j).id]==wire::FoldRow(capacity_,role,lengths_[role],t));
+        assert(!visits[role][t]++);
+        if(role==2) assert(core==t%32 && j<16);
+        ++count;
+    }
+    void ProgressWire(unsigned){}
+"""
+    model += method("QueuePlan")
+    schedule = method("PairSchedule")
+    # Only the two device-specific tensor aliases need to be removed.
+    model += "\n".join(line for line in schedule.splitlines()
+                       if "scratch_ =" not in line and "status_ =" not in line)
+    model += r"""
+    void check(unsigned a,unsigned b,unsigned c,unsigned d) {
+        lengths_[0]=a; lengths_[1]=b; lengths_[2]=c; lengths_[3]=d;
+        std::memset(visits,0,sizeof visits);
+        team=56-std::min(32u,std::max(c,d));
+        scatter=0;
+        for(core=0;core<56;++core) {
+            std::memset(offsets,0xff,sizeof offsets);
+            PairSchedule(0);
+        }
+        assert(scatter==team);
+        for(unsigned r=0;r<4;++r)
+            for(unsigned t=0;t<lengths_[r];++t) assert(visits[r][t]==1);
+    }
+};
+int main(){
+    Schedule s;
+    for(unsigned n=0;n<=512;++n){
+        s.check(n,n,n,n);
+        for(unsigned m=0;m<=32;++m) s.check(512-n,n,m,m/2);
+        s.check(1,512,n,512-n);
+    }
+}
+"""
+    src = tmp_path / "pairs.cpp"
+    src.write_text(model)
+    exe = tmp_path / "pairs"
     subprocess.run([cxx, "-std=c++17", "-O2", "-I", str(root / "deep_ep/include"),
                     str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

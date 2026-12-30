@@ -2172,8 +2172,8 @@ def ep32_combine_stage_layout(layout):
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
-                return_supply=True, ready_pairs=True, prime_qps=8, embedded_epoch=True, auto_roce=True, short_probes=True,
-                relay_pair_waves=True, fields=[names.get(key, key) for key in layout["fields"]])
+                return_supply=True, single_returns=True, embedded_epoch=True, auto_roce=True, short_probes=True,
+                wire_reference=True, fields=[names.get(key, key) for key in layout["fields"]])
 
 
 def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):

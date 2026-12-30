@@ -1244,7 +1244,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
 
     layout = st.ep32_combine_stage_layout(layouts["combine"])
-    assert layout.pop("ready_pairs") and layout["prime_qps"] == 8
+    assert layout.pop("wire_reference") and layout["single_returns"]
+    layout.update(relay_pair_waves=True, prime_qps=8)
     layout["single_returns"] = True  # R51 and older single-row traces
     fields = layout["fields"]
     records = [[0] * 128 for _ in range(56)]
@@ -1273,6 +1274,28 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         helper_rows=2, push_begin=14848, partial_send_first=19000, partial_send_last=23000,
         route_arrive=2500, total_rows=1, partial_tokens=1, local_rows=6144, encoder_rows=6144,
         half_sent0=13500, first_wqe=19000, last_wqe=23000, udma_issue_ticks=1200)
+    # Same scatter core can run a local relay and produce final output.
+    wire = dict(layout, wire_reference=True, relay_pair_waves=False)
+    original = [record.copy() for record in records]
+    records[19][fields.index("same_host_peer_mte_bytes")] = 6144
+    records[19][fields.index("local_mte_bytes")] = 1
+    put(32, role=4, members_pushed=8, packed_members=6, raw_members=2, partial_tokens=1,
+        same_host_peer_mte_bytes=8704, final_tokens=1, output_done=28000)
+    sample_path = tmp_path / "wire.json"
+    st.save_ep32_stages(sample_path, wire, 7, [records], dispatch=False, expect_paired=True)
+    wire_posts = []
+    wire_cores = list(reporter["core_rows"](sample_path, "combine", 512, 1, wire_posts))
+    assert len(wire_posts) == 2 and wire_cores[19]["return_runs_1"] == 2
+    assert wire_cores[19]["half_payload_bytes"] == 6144
+    assert wire_cores[32]["member_rows"] == 8 and wire_cores[32]["half_payload_bytes"] == 8704
+    assert wire_cores[32]["output_done_us"] == 27
+    wire_csv = tmp_path / "wire.csv"
+    reporter["write_rows"](wire_csv, wire_cores)
+    framed, = reporter["combine_tails"](wire_csv)
+    assert framed["half_payload_bytes"] == 14848 and framed["half_single"] == 1
+    assert framed["partial_tokens"] == 2 and framed["partial_spills"] == 1
+    assert framed["single_posts"] == 2 and framed["pair_posts"] == 0
+    records = original
     put(33, half_sent0=27, half_sent1=23, half_sent6=3, raw_returns=3, udma_batches=3, udma_quiets=1,
         expert_read_bytes=32768,
         udma_last_submit=9000, source_begin=11000, output_done=24000, final_tokens=4,

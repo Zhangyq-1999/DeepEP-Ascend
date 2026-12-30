@@ -462,6 +462,29 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out["stripe_ticket_bytes"] = ticket if role == "stripe" else 0
                     out["paired_wire_bytes"] = (row["rdma_payload_bytes"] + row["route_directory_bytes"] +
                                                 row["pair_count_bytes"] + out["stripe_ticket_bytes"])
+            if not dispatch and layout.get("wire_reference"):
+                qp = role == "remote_reduce"
+                # Gather owns the timestamp slots and the two repurposed push words.
+                out.update(direct_qp=int(qp), return_runs_1=row["rdma_packets"], return_runs_2=0,
+                           return_payload_bytes=row["cross_host_rdma_bytes"],
+                           return_max_post_gap_us=row["reuse_ticks"] / cycles if qp else 0,
+                           roce_submit_ticks_us=row["udma_issue_ticks"] / cycles if qp else 0,
+                           member_rows=row["members_pushed"], half_payload_bytes=row["same_host_peer_mte_bytes"],
+                           half_single=row["local_mte_bytes"], partial_spills=row["merged_returns"],
+                           mixed_owners=row["expert_read_bytes"] if qp else 0,
+                           incremental_steps=row["scatter_read_end_or_prefix_steps"],
+                           remote_member_last_submit_us=out["udma_last_submit_us"] if not qp else "",
+                           local_member_first_submit_us=out["udma_first_submit_us"] if not qp else "",
+                           first_local_fold_us=(row["partial_first_token"] - origin) / cycles
+                           if row["partial_first_token"] else "", helper_rows=0)
+                out["clos_bytes"] += out["half_payload_bytes"]
+                if qp:
+                    out["push_begin_us"] = out["push_end_us"] = ""
+                out["udma_first_submit_us"] = out["udma_last_submit_us"] = ""
+                out["expert_read_bytes"] = out["local_mte_bytes"] = out["merged_returns"] = 0
+                out["reuse_ticks_us"] = out["udma_issue_ticks_us"] = 0
+                yield out
+                continue
             if not dispatch and "udma_wqes" in fields:
                 scatter = role == "scatter"
                 # Scatter and remote reducers reuse the same trace words.
@@ -759,6 +782,11 @@ def combine_tails(path):
                        member_helper_ns_per_row=1000 * core_us / attempts if attempts else "",
                        member_helper_first_publish_us=edge(helpers, "helper_first_publish_us", min),
                        udma_wqes=total(rows, "udma_wqes"), udma_bytes=total(rows, "udma_bytes"))
+            if "partial_spills" in rows[0]:
+                for field in ("partial_spills", "incremental_steps", "member_rows", "partial_tokens",
+                              "half_single", "half_payload_bytes", "fm_bytes", "clos_bytes"):
+                    out[field] = total(rows, field)
+                out["first_local_fold_us"] = edge(rows, "first_local_fold_us", min)
             if "witness_sent" in rows[0]:
                 for field in ("witness_sent", "witness_escapes", "witness_received", "relay_frame_rows",
                               "remote_map_leads", "remote_prefix_reads", "lookahead_windows", "lookahead_hits",
