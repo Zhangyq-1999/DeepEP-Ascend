@@ -2,8 +2,8 @@
 
 **状态：`partial`（两机 runner 退出码均为 1，整体非零）**
 
-- 协议分支：`agent1/ep32-dispatch-stream-r53` @ `a2223f14becf83d5bb8a559bad194003bb74420b`
-- 协议文档：`tests/ubx/PROTOCOL_EP32_DISPATCH_STREAM_R53.md`
+- 协议分支：`agent1/ep32-dispatch-stream-r53` @ `a2223f14becf83d5bb8a559bad194003bb74420b`（实测提交）
+- 协议文档：`tests/ubx/PROTOCOL_EP32_DISPATCH_STREAM_R53.md`；分支后续提交 `56b75da` 仅把 BS512 Combine 目标收紧为 `<200.000 µs`，并明确按 `a2223f1` 开测/完成的结果继续有效、按实际 SHA 回传并按新目标计算差距、无需重跑
 - 实测 SHA：`a2223f14becf83d5bb8a559bad194003bb74420b`（两机一致）
 - run id：`12301150_8ahthjt3`；run tag：`ep32-dispatch-stream-r53-20261230T1150Z`
 - 归档：`tests/ubx/results/ep32-dispatch-stream-r53/a2223f14becf83d5bb8a559bad194003bb74420b/udma/ep32-dispatch-stream-r53-20261230T1150Z/`
@@ -38,7 +38,7 @@
 | 32 | Dispatch | **44.4266** | <36.417 | +8.0096 | FAIL | 42.9576 | 46.1740 | 3.2164 |
 | 32 | Combine | **44.3604** | <39.341 | +5.0194 | FAIL | 43.4572 | 45.4968 | 2.0396 |
 | 512 | Dispatch | **171.9859** | <203.713 | −31.7271 | **PASS** | 168.0048 | 176.8192 | 8.8144 |
-| 512 | Combine | 未产出 | <224.899 | — | FAIL（combine.check.0 挂起→aivec 超时） | — | — | — |
+| 512 | Combine | 未产出 | <200.000 | — | FAIL（combine.check.0 挂起→aivec 超时） | — | — | — |
 
 - D+C（同档两项真实串联且精度均通过）：BS1 = 73.5665 µs，BS32 = 88.7869 µs（BS512 无 Combine）。
 - stages 模式（仅供阶段定位，不参与达标判定）：BS1 D 41.5747 / C 42.5964；BS32 D 46.9767 / C 52.3443；BS512 D 182.2697 / C 未产出。
