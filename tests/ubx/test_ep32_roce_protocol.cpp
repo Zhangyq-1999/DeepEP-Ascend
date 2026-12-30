@@ -554,54 +554,35 @@ static void embeddedEpoch() {
     }
 }
 
-// Dispatch writes per-expert source prefixes. Check that splitting on
-// host boundaries preserves every physical row even with empty experts.
-template<unsigned Experts>
-static void checkHostSlices() {
-    struct Prefix {
-        unsigned ends[2 * Experts];
-        unsigned GetValue(unsigned i) const { assert(i < 2 * Experts); return ends[i]; }
-    } prefix{};
-    std::mt19937 rng(4096 + Experts);
-    for (unsigned sample = 0; sample < 192; ++sample) {
-        std::vector<unsigned> source;
-        unsigned counts[2]{};
-        for (unsigned i = 0; i < 2 * Experts; ++i) {
-            unsigned n = sample < 2 ? (i % 2 == sample ? 1024 : 0) :
-                         sample < 4 ? (i == sample ? 8192 : 0) :
-                         sample < 8 ? 0 : (rng() % 3 ? rng() % 384 : 0);
-            counts[i % 2] += n;
-            source.insert(source.end(), n, i % 2);
-            prefix.ends[i] = source.size();
-        }
-        for (unsigned host : {0U, 1U}) {
-            std::vector<unsigned> visits(source.size());
-            const unsigned lanes = 24U + rng() % 33;
-            const unsigned local = lanes - (lanes + 2) / 3;
-            for (unsigned lane = 0; lane < lanes; ++lane) {
-                for (unsigned h : {host ^ 1U, host}) {
-                    const unsigned workers = h == host ? local : lanes;
-                    const auto range = HostRows<Experts>(prefix, h, lane, workers, counts[h]);
-                    assert(range.begin <= range.end && range.end <= source.size());
-                    unsigned active = 0;
-                    for (unsigned i = range.begin; i < range.end; ++i) {
-                        if (source[i] != h) continue;
-                        ++visits[i];
-                        assert(visits[i] == 1);
-                        ++active;
+// Every physical input is read by one worker, regardless of expert skew.
+static void checkScatterStrips() {
+    for (unsigned workers = 24; workers <= 56; ++workers) {
+        const unsigned page = workers * 256;
+        for (unsigned rows : {0u, 1u, workers - 1, workers, workers + 1, workers * 64 - 1,
+                              workers * 64, workers * 64 + 1, 4096u, page - 1, page, page + 1, 32768u}) {
+            std::vector<unsigned> visits(rows);
+            for (unsigned first = 0; first < rows; first += page) {
+                const unsigned n = std::min(page, rows - first);
+                const unsigned strips = n > workers * 64 ? 4 : 1;
+                for (unsigned w = 0; w < workers; ++w) {
+                    for (unsigned j = 0; j < strips; ++j) {
+                        auto span = ScatterStrip(n, w, workers, j, strips);
+                        assert(span.begin <= span.end && span.end <= n);
+                        assert(span.end - span.begin <= 64);
+                        for (unsigned i = span.begin; i < span.end; ++i) {
+                            assert(i < (1u << 15));
+                            ++visits.at(first + i);
+                        }
                     }
-                    const auto expected = lane < workers ? Producer(counts[h], lane, workers) : Stripe{};
-                    assert(active == expected.end - expected.begin);
                 }
             }
-            for (unsigned v : visits) assert(v == 1);
+            for (unsigned count : visits) assert(count == 1);
         }
     }
 }
 
 int main() {
-    checkHostSlices<20>();
-    checkHostSlices<12>();
+    checkScatterStrips();
     shortTeam();
     embeddedEpoch();
     embeddedPairs();

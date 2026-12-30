@@ -141,20 +141,43 @@ __simt_vf__ __launch_bounds__(256) inline void UnpackJobs(__ubuf__ const uint32_
 }
 // MTE needs no peer directory or queue ownership. Each worker reads only
 // its contiguous row slice. The descriptor keeps source role, token and K.
-template <bool Permute>
 __simt_vf__ __launch_bounds__(256) inline void MteJobs(__ubuf__ const int32_t* triples,
-        __ubuf__ uint32_t* jobs, uint32_t n, uint32_t rank, uint32_t shift)
+        __ubuf__ uint32_t* jobs, uint32_t n, uint32_t rank)
 {
     for (uint32_t base = 0; base < n; base += 256U) {
         const uint32_t i = base + threadIdx.x;
-        const uint32_t row = Permute ? (i + shift < n ? i + shift : i + shift - n) : i;
-        const uint32_t owner = i < n ? triples[row * 3U] : rank;
+        const uint32_t owner = i < n ? triples[i * 3U] : rank;
         const uint32_t far = asc_ballot(((owner ^ rank) & 16U) != 0U);
         if (i >= n) continue;
         if (!(i & 31U)) jobs[n + i / 32U] = far;
-        jobs[i] = (Permute ? row << 17U : 0U) | ((owner & 7U) << 14U) | (((rank ^ owner) >> 3U) << 12U) |
-                  (uint32_t(triples[row * 3U + 1U]) << 3U) | uint32_t(triples[row * 3U + 2U]);
+        jobs[i] = ((owner & 7U) << 14U) | (((rank ^ owner) >> 3U) << 12U) |
+                  (uint32_t(triples[i * 3U + 1U]) << 3U) | uint32_t(triples[i * 3U + 2U]);
     }
+}
+
+// A strip owns at most 64 physical rows. Its descriptor contains the
+// page-relative first row and the number of valid entries, excluding pad.
+__simt_vf__ __launch_bounds__(256) inline void ScatterJobs(__ubuf__ const int32_t* triples,
+        __ubuf__ uint32_t* jobs, uint32_t rank, uint32_t phase,
+        uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    const uint32_t i = threadIdx.x;
+    const uint32_t strip = (i & 128U) ? ((i & 64U) ? d : c) : ((i & 64U) ? b : a);
+    const uint32_t n = strip & 255U, lane = i & 63U;
+    const uint32_t offset = lane + ((n * phase) >> 3U);
+    const uint32_t row = offset < n ? offset : offset - n;
+    const uint32_t pos = ((i & ~63U) + row) * 3U;
+    const uint32_t owner = lane < n ? uint32_t(triples[pos]) : rank;
+    const uint32_t far = asc_ballot(((owner ^ rank) & 16U) != 0U);
+    if (!(i & 31U)) {
+        const uint32_t left = n > lane ? n - lane : 0U;
+        const uint32_t valid = left >= 32U ? ~0U : (1U << left) - 1U;
+        jobs[256U + i / 32U] = far;
+        jobs[264U + i / 32U] = valid & ~far;
+    }
+    if (lane < n)
+        jobs[i] = (((strip >> 8U) + row) << 17U) | ((owner & 7U) << 14U) |
+                  (((rank ^ owner) >> 3U) << 12U) | (uint32_t(triples[pos + 1U]) << 3U) | uint32_t(triples[pos + 2U]);
 }
 
 // Each bit represents one real source row on this lane. Construct masks
@@ -783,8 +806,8 @@ class PairedReduce {
             DataCopyPad(table, triples[first * 3U], {1U, n * 12U, 0U, 0U, 0U}, {false, 0U, 0U, 0});
             if (n > 8U) {
                 Fence<HardEvent::MTE2_V>();
-                asc_vf_call<MteJobs<false>>(dim3(256), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
-                                     reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), n, rank_, 0U);
+                asc_vf_call<MteJobs>(dim3(256), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+                                     reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), n, rank_);
                 Fence<HardEvent::V_S>();
             } else Fence<HardEvent::MTE2_S>();
             p_->Mark(trace::index_end);
@@ -3048,14 +3071,12 @@ class PairedReduce {
     static constexpr uint32_t kept = (arenaBytes - sumBase) / sumBytes;
     static_assert(kept >= 2U && pendingBase + 32U * 4U <= sqBase && statusBase + 256U <= sumBase);
     static constexpr uint32_t halfBit = 256U, peerBit = 512U;
-    static constexpr uint64_t savedBase = L::member;
-    static constexpr uint64_t partialBase = savedBase + 4ULL * L::rows * 2U * L::raw;
+    static constexpr uint64_t partialBase = L::member;
     static_assert(partialBase + 2ULL * L::rows * L::frameStride <= L::memberFlag);
     static_assert(probeBase + 2U * pagePitch <= planBase && planBase + planSpan * 2 <= pendingBase);
     static constexpr uint32_t listMax = 32U;
     static_assert(listMax * 64U <= planSpan && planBase + 2U * planSpan <= pendingBase);
     static_assert(5U * packetPitch + rawBytes <= probeBase && 16U * 128U <= statusBase - sqBase);
-    uint32_t spillLive_ = 0U;
     uint32_t outputTurn_ = 0U, outputLive_ = 0U, readTurn_ = 0U, readLive_ = 0U;
     __aicore__ inline LocalTensor<uint8_t> WireSlot(uint32_t slot) { return ub_[slot * packetPitch]; }
     __aicore__ inline uint32_t WireLength(uint32_t s)
@@ -3095,21 +3116,30 @@ class PairedReduce {
         }
     }
     static constexpr uint32_t tileRows = 64U;
-    static constexpr uint32_t tileBytes = 12U * tileRows;
-    static constexpr uint32_t workBase = sumBase + 2U * tileBytes;
-    static constexpr uint32_t boundsBase = workBase + 640U;
-    static_assert(boundsBase + Experts / 4U <= arenaBytes);
+    static constexpr uint32_t pageRows = 4U * tileRows;
+    static constexpr uint32_t workBase = sumBase + 2U * pageRows * 12U;
+    static_assert(workBase + (pageRows + 16U) * 4U <= arenaBytes);
 
-    __aicore__ inline uint32_t MinRows(wire::Stripe part)
+    __aicore__ inline void ReadSlice(uint32_t start, uint32_t n, uint32_t segment)
     {
-        const uint32_t n = part.end - part.begin;
-        return n < tileRows ? n : tileRows;
-    }
-    __aicore__ inline void ReadSlice(uint32_t start, uint32_t n, uint32_t page)
-    {
-        DataCopyPad(ub_[sumBase + page * tileBytes], UbxTransport::Tensor(triples_ + 12U * start),
+        DataCopyPad(ub_[sumBase + segment * tileRows * 12U], UbxTransport::Tensor(triples_ + 12U * start),
                     DataCopyExtParams{1U, n * 12U, 0U, 0U, 0U},
                     DataCopyPadExtParams<uint8_t>{false, 0U, 0U, 0U});
+    }
+    struct Page {
+        uint32_t strip[4];
+        uint32_t count;
+    };
+    __aicore__ inline void ReadPage(Page& p, uint32_t start, uint32_t n, uint32_t worker,
+                                   uint32_t team, uint32_t page)
+    {
+        p.count = n > team * tileRows ? 4U : 1U;
+        for (uint32_t j = 0U; j < p.count; ++j) {
+            const auto span = wire::ScatterStrip(n, worker, team, j, p.count);
+            const uint32_t rows = span.end - span.begin;
+            p.strip[j] = (span.begin << 8U) | rows;
+            if (rows) ReadSlice(start + span.begin, rows, page * 4U + j);
+        }
     }
     __aicore__ inline void EncodeNext(LocalTensor<uint32_t> targets, uint32_t& encoded, uint32_t& sent)
     {
@@ -3149,103 +3179,48 @@ class PairedReduce {
     }
     __aicore__ inline void WireScatter(uint32_t rows, uint32_t worker, uint32_t team)
     {
-        constexpr uint32_t localExperts = Experts / 32U;
-        const bool dense = rows > team * localExperts;
-        auto first = wire::Producer(rows, worker, team);
-        if (!dense && first.begin == first.end) return;
+        const auto first = wire::Producer(rows, worker, team);
+        if (first.begin == first.end) return;
         p_->Mark(prof::push_begin);
-        if (!dense && first.end == first.begin + 1U) {
+        if (first.end == first.begin + 1U) {
             SendOneRow(first.begin);
             return;
         }
-        wire::Stripe second{0U, 0U};
-        if (dense) {
-            // Only the last inclusive count of each 16-rank half is needed.
-            // The same absolute expert-major prefix drives Dispatch expansion.
-            auto ends = ub_[boundsBase].template ReinterpretCast<uint32_t>();
-            GlobalTensor<uint32_t> counts;
-            counts.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(counts_));
-            DataCopyPad<uint32_t, PaddingMode::Compact>(ends, counts[15U],
-                DataCopyExtParams{uint16_t(2U * localExperts), 4U, 60U, 0U, 0U},
-                DataCopyPadExtParams<uint32_t>{false, 0U, 0U, 0U});
-            Fence<HardEvent::MTE2_S>();
-            uint32_t upper = 0U;
-            for (uint32_t e = 0U; e < localExperts; ++e)
-                upper += ends.GetValue(2U * e + 1U) - ends.GetValue(2U * e);
-            const uint32_t host = rank_ >> 4U;
-            const uint32_t far = host ? rows - upper : upper;
-            first = wire::HostRows<localExperts>(ends, host ^ 1U, worker, team, far);
-            if (first.begin < first.end)
-                ReadSlice(first.begin, MinRows(first), 0U);
-            // Release a third of the senders after the inter-host work.
-            second = wire::HostRows<localExperts>(ends, host, worker, team - (team + 2U) / 3U, rows - far);
-        }
-        auto part = first;
-        bool remote = true;
-        if (part.begin == part.end) {
-            part = second;
-            remote = false;
-            if (part.begin == part.end) return;
-        }
-        if (!dense || !remote) ReadSlice(part.begin, MinRows(part), 0U);
+        const uint32_t span = team * pageRows;
+        Page page{};
+        ReadPage(page, 0U, rows < span ? rows : span, worker, team, 0U);
+        auto jobs = ub_[workBase].template ReinterpretCast<uint32_t>();
         auto targets = status_[32U];
         uint32_t launched = 0U, packed = 0U, sent = 0U;
-        for (uint32_t page = 0U; part.begin < part.end; ++page) {
-            const uint32_t start = part.begin, n = MinRows(part);
-            auto jobs = ub_[workBase + (page & 1U) * 320U].template ReinterpretCast<uint32_t>();
-            auto table = ub_[sumBase + (page & 1U) * tileBytes].template ReinterpretCast<int32_t>();
-            const bool selectFar = remote;
-            part.begin += n;
-            if (remote && part.begin == part.end) {
-                part = second;
-                remote = false;
+        for (uint32_t start = 0U, bank = 0U; start < rows; start += span, bank ^= 1U) {
+            auto table = ub_[sumBase + bank * pageRows * 12U].template ReinterpretCast<int32_t>();
+            const uint32_t threads = tileRows * page.count;
+            // The encoder can have an input in flight on any of events 0..2.
+            UbxTransport::Sync<HardEvent::MTE2_V>(slots);
+            asc_vf_call<ScatterJobs>(dim3(threads), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
+                reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), rank_, (worker + rank_) & 7U,
+                page.strip[0], page.strip[1], page.strip[2], page.strip[3]);
+            if (start + span < rows) {
+                const uint32_t next = rows - start - span;
+                ReadPage(page, start + span, next < span ? next : span, worker, team, bank ^ 1U);
             }
-            if (n > 8U) {
-                const uint32_t shift = (n * ((worker + rank_) & 7U)) >> 3U;
-                // Page changes can leave one expert DMA pending on events 0..slots-1.
-                // Give the routing page its own event without draining the encoder.
-                UbxTransport::Sync<HardEvent::MTE2_V>(slots);
-                asc_vf_call<MteJobs<true>>(dim3(tileRows), reinterpret_cast<__ubuf__ const int32_t*>(table.GetPhyAddr()),
-                    reinterpret_cast<__ubuf__ uint32_t*>(jobs.GetPhyAddr()), n, rank_, shift);
-            } else Fence<HardEvent::MTE2_S>();
-            if (part.begin < part.end) {
-                if (page) Fence<HardEvent::S_MTE2>();
-                ReadSlice(part.begin, MinRows(part), (page + 1U) & 1U);
-            }
-            if (n > 8U) Fence<HardEvent::V_S>();
-            const uint32_t words = (n + 31U) / 32U;
-            uint32_t cursor = dense && !selectFar ? words : 0U;
-            const uint32_t stop = dense && selectFar ? words : 2U * words;
-            uint32_t bits = 0U;
-            for (uint32_t i = 0U; i < n; ++i) {
-                uint32_t row = i, job;
-                if (n > 8U) {
-                    while (!bits && cursor < stop) {
-                        const bool local = cursor >= words;
-                        const uint32_t w = local ? cursor - words : cursor;
-                        bits = jobs.GetValue(n + w);
-                        if (local) bits = ~bits & (w + 1U == words ? UINT32_MAX >> ((0U - n) & 31U) : UINT32_MAX);
-                        ++cursor;
-                    }
-                    if (!bits) break;
-                    const uint32_t word = (cursor <= words ? cursor : cursor - words) - 1U;
-                    job = jobs.GetValue(word * 32U + __builtin_ctz(bits));
-                    bits &= bits - 1U;
-                    row = job >> 17U;
-                    job &= 0x1ffffU;
-                } else {
-                    const uint32_t src = table.GetValue(3U * row);
-                    if (dense && bool((src ^ rank_) & 16U) != selectFar) continue;
-                    job = RowTarget(table, row, src);
+            Fence<HardEvent::V_S>();
+            const uint32_t words = threads / 32U;
+            for (uint32_t w = 0U; w < 2U * words; ++w) {
+                const uint32_t index = w < words ? w : w - words;
+                const uint32_t off = w < words ? 256U : 264U;
+                for (uint32_t bits = jobs.GetValue(off + index); bits; bits &= bits - 1U) {
+                    const uint32_t entry = jobs.GetValue(index * 32U + __builtin_ctz(bits));
+                    const uint32_t row = entry >> 17U, job = entry & 0x1ffffU;
+                    const uint32_t s = launched % slots;
+                    if (launched >= slots) WaitFlag<HardEvent::V_MTE2>(s);
+                    p_->First(prof::expert_first_read);
+                    DataCopy(WireSlot(slots + s), UbxTransport::Tensor(expert_ + uint64_t(start + row) * rawBytes), rawBytes);
+                    SetFlag<HardEvent::MTE2_V>(s);
+                    targets.SetValue(s, job);
+                    ++launched;
+                    if (launched - packed >= 2U) EncodeNext(targets, packed, sent);
                 }
-                const uint32_t s = launched % slots;
-                if (launched >= slots) WaitFlag<HardEvent::V_MTE2>(s);
-                p_->First(prof::expert_first_read);
-                DataCopy(WireSlot(slots + s), UbxTransport::Tensor(expert_ + uint64_t(start + row) * rawBytes), rawBytes);
-                SetFlag<HardEvent::MTE2_V>(s);
-                targets.SetValue(s, job);
-                ++launched;
-                if (launched - packed >= 2U) EncodeNext(targets, packed, sent);
             }
         }
         if (launched != packed) EncodeNext(targets, packed, sent);
@@ -3299,21 +3274,25 @@ class PairedReduce {
     {
         const uint32_t t = task & 511U, role = (task >> 9U) & 3U;
         const auto flags = FlagPage(page);
+        // Pack just the requested K slots in ascending order. Each produces
+        // one 32-bit bitmap even when fewer than 32 frames are present.
+        uint32_t used = 0U;
         for (uint32_t bits = (task >> 11U) & 1023U; bits; bits &= bits - 1U) {
             const uint32_t k = __builtin_ctz(bits);
             GlobalTensor<uint64_t> in;
             in.SetGlobalBuffer(reinterpret_cast<__gm__ uint64_t*>(args_->peerMems[rank_] + bank_ + Inbox(role,t,k) + 504U));
             in.SetL2CacheHint(CacheMode::CACHE_MODE_DISABLE);
-            DataCopyPad<uint64_t, PaddingMode::Compact>(flags[k * 32U], in,
+            DataCopyPad<uint64_t, PaddingMode::Compact>(flags[used], in,
                 DataCopyExtParams{uint16_t(rawFrames), 8U, 504U, 0U, 0U},
                 DataCopyPadExtParams<uint64_t>{false, 0U, 0U, 0U});
+            used += 32U;
         }
         // Compare this page before the scalar consumer reaches it. Each
         // page owns a separate bitmap and completion event.
         SetFlag<HardEvent::MTE2_V>(page + 4U);
         WaitFlag<HardEvent::MTE2_V>(page + 4U);
         auto matches = ub_[probeBase + page * pagePitch + 2560U];
-        Compares(matches, flags, (uint64_t(~epoch_) << 32U) | epoch_, CMPMODE::EQ, 320U);
+        Compares(matches, flags, (uint64_t(~epoch_) << 32U) | epoch_, CMPMODE::EQ, used);
         SetFlag<HardEvent::V_S>(page + 4U);
     }
     __aicore__ inline uint32_t WireReady(uint32_t task, uint32_t page, uint32_t& sizes, uint32_t& high)
@@ -3322,13 +3301,13 @@ class PairedReduce {
         auto flags = FlagPage(page);
         auto matches = ub_[probeBase + page * pagePitch + 2560U];
         WaitFlag<HardEvent::V_S>(page + 4U);
-        uint32_t ready = 0U;
+        uint32_t ready = 0U, index = 0U;
         for (uint32_t bits = remaining; bits; bits &= bits - 1U) {
             const uint32_t k = __builtin_ctz(bits);
-            const uint64_t word = flags.GetValue(32U * k);
+            const uint64_t word = flags.GetValue(32U * index);
             const uint32_t n = uint32_t(word >> 32U) ^ ~epoch_;
             if (uint32_t(word) != epoch_ || n < WaveCodec::firstFrame || n > rawFrames) break;
-            const uint32_t seen = matches.template ReinterpretCast<uint32_t>().GetValue(k);
+            const uint32_t seen = matches.template ReinterpretCast<uint32_t>().GetValue(index++);
             const uint32_t mask = (1U << n) - 2U;
             if ((seen & mask) != mask) break;
             ready |= 1U << k;
@@ -3419,7 +3398,7 @@ class PairedReduce {
     // K order is fixed. Task state changes only for a consumed prefix.
     // A one-contribution subtotal keeps the exact original BF16 and gate.
     __aicore__ __attribute__((noinline)) void ConsumeTask(uint32_t task, uint32_t take,
-            uint32_t lo, uint32_t hi, bool resident)
+            uint32_t lo, uint32_t hi, uint32_t index)
     {
         const uint32_t t = task & 511U, role = (task >> 9U) & 3U;
         const uint32_t remaining = (task >> 11U) & 1023U;
@@ -3446,27 +3425,19 @@ class PairedReduce {
         if (role && Single(initial)) {
             if (role & 1U) p_->Add(prof::local_mte_bytes);
             const uint32_t k = __builtin_ctz(initial), n = WireSize(k, lo, hi);
-            RetirePacket(outputTurn_);
-            UbxTransport::Sync<HardEvent::V_MTE2>(7U);
+            if (outputLive_ & (1U << outputTurn_)) {
+                WaitFlag<HardEvent::MTE3_V>(outputTurn_ + 3U);
+                UbxTransport::Sync<HardEvent::V_MTE2>(7U);
+            }
             DataCopy(WireSlot(3U + outputTurn_), Payload(rank_, Inbox(role,t,k)), n * 512U);
             AfterInputIssue(role, done, start);
             Fence<HardEvent::MTE2_MTE3>();
             Deliver(role, t, n);
             return;
         }
-        const uint32_t index = resident ? ((task >> 21U) & 31U) : ((task >> 21U) & 1U);
         auto acc = ub_[sumBase + index * sumBytes];
-        if (!resident && (spillLive_ & (1U << index))) {
-            WaitFlag<HardEvent::MTE3_V>(index + 5U);
-            spillLive_ &= ~(1U << index);
-        }
-        const uint64_t spill = savedBase + uint64_t(role * 512U + t) * sumBytes;
         const uint32_t dst = role ? 5U : 3U + outputTurn_;
         auto result = WireSlot(dst);
-        if (!fresh && !resident) {
-            UbxTransport::Sync<HardEvent::V_MTE2>(7U);
-            DataCopy(acc, Payload(rank_, spill), sumBytes);
-        }
         uint32_t ahead = take;
         for (uint32_t depth = 0U; depth < 2U && ahead; ++depth) {
             ReadContribution(role, t, ahead, lo, hi, readTurn_ + depth);
@@ -3529,16 +3500,7 @@ class PairedReduce {
             }
             fresh = false;
         }
-        if (!done) {
-            if (!resident) {
-                p_->Add(prof::merged_returns);
-                Fence<HardEvent::V_MTE3>();
-                DataCopy(Payload(rank_, spill), acc, sumBytes);
-                SetFlag<HardEvent::MTE3_V>(index + 5U);
-                spillLive_ |= 1U << index;
-            }
-            return;
-        }
+        if (!done) return;
         if (role) {
             RetirePacket(outputTurn_);
             PipeBarrier<PIPE_V>();
@@ -3581,14 +3543,14 @@ class PairedReduce {
     __aicore__ __attribute__((noinline)) void ProgressWire(uint32_t count)
     {
         auto pending = Waiting();
-        // The original task index never changes during compaction. In a
-        // long list only slots 0 and 1 are needed for spill ping-pong.
+        // Keep a private UB sum for every short-list task. On a long list
+        // reserve the last sum for complete rows and the rest for the first
+        // cross-host owners. Compaction never changes the original index.
         const bool fits = count <= kept;
         uint32_t singleton = count == 1U ? pending.GetValue(0U) : 0U;
         while (count) {
             const uint32_t depth = count < 2U ? 1U : 2U;
             uint32_t left = 0U;
-            bool spilled = false;
             for (uint32_t i = 0U; i < depth; ++i)
                 ProbeWire(count == 1U ? singleton : pending.GetValue(i), i);
             for (uint32_t i = 0U; i < count; ++i) {
@@ -3608,12 +3570,12 @@ class PairedReduce {
                     Fence<HardEvent::S_MTE2>();
                     ProbeWire(pending.GetValue(i + depth), page);
                 }
-                const uint32_t slot = (task >> 21U) & 31U;
-                const bool resident = fits || (slot >= 2U && slot < kept);
-                const bool advance = take && (resident || !(role & 1U) || take == mask);
+                const uint32_t row = task >> 26U;
+                const bool resident = fits || (role == 2U && row < kept - 1U);
+                const bool advance = take && (resident || take == mask);
                 if (advance) {
-                    ConsumeTask(task, take, lo, hi, resident);
-                    spilled |= !resident && take != mask;
+                    const uint32_t index = fits ? (task >> 21U) & 31U : resident ? row : kept - 1U;
+                    ConsumeTask(task, take, lo, hi, index);
                 } else if (pendingReturn_) {
                     IssueReturn();
                 }
@@ -3625,15 +3587,7 @@ class PairedReduce {
                 }
             }
             if (pendingReturn_) IssueReturn();
-            if (left) {
-                if (spilled) {
-                    for (uint32_t bits = spillLive_; bits; bits &= bits - 1U)
-                        WaitFlag<HardEvent::MTE3_V>(uint32_t(__builtin_ctz(bits)) + 5U);
-                    spillLive_ = 0U;
-                    Fence<HardEvent::MTE3_MTE2>();
-                }
-                Fence<HardEvent::S_MTE2>();
-            }
+            if (left) Fence<HardEvent::S_MTE2>();
             if (left == 1U && count > 1U) singleton = pending.GetValue(0U);
             count = left;
         }

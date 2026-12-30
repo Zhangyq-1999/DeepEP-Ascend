@@ -33,26 +33,13 @@ constexpr __aicore__ __forceinline__ Stripe Producer(uint32_t b, uint32_t i, uin
     const uint32_t begin = i * (b / n) + (i < extra ? i : extra);
     return {begin, begin + b / n + (i < extra ? 1U : 0U)};
 }
-// One cumulative count per (expert, source host). A slice starts and
-// ends on a physical row of its host. Holes between experts are filtered
-// using the source rank in the existing triple. Empty hosts own no rows.
-template <uint32_t LocalExperts, class Prefix>
-__aicore__ __forceinline__ Stripe HostRows(Prefix ends, uint32_t host, uint32_t worker,
-                                          uint32_t lanes, uint32_t rows)
+// Rotate alternate strips by half a team so neighbouring experts do not
+// leave a single worker with most of the cross-host contributions.
+constexpr __aicore__ __forceinline__ Stripe ScatterStrip(uint32_t rows, uint32_t worker,
+                                                       uint32_t team, uint32_t strip, uint32_t strips)
 {
-    if (worker >= lanes) return {0U, 0U};
-    const auto slice = Producer(rows, worker, lanes);
-    if (slice.begin == slice.end) return {0U, 0U};
-    uint32_t base = 0U, first = 0U;
-    for (uint32_t e = 0; e < LocalExperts; ++e) {
-        const uint32_t index = 2U * e + host;
-        const uint32_t start = index ? ends.GetValue(index - 1U) : 0U;
-        const uint32_t limit = base + ends.GetValue(index) - start;
-        if (base <= slice.begin && slice.begin < limit) first = start + slice.begin - base;
-        if (slice.end <= limit) return {first, start + slice.end - base};
-        base = limit;
-    }
-    return {0U, 0U};
+    const uint32_t lane = (strip & 1U) ? (worker + team / 2U) % team : worker;
+    return Producer(rows, strip * team + lane, strips * team);
 }
 // Six quantizers feed each paired QP. Keep logical rows consecutive per
 // producer for the expert ordinal histogram. Store their three fragments in
