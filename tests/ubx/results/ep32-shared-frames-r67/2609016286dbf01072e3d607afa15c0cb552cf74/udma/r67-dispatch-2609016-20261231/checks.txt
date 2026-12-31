@@ -1,0 +1,15 @@
+source_commit=2609016286dbf01072e3d607afa15c0cb552cf74
+source_branch=agent1/ep32-shared-frames-r67
+result_tag=r67-dispatch-2609016-20261231
+world_size=32 (2x16 ubx1+ubx2)
+requested_BS=32,64,128
+operations_requested=dispatch (dispatch-only per user request; combine skipped)
+result_count=0 correctness_passed=0
+failed_case=BS32 phase=dispatch.check failed_rank_count=32
+failure_error=device error type 3 code 507035; aivec errcode 95 MTE invalid GM address/cross-device timeout; retCode=0x31
+cases_BS64,BS128=not_run
+loaded_rank_files=32 (expected 32)
+progress_rank_files=32 (expected 32)
+jit_headers_verified=true on both nodes
+node0_lock_status=START node=0 at=2026-12-31T13:35:51+08:00 ino_before=66309:173015098 | LOCKED n0_1798697594112233998_338114 at=2026-12-31T14:13:14+08:00 ino=66309:173015098 | LAUNCH n0_1798697594112233998_338114 at=2026-12-31T14:13:24+08:00 | NODE_DONE rc=1 at=2026-12-31T14:16:48+08:00 | RELEASE at=2026-12-31T14:16:54+08:00 ino_after=66309:173015098 ino_changed=no
+node1_lock_status=START node=1 at=2026-12-31T13:35:51+08:00 ino_before=66307:159913091 | LOCKED n1_1798697594238278612_1082018 at=2026-12-31T14:13:14+08:00 ino=66307:159913091 | LAUNCH n1_1798697594238278612_1082018 at=2026-12-31T14:13:26+08:00 | NODE_DONE rc=1 at=2026-12-31T14:16:46+08:00 | RELEASE at=2026-12-31T14:16:57+08:00 ino_after=66307:159913091 ino_changed=no

@@ -1,0 +1,4 @@
+case_id,BS,H,experts,topk,status,phase,failed_rank_count,dispatch_mean_us
+0,32,4096,640,8,failed,dispatch.check,32,
+1,64,4096,640,8,not_run,,,
+2,128,4096,640,8,not_run,,,
