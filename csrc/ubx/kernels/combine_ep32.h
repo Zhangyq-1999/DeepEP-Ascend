@@ -3323,7 +3323,7 @@ class PairedReduce {
     {
         return ub_[probeBase + page * pagePitch].template ReinterpretCast<uint64_t>();
     }
-    __aicore__ inline void ProbeWire(uint32_t task, uint32_t page)
+    __aicore__ inline uint32_t ReadProbe(uint32_t task, uint32_t page)
     {
         const uint32_t t = task & 511U, role = (task >> 9U) & 3U;
         const auto flags = FlagPage(page);
@@ -3340,9 +3340,12 @@ class PairedReduce {
                 DataCopyPadExtParams<uint64_t>{false, 0U, 0U, 0U});
             used += 32U;
         }
-        // Compare this page before the scalar consumer reaches it. Each
-        // page owns a separate bitmap and completion event.
         SetFlag<HardEvent::MTE2_V>(page + 4U);
+        return used;
+    }
+    __aicore__ inline void MatchProbe(uint32_t used, uint32_t page)
+    {
+        auto flags = FlagPage(page);
         WaitFlag<HardEvent::MTE2_V>(page + 4U);
         auto matches = ub_[probeBase + page * pagePitch + 2560U];
         Compares(matches, flags, (uint64_t(~epoch_) << 32U) | epoch_, CMPMODE::EQ, used);
@@ -3460,7 +3463,7 @@ class PairedReduce {
     // K order is fixed. Task state changes only for a consumed prefix.
     // A one-contribution subtotal keeps the exact original BF16 and gate.
     __aicore__ __attribute__((noinline)) void ConsumeTask(uint32_t task, uint32_t take,
-            uint32_t lo, uint32_t hi, uint32_t index)
+            uint32_t lo, uint32_t hi, uint32_t index, bool probeNext)
     {
         const uint32_t t = task & 511U, role = (task >> 9U) & 3U;
         const uint32_t remaining = (task >> 11U) & 1023U;
@@ -3509,6 +3512,13 @@ class PairedReduce {
             ahead &= ahead - 1U;
         }
         AfterInputIssue(role, done, start);
+        // Page zero is retired for a singleton. Fetch only the unconsumed
+        // suffix behind the payload reads, without delaying the current VF.
+        if (probeNext) {
+            Fence<HardEvent::S_MTE2>();
+            ReadProbe(task ^ (take << 11U), 0U);
+            if constexpr (Profile) p_->Add(prof::route_wait_ticks, 1ULL << 48U);
+        }
         if ((!role || raw) && done) RetirePacket(outputTurn_);
         auto* sum = reinterpret_cast<__ubuf__ float*>(Ptr(acc));
         auto* out = reinterpret_cast<__ubuf__ uint16_t*>(Ptr(result));
@@ -3627,11 +3637,17 @@ class PairedReduce {
         // cross-host owners. Compaction never changes the original index.
         const bool fits = count <= kept;
         uint32_t singleton = count == 1U ? pending.GetValue(0U) : 0U;
+        bool prefetched = false;
         while (count) {
             const uint32_t depth = count < 2U ? 1U : 2U;
             uint32_t left = 0U;
-            for (uint32_t i = 0U; i < depth; ++i)
-                ProbeWire(count == 1U ? singleton : pending.GetValue(i), i);
+            if (prefetched) {
+                MatchProbe(32U * __builtin_popcount((singleton >> 11U) & 1023U), 0U);
+                prefetched = false;
+            } else {
+                for (uint32_t i = 0U; i < depth; ++i)
+                    MatchProbe(ReadProbe(count == 1U ? singleton : pending.GetValue(i), i), i);
+            }
             for (uint32_t i = 0U; i < count; ++i) {
                 const uint32_t task = count == 1U ? singleton : pending.GetValue(i), page = i & 1U;
                 const uint32_t mask = (task >> 11U) & 1023U;
@@ -3647,14 +3663,15 @@ class PairedReduce {
                 p_->Elapsed(role ? prof::member_poll_ticks : prof::final_poll_ticks, start);
                 if (i + depth < count) {
                     Fence<HardEvent::S_MTE2>();
-                    ProbeWire(pending.GetValue(i + depth), page);
+                    MatchProbe(ReadProbe(pending.GetValue(i + depth), page), page);
                 }
                 const uint32_t row = task >> 26U;
                 const bool resident = fits || (role == 2U && row < kept - 1U);
                 const bool advance = take && (resident || take == mask);
                 if (advance) {
                     const uint32_t index = fits ? (task >> 21U) & 31U : resident ? row : kept - 1U;
-                    ConsumeTask(task, take, lo, hi, index);
+                    prefetched = count == 1U && take != mask && lengths_[role] <= 32U;
+                    ConsumeTask(task, take, lo, hi, index, prefetched);
                 } else if (pendingReturn_) {
                     IssueReturn();
                 }
@@ -3666,7 +3683,7 @@ class PairedReduce {
                 }
             }
             if (pendingReturn_) IssueReturn();
-            if (left) Fence<HardEvent::S_MTE2>();
+            if (left && !prefetched) Fence<HardEvent::S_MTE2>();
             if (left == 1U && count > 1U) singleton = pending.GetValue(0U);
             count = left;
         }

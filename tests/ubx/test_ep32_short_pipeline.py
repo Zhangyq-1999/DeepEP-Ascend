@@ -829,3 +829,90 @@ def test_paired_receiver_observations(monkeypatch):
     a, b, c, d = report(None)
     assert a["paired_last_observed_us"] == 13 and d["paired_output_done_us"] == 11
     assert b["paired_last_observed_us"] == c["paired_output_done_us"] == ""
+
+
+def test_folded_suffix_pipeline(tmp_path):
+    """Replay the device scheduler with delayed K slots and track the two flag pages."""
+    cxx = shutil.which("c++")
+    if not cxx:
+        pytest.skip("Requires C++17")
+    source = (Path(__file__).resolve().parents[2] / "csrc/ubx/kernels/combine_ep32.h").read_text()
+    start = source.index("void ProgressWire(uint32_t count)")
+    body = source[start:source.index("\n    }", start) + 6]
+    model = r"""
+#include <cassert>
+#include <cstdint>
+#include <random>
+enum class HardEvent { S_MTE2 };
+template<HardEvent> void Fence() {}
+namespace prof { enum {member_poll_ticks,final_poll_ticks}; }
+struct Timer {
+    uint64_t Clock() { return 0; }
+    void Elapsed(int, uint64_t) {}
+    void First(int) {}
+    void Add(int,int=1) {}
+};
+namespace prof { enum {final_end1,final_end2,final_end3}; }
+struct State {
+    static constexpr bool Profile=false;
+    static constexpr unsigned kept=9;
+    uint32_t bs_=0, pendingReturn_=0, lengths_[4]{};
+    Timer clock, *p_=&clock;
+    uint32_t entries[32]{}, left[32]{}, page[2]{}, status[2]{}, probes[32]{}, early=0;
+    struct List {
+        uint32_t* e;
+        uint32_t GetValue(unsigned i){ assert(i<32); return e[i]; }
+        void SetValue(unsigned i,uint32_t t){ assert(i<32); e[i]=t; }
+    };
+    List Waiting(){return {entries};}
+    void IssueReturn(){assert(false);}
+    uint32_t ReadProbe(uint32_t task, unsigned i){
+        assert(i<2 && !status[i] && left[task&511]==((task>>11)&1023));
+        status[i]=1; page[i]=task;
+        return __builtin_popcount(left[task&511])*32;
+    }
+    void MatchProbe(unsigned n,unsigned i){
+        assert(status[i]==1 && n==32*__builtin_popcount((page[i]>>11)&1023));
+        status[i]=2;
+    }
+    uint32_t WireReady(uint32_t task,unsigned i,uint32_t&,uint32_t&){
+        assert(status[i]==2 && page[i]==task);
+        status[i]=0;
+        unsigned j=task&511, mask=left[j], n=++probes[j];
+        assert(n<=12 && mask);
+        return n==1 ? 0U : mask & ((1U<<n)-1U);
+    }
+    void ConsumeTask(uint32_t task,uint32_t take,uint32_t,uint32_t,uint32_t index,bool prefetch){
+        unsigned j=task&511;
+        assert(take && (left[j]&take)==take && index<kept);
+        left[j]^=take;
+        if(prefetch){
+            assert(left[j] && lengths_[(task>>9)&3]<=32);
+            ++early;
+            ReadProbe(task^(take<<11),0);
+        }
+    }
+""" + body + r"""
+};
+int main(){
+    std::mt19937 rng(64);
+    for(unsigned n=0;n<=32;++n) for(unsigned trial=0;trial<128;++trial){
+        State s;
+        for(auto& b:s.lengths_) b=trial%2?512:32;
+        for(unsigned j=0;j<n;++j){
+            s.left[j]=trial<2?1023:1+rng()%1023;
+            s.entries[j]=j|((rng()%4)<<9)|(s.left[j]<<11)|(j<<21)|(j<<26);
+        }
+        s.ProgressWire(n);
+        assert(!s.status[0] && !s.status[1]);
+        for(auto mask:s.left) assert(!mask);
+        if(trial%2) assert(!s.early);
+        if(!trial && n==1) assert(s.early);
+    }
+}
+"""
+    src = tmp_path / "suffix.cpp"
+    exe = tmp_path / "suffix"
+    src.write_text(model)
+    subprocess.run([cxx, "-std=c++17", "-O2", str(src), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

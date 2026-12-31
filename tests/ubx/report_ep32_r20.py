@@ -502,7 +502,8 @@ def core_rows(path, operation, batch, tail, posts=None):
                     out["expert_first_read_us"] = (read - origin) / cycles if read else ""
                     word = row["route_wait_ticks"]
                     out.update(fused_pairs=word & 65535, single_inputs=(word >> 16) & 65535,
-                               posts_after_prefetch=word >> 32, route_wait_ticks_us=0,
+                               posts_after_prefetch=(word >> 32) & 65535, suffix_prefetches=word >> 48,
+                               route_wait_ticks_us=0,
                                local_half_begin_us=out["member_ready_first_us"],
                                local_half_end_us=out["member_ready_last_us"])
                     out["member_ready_first_us"] = out["member_ready_last_us"] = ""
@@ -844,7 +845,7 @@ def local_combine_tails(path):
                        member_helper_first_publish_us=edge(helpers, "helper_first_publish_us", min),
                        udma_wqes=total(rows, "udma_wqes"), udma_bytes=total(rows, "udma_bytes"))
             if "fused_pairs" in rows[0]:
-                for field in ("fused_pairs", "single_inputs", "posts_after_prefetch"):
+                for field in ("fused_pairs", "single_inputs", "posts_after_prefetch", "suffix_prefetches"):
                     out[field] = total(rows, field)
                 out["local_half_begin_us"] = edge(rows, "local_half_begin_us", min)
                 out["local_half_end_us"] = edge(rows, "local_half_end_us")

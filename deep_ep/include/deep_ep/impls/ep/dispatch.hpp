@@ -3716,6 +3716,11 @@ __aicore__ inline void receiver_consume_loaded(DispatchContext& ctx, __ubuf__ La
             destination[2] = ep32_roce::SharedSlot(tail.get_read_index_ptr(), header[6], position,
                 Layout::kNumMaxTokensPerRank, layout_t::kNumLocalExperts, uint32_t(ctx.view.rank));
         }
+    } else if constexpr (Layout::kPairCount) {
+        // Compact prepack rows already carry a final source triple.
+        // Rank-shared rows and followers have been resolved above.
+        type[0] = uint32_t(EpServerDedupTokenType::Direct);
+        for (uint32_t i = 0; i < 3U; ++i) destination[i] = tail.get_header_ptr()[i];
     } else if (dedupMode_)
         firstHop = BuildServerDedupMetadata(type, destination, tail, st.tasks.get_position(j),
                                             Layout::kNumMaxTokensPerRank, uint32_t(layout_t::kNumLocalExperts),
@@ -4362,6 +4367,12 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
                                    kNumVecCores, kNumUbBytes, kNumRanksPerGroup, kPrequantized, kSmoothInt8, kDedup,
                                    kRdma>;
     EP_STATIC_ASSERT(sizeof(ub_layout_t) <= kNumUbBytes, "Dispatch UB capacity");
+    // The host binds two 16-rank nodes and RDMA for paired INT8. Keep
+    // the generic ABI, but let the compiler drop the unpaired send paths.
+    if constexpr (ub_layout_t::kPairCount) {
+        view.ranks_per_host = kNumRanksPerHost;
+        view.backend = rdma::kBackend;
+    }
     // Lane count is a compile-time fact; the map asserts at least one lane.
     // UB address space starts at zero; the map's member order is the layout.
     auto* ub = reinterpret_cast<__ubuf__ ub_layout_t*>(uint64_t(0U));
