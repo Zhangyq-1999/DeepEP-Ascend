@@ -61,9 +61,9 @@ static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
         source.insert(0, std::format("#define DEEPEP_EP32_ROW_HIDDEN {}\n", h));
     if (world == 32U && ep32Udma) source.insert(0, "#define DEEPEP_EP32_UDMA 1\n");
     // This static Smooth INT8 Dispatch layout always produces four folds.
-    // No per-replay length, mask or result tensor participates in JIT selection.
+    // Use the UB budget passed to CombinePut. The paired Dispatch layout fits in 216 KiB.
     if (world == 32U && ep32Udma && smoothSource && bf16 && cores == 56U && pitch == 512U &&
-        h == 4096 && k == 8 && e == 640 && jit_num_ubuf_bytes_per_vec_core() == 262144U)
+        h == 4096 && k == 8 && e == 640 && ub_bytes >= 216U * 1024U)
         source.insert(0, "#define DEEPEP_EP32_FOLDED 1\n");
     deep_jit::ascend::CompilerOptions options;
     options.extra_bisheng_flags = dispatch_flags();

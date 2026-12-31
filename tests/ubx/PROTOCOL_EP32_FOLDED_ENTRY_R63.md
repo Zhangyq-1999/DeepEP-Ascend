@@ -1,6 +1,14 @@
 # Round 63 · EP32 接收标记归并与配对规约专用入口
 
-父提交为 [R62 880d856](https://github.com/Zhangyq-1999/DeepEP-Ascend/commit/880d8560c91b1b1f3b020fe9b0d223944f2fdc52)。优先验收 BS1、32，BS512 回归。仅测公开仓 [agent1/ep32-folded-entry-r63](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-folded-entry-r63)。默认一次初始化只跑 1、32、512 三档的 clean 和 stages。另备 Dispatch 分界扫描。两机只能选择同一种启动命令，不重复测三档。不更新正式 PR。
+**修正后复测**。首测 `ed65151aa2566ddb77bbc3de646fbbc0e9e37570` 的两机可用 UB 均为 221184 B。原入口要求 262144 B，首测 Combine 实际走了通用入口。修正仅涉及 Combine 静态 JIT 选择，Dispatch、设备算法、数据及计时口径保持一致。拉取该分支最新提交并重建 wheel，只跑 BS1、32、512。请在原结果分支按新 SHA 追加，保留首测目录和报告。用下表作为同轮对照，并在两机分别核对生成的 JIT 源。
+
+| BS | 首测 Dispatch µs | 首测通用 Combine µs |
+|---:|---:|---:|
+| 1 | 32.1835 | 34.1220 |
+| 32 | 39.4626 | 43.4594 |
+| 512 | 172.2052 | 194.3892 |
+
+R63 初版父提交为 [R62 880d856](https://github.com/Zhangyq-1999/DeepEP-Ascend/commit/880d8560c91b1b1f3b020fe9b0d223944f2fdc52)。优先验收 BS1、32，BS512 回归。仅测公开仓 [agent1/ep32-folded-entry-r63](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-folded-entry-r63)。默认一次初始化只跑 1、32、512 三档的 clean 和 stages。另备 Dispatch 分界扫描。两机只能选择同一种启动命令，不重复测三档。不更新正式 PR。
 
 - 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。联合验收使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。仅当 Dispatch 精度失败时允许下文的独立 Combine 诊断。
 - 在公开仓新建或追加结果分支 `agent1/ep32-folded-entry-r63-results`，保留原始记录，不要强推。报告放在 `tests/ubx/RESULT_EP32_FOLDED_ENTRY_R63.md`，归档放在 `tests/ubx/results/ep32-folded-entry-r63/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
@@ -90,6 +98,29 @@ echo "R63 runner exit=$rc"
 ```
 
 单次初始化按照 BS 1、32、512 顺序完成三档。两机传入的 BS 顺序必须一致。使用 StaticKernel、ACLGraph、关闭 SuperKernel。每个算子都有独立 clean 和详细打点。每轮同一 stream 先分核读、独立源目标 D2D、CMO 刷 L2，再只预取有效激活，64 KiB NOP 刷 ICache，A5 时钟对齐后立即启动目标算子。Dispatch 回填源激活，Combine 回填有效专家输出。预热 5 次，测 10 次，取后 5 次全 32 卡均值，仅统计目标 kernel。保留输入、输出、回放精度与时钟验证。
+
+## 两机分别核对 Combine 入口
+
+跑完后把本机启动日志中 `EP32 wheel=... root=...` 的 root 目录赋给 `RUN_ROOT`。在计时外执行以下命令。保留输出及对应的 `kernel.asc`、`meta.json` 和对象哈希。若未命中，保留各项已完成数据并标明通用入口，勿通过编译参数强开专用宏。
+
+```bash
+python3 - "${RUN_ROOT:?}/jit" <<'PYCODE'
+import hashlib, re, sys
+from pathlib import Path
+
+modes = set()
+for path in sorted(Path(sys.argv[1]).rglob("combine_put.*/kernel.asc")):
+    source = path.read_text()
+    match = re.search(r"CombinePut<8, 4096, 8, 640, (\d+), false, true, (true|false)>", source)
+    folded = "#define DEEPEP_EP32_FOLDED 1" in source.splitlines()
+    print(path.parent.name, match.groups() if match else "unexpected template", "folded", folded,
+          "source_sha256", hashlib.sha256(path.read_bytes()).hexdigest())
+    if match and folded:
+        modes.add(match[2])
+if modes != {"false", "true"}:
+    raise SystemExit("Missing folded clean or stages JIT source")
+PYCODE
+```
 
 ## 回传与供数定位
 
