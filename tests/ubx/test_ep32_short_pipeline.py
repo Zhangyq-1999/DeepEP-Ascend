@@ -178,7 +178,7 @@ int main() {
                 uint32_t slots[4682]{}, todo[4682]{};
                 unsigned threads=n<=32U ? 32U : n<=64U ? 64U : 256U;
                 for (threadIdx.x=0; threadIdx.x<threads; ++threadIdx.x)
-                    MapRelativeRows<5,512,28>(slice,ends,slots,todo,rank,r,n);
+                    MapRelativeRows<5,512,28>(slice,ends,slots,todo,rank,r,n,0);
                 const unsigned first=std::upper_bound(ends+1,ends+6,r)-(ends+1);
                 if (n==1 && r-ends[first]<5) {
                     unsigned entry=tickets[first][3+r-ends[first]], record=entry & 127U;

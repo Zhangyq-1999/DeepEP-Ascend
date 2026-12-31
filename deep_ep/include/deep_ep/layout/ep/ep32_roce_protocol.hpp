@@ -442,7 +442,8 @@ constexpr __aicore__ __forceinline__ uint32_t FoldRow(uint32_t capacity, uint32_
     const uint32_t row = n <= 32U ? t >> 3U : (t >> 6U) * 8U + (t & 7U);
     return FoldLane(capacity, role, lane) + 40U * row;
 }
-// A bitmap follows the four route sets. Receiver r owns rows r + 28*j.
+// Each of the original 28 bitmap lanes has two independent 16 B halves.
+// The short team writes one half per AIV, the long team writes both.
 // Interleave 32-byte blocks so the two Combine indexers can fetch the
 // active prefix in one read. No atomics or cross-core publication.
 constexpr uint32_t soloReceivers = 28U, soloBase = 768U, soloVersion = 1U << 30U;
@@ -451,14 +452,18 @@ constexpr __aicore__ __forceinline__ uint32_t SoloBytes(uint32_t rows)
 {
     return ((rows + soloReceivers * 256U - 1U) / (soloReceivers * 256U)) * soloReceivers * 32U;
 }
+constexpr __aicore__ __forceinline__ uint32_t SoloIndex(uint32_t j)
+{
+    return (j & ~255U) | ((j & 1U) << 7U) | ((j >> 1U) & 127U);
+}
 constexpr __aicore__ __forceinline__ uint32_t SoloWord(uint32_t row)
 {
     const uint32_t j = row / soloReceivers;
-    return ((j / 256U) * soloReceivers + row % soloReceivers) * 8U + ((j >> 5U) & 7U);
+    return ((j / 256U) * soloReceivers + row % soloReceivers) * 8U + ((SoloIndex(j) >> 5U) & 7U);
 }
 constexpr __aicore__ __forceinline__ uint32_t SoloBit(uint32_t row)
 {
-    return 1U << ((row / soloReceivers) & 31U);
+    return 1U << ((row / (2U * soloReceivers)) & 31U);
 }
 constexpr __aicore__ __forceinline__ bool SoloRow(uint32_t slots)
 {

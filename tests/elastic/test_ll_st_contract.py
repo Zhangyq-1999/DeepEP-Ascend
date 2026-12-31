@@ -1244,7 +1244,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         rows = list(reporter["core_rows"](trace, op, 512, 5))
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
 
-    layout = layouts["dispatch"]
+    # Earlier R66 records assigned remote prefixes to local QP workers.
+    layout = dict(layouts["dispatch"], joint_receive=False, local_prefix_worker=True)
     fields = layout["fields"]
     records = [[0] * layout["words"] for _ in range(56)]
     for core, rec in enumerate(records):
@@ -1266,8 +1267,32 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert summary["rx_grouped_rows"] == 8 and summary["rx_write_runs"] == 2
     assert summary["rx_output_dma_saved"] == 24
 
+    # A single record can now carry TX stats and an actual output count.
+    layout = layouts["dispatch"]
+    for core, rec in enumerate(records):
+        rec[12:15] = [0, 8, 3]
+        rec[26] = 0
+        rec[30] = 20000
+        rec[37] = 9
+        rec[48] = (2 << 32) | 1
+        rec[49] = 256 | 3
+        if core < 28:
+            rec[46:48] = [21000, 27000 + 100 * core]
+            rec[62] = (1 << 16) | (3 if core < 8 else 2)
+    trace.write_text(json.dumps(dict(layout=layout, rank=7, samples=[records])))
+    rows = list(reporter["core_rows"](trace, "dispatch", 64, 1))
+    assert rows[0]["receive_tasks"] == 9 and not rows[0]["udma_requests"]
+    assert rows[0]["prefix_loaded_us"] == 19 and not rows[0]["local_mirror_post_us"]
+    reporter["write_rows"](csv_path, rows)
+    summary, = reporter["dispatch_tails"](csv_path)
+    assert summary["rx_cores"] == summary["rx_active"] == 56
+    assert summary["rx_grouped_rows"] == 448 and summary["rx_rows"] == 504
+    assert summary["rx_prefetch_batches"] == 56 and summary["rx_early_rows"] == 112
+    assert summary["strided_rows"] == 64 and summary["peer_before_local_end"] == 28
+    assert summary["strided_first_seen_us"] == 20 and summary["strided_last_issue_us"] == 28.7
+
     # Keep archived R53 data decodable after restoring the R52 dispatch plan.
-    layout = dict(layouts["dispatch"], fields=list(layouts["dispatch"]["fields"]))
+    layout = dict(layouts["dispatch"], joint_receive=False, fields=list(layouts["dispatch"]["fields"]))
     fields = layout["fields"]
     fields[12:15] = ["remote_row_seen", "remote_row_issue", "remote_row_work"]
     records = [[0] * layout["words"] for _ in range(56)]

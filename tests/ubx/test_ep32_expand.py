@@ -60,8 +60,17 @@ void asc_vf_call(unsigned workers, Args... args) {
         Kernel(args...);
     }
 }
-#define asc_sync_notify(...) ((void)0)
-#define asc_sync_wait(...) ((void)0)
+enum {EVENT_ID0, EVENT_ID1, EVENT_ID2, EVENT_ID3};
+bool pendingEvent[4][4][4];
+unsigned outstanding, packedStripes;
+void asc_sync_notify(unsigned src,unsigned dst,unsigned id) {
+    assert(!pendingEvent[src][dst][id]);
+    pendingEvent[src][dst][id]=true; ++outstanding;
+}
+void asc_sync_wait(unsigned src,unsigned dst,unsigned id) {
+    assert(pendingEvent[src][dst][id]);
+    pendingEvent[src][dst][id]=false; --outstanding;
+}
 #define asc_copy_gm2ub_align(d,s,n,len,a,b,c,mode,src,dst) do { \
     for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
     if (holdTail && (n)==2 && (len)==32 && (src)>=pitch && (dst)==32) { \
@@ -72,11 +81,12 @@ void asc_vf_call(unsigned workers, Args... args) {
         if (awaiting==0) { \
             awaiting=uintptr_t(s); reinterpret_cast<unsigned*>(d)[4]=0; ++staleProbes; \
         } else { assert(awaiting==uintptr_t(s)); awaiting=0; } \
-    } else if (holdTail && (len)>=pitch) { \
+    } else if (holdTail && (len)>=pitch && uintptr_t(s)>=uintptr_t(local)+plan.rx && uintptr_t(s)<uintptr_t(local)+plan.rx+512*pitch) { \
         assert(!awaiting); \
     } \
 } while(0)
 #define asc_copy_ub2gm_align(d,s,n,len,mode,dst,src) do { \
+    if ((dst)==::pitch && (src)==(len) && (len)<::pitch) ++packedStripes; \
     for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
 } while(0)
 namespace math {using std::min;}
@@ -90,7 +100,7 @@ constexpr auto compactData() {
 struct Sim {
     using layout_t=Sim;
     static constexpr bool kPairCount=true, kRecordCounts=RECORD_COUNTS, kStreamPaired=false;
-    static constexpr unsigned kNumTopk=8;
+    static constexpr unsigned kNumTopk=8,kPrepackWorkers=48;
     static constexpr bool DirectStripe(unsigned n) {return n<=128;}
     struct {uint32_t routes[512*8]; alignas(32) uint8_t phases[16384];} workspace;
     static constexpr unsigned kPairCountBytes=1280;
@@ -116,6 +126,7 @@ struct View {
     uint8_t* peer_ptr(unsigned r){assert((rank>>4)==(r>>4));return counts[r&15];}
 };
 enum {PIPE_MTE2, PIPE_MTE3, PIPE_S, PIPE_V};
+enum class asc_load_l2_cache_mode { NORMAL_FIRST_VICTIM, NOTALLOC_CLEAN };
 template<int,int> void Sync() {}
 void asc_sync_pipe(int pipe){assert(pipe==PIPE_MTE3);}
 namespace count_ub {
@@ -123,9 +134,9 @@ void Store(uint8_t* dst,uint8_t* src,unsigned size,unsigned,unsigned,bool){std::
 }
 struct Profile {
     unsigned Clock(){return 1;}
-    void Detail(unsigned, unsigned){}
+    void Detail(unsigned k, unsigned v){if(k==62)remote=v&65535;}
     template<int> void Mark(){}
-    unsigned prefix=0;
+    unsigned prefix=0, remote=0;
     template<int W> void Value(unsigned v){if(W==14)prefix=v;}
 };
 struct DispatchContext {
@@ -287,6 +298,10 @@ int main() {
         std::fill(arena.begin(),arena.end(),0);
         local=arena.data();
         for(auto& buffer:counts) std::memset(buffer,0,32*20*512);
+        for(unsigned w=0;w<48;++w) {
+            auto* ticket=reinterpret_cast<unsigned*>(local+plan.ready+32*w);
+            ticket[0]=2;ticket[1]=~2U;
+        }
         const auto remote=actual[(rank^16U)>>3];
         if(Sim::DirectStripe(remote)){
             auto* ids=reinterpret_cast<unsigned*>(local+plan.done-remote*32U);
@@ -362,19 +377,23 @@ int main() {
         for(unsigned c=0;c<28;++c) {
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
-            profile.prefix=0;
+            profile.prefix=profile.remote=0;
             holdTail=(rank&1) && c<16 && Sim::DirectStripe(remote);
+            packedStripes=0;
             expand_ep32_stripes(ctx,&sim);
-            assert(!awaiting);
+            assert(!awaiting && !outstanding);
+            if(ctx.num_tokens>=16 && ctx.num_tokens<=128) {
+                const unsigned n=c<8 ? ctx.num_tokens : remote;
+                assert(packedStripes==unsigned(c<16 && n>32 && n<=128));
+            }
 #ifdef DEEPEP_EP32_STAGES
-            if(c<16){
+            if (ctx.num_tokens>=16 && ctx.num_tokens<=128) {
+                unsigned n=remote<=128 && c<remote ? 1+(remote-c-1)/28 : 0;
+                assert(profile.remote==n && !profile.prefix);
+            } else if (c>=8 && c<16 && remote<=128) {
                 auto stripe=ep32_roce::Producer(remote,c%8,8);
                 auto n=stripe.end-stripe.begin;
-                const unsigned window=Sim::kSenderLanes-1;
-                const unsigned assist=ctx.num_tokens>=16 && ctx.num_tokens<=128 && remote<=128
-                    ? std::min(n/2,window-1) : 0U;
-                const unsigned split=assist ? (n>window ? window : 0U) : std::min((n+2U)/4U,window);
-                assert(profile.prefix==(c<8 ? assist : holdTail ? split : 0U));
+                assert(profile.prefix==(holdTail ? std::min((n+2U)/4U,Sim::kSenderLanes-1) : 0U));
             }
 #endif
         }
@@ -517,17 +536,20 @@ struct ReceiverPhaseState {
     unsigned groupedRows=0, writeRuns=0;
     struct {
         unsigned get_begin(){return 2;}
-        unsigned get_stride(){return 28;}
+        unsigned step=28;
+        unsigned get_stride(){return step;}
         unsigned get_position(unsigned j){return j;}
     }tasks;
 };
+template<class T> void prefetch_probe(DispatchContext&,T*,ReceiverPhaseState&,unsigned&) {assert(false);}
 """ + funcs + r"""
 int main(){
-    constexpr unsigned rows=16*28;
+    constexpr unsigned rows=16*56;
     std::vector<uint8_t> slots(32*d.tokenStride),x(rows*HIDDEN),scale(rows*d.scaleBytes),type(rows*4),ids(rows*12);
     DispatchContext c{{0,slots.data()},128,0,x.data(),scale.data(),type.data(),ids.data()};
     ReceiverPhaseState st{};
-    for(unsigned n=1;n<=8;++n) for(unsigned holes=0;holes<2;++holes){
+    for(unsigned step: {28U,56U}) for(unsigned n=1;n<=8;++n) for(unsigned holes=0;holes<2;++holes){
+        st.tasks.step=step;
         Sim sim{};
         st.groupedRows=st.writeRuns=stores=0;
         std::memset(type.data(),0,type.size());
@@ -558,12 +580,15 @@ int main(){
         emit_receive_batch(c,&sim,st,order,snapshot,n,n);
         assert(stores==4*(holes?n:1));
         assert(st.groupedRows==n && st.writeRuns==stores/4);
-        assert(sim.workspace.routes[ep32_roce::soloBase]==used);
+        for (unsigned j=0;j<16;++j) {
+            unsigned bit=step==28 ? ep32_roce::SoloIndex(j) : j;
+            assert(((sim.workspace.routes[ep32_roce::soloBase+bit/32]>>(bit%32))&1U)==((used>>j)&1U));
+        }
         for(unsigned r=0;r<rows;++r) {
-            bool live=r%28==2 && ((used>>(r/28))&1);
+            bool live=r%step==2 && ((used>>(r/step))&1);
             assert(reinterpret_cast<unsigned*>(type.data())[r]==unsigned(live));
             if(!live)continue;
-            unsigned j=r/28, i=j/(1+holes);
+            unsigned j=r/step, i=j/(1+holes);
             auto* triple=reinterpret_cast<unsigned*>(ids.data())+3*r;
             assert(triple[0]==16 && triple[1]==90+i && triple[2]==i%8);
             for(unsigned b=0;b<HIDDEN;++b)assert(x[r*HIDDEN+b]==i+9);
@@ -580,5 +605,161 @@ int main(){
     source.write_text(model)
     exe = tmp_path / "receive"
     subprocess.run([compiler, "-std=c++17", "-DDEEPEP_EP32_STAGES", f"-DHIDDEN={hidden}", "-O2", "-I", str(root / "deep_ep/include"),
+                    str(source), "-o", str(exe)], check=True)
+    subprocess.run([exe], check=True, timeout=10)
+
+
+def test_streaming_count_and_probe(tmp_path):
+    """Append real device mappings with stale Count tickets and unresolved aliases."""
+    compiler = shutil.which("c++")
+    if not compiler:
+        pytest.skip("Requires C++17")
+    root = Path(__file__).resolve().parents[2]
+    src = (root / "deep_ep/include/deep_ep/impls/ep/dispatch.hpp").read_text()
+
+    def part(start, stop):
+        pos = src.index(start)
+        return src[pos:src.index(stop, pos)]
+
+    device = ("struct ServerDedupReceiveTasks {\n" + part("    __aicore__ inline void bind(uint32_t first", "/**")
+              + part("struct ReceiverPhaseState {", "struct ReceiverProbeResult")
+              + part("template <class Layout>\n__aicore__ inline void issue_probe",
+                     "template <class Layout>\n__aicore__ inline ReceiverProbeResult")
+              + part("template <uint32_t Groups, uint32_t Capacity, uint32_t Stride>",
+                     "template <class Layout>\n__aicore__ inline void receive_groups"))
+    model = r"""
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+#define __aicore__
+#define __ubuf__
+#define __gm__
+#define __simt_vf__
+#define __launch_bounds__(...)
+#define dim3 unsigned
+namespace math { using std::min; }
+enum { PIPE_S, PIPE_V, PIPE_MTE2, PIPE_MTE3 };
+template<int,int> void Sync(){}
+struct { unsigned x; } threadIdx;
+template<auto Fn, class... A> void asc_vf_call(unsigned n, A... args) {
+    for(threadIdx.x=0;threadIdx.x<n;++threadIdx.x) Fn(args...);
+}
+struct Profile { template<int> void Mark(){} template<int> void Value(unsigned){} void Detail(unsigned,unsigned){} };
+struct DispatchContext {
+    struct {unsigned index;} core;
+    struct {unsigned rank=23; bool is_rdma(){return true;}} view;
+    unsigned magic=91,num_tokens=32;
+    uint8_t* send_counts;
+    Profile* profile;
+};
+struct Sim {
+    using layout_t=Sim;
+    static constexpr unsigned kNumExperts=640,kNumVecCores=56,kNumMaxRoutes=4096,kNumMaxTokensPerRank=512,kNumProbeBatch=16;
+    struct Data {unsigned blockCount;};
+    static constexpr Data kData{9};
+    struct CountLayout {unsigned prefixStride;};
+    static constexpr CountLayout kCountLayout{2560};
+    struct {
+        unsigned routes[4096];
+        struct {
+            struct {int32_t prefix[640]; unsigned task_pos[4682],pending_idx[4682];} receiver;
+            struct {unsigned dense[640];} count;
+        } phases;
+    } workspace;
+    struct {struct {struct {unsigned snapshot[16];float flags[16*9*8];}probe;}receiver;}buffers;
+};
+void AddPrefixBase(unsigned* p, unsigned bias){for(int i=0;i<128;++i)p[i]+=bias;}
+void Store(uint8_t* d, unsigned* s, unsigned n){std::memcpy(d,s,n);}
+unsigned gm[640+40], visible, visits;
+void Load(void* d, uint8_t* s, unsigned n) {
+    const unsigned off=(s-reinterpret_cast<uint8_t*>(gm))/4;
+    if(off<640) {
+        assert(off+n/4<=128*visible);
+    } else {
+        // A late, unrelated group must not delay the first output.
+        assert(++visits<16);
+        if(visible<5) ++visible;
+    }
+    std::memcpy(d,s,n);
+    if(off>=640)
+        for(unsigned i=(off-640)/8;i<5;++i)
+            if(i>=visible) reinterpret_cast<unsigned*>(d)[8*i-(off-640)+1]=0;
+}
+template<class T> unsigned receiver_slot(DispatchContext&,Sim*,T& st,unsigned j){return st.tasks.get_position(j);}
+void ReadServerDedupFlags(unsigned row,unsigned,float* p,bool){*p=float(row);}
+""" + device + r"""
+int main(){
+    for(unsigned scenario=0;scenario<6;++scenario) {
+        std::vector<unsigned> truth;
+        unsigned prefix[640],publicCounts[640]{};
+        for(unsigned g=0;g<5;++g){
+            auto* ticket=gm+640+8*g;
+            unsigned n=0;
+            for(unsigned i=0;i<128;++i) {
+                unsigned rows=scenario==0 ? (i%13==0) : scenario==1 ? (i==127 && g==4 ? 512 : 0)
+                    : scenario==2 ? 0 : scenario==3 ? ((i+g)%7==0 ? 9 : 1)
+                    : scenario==4 ? (g%2==0 ? 1 : 0) : (g==1 || g==4 ? 512 : 0);
+                for(unsigned j=0;j<rows;++j) {
+                    if(n<5)ticket[3+n]=(j<<7)|i;
+                    ++n;
+                    truth.push_back((((i+23)%32)*20+4*g+i/32)*512+j);
+                }
+                gm[128*g+i]=n;
+                prefix[128*g+i]=truth.size();
+            }
+            ticket[0]=91;ticket[1]=~91U;ticket[2]=n;
+        }
+        std::vector<unsigned> seen(truth.size());
+        for(unsigned core=0;core<56;++core) {
+            Sim ub{}; Profile profile; DispatchContext ctx{};
+            ctx.profile=&profile;ctx.send_counts=reinterpret_cast<uint8_t*>(publicCounts);ctx.core.index=core;
+            if(core>=28 && core<33) std::copy_n(gm+128*(core-28),128,ub.workspace.phases.count.dense);
+            ReceiverPhaseState st{};
+            st.receiver=(core+28)%56;
+            visible=visits=0;
+            auto* data=reinterpret_cast<uint8_t*>(gm);
+            extend_receive(ctx,&ub,st,data,true);
+            auto& t=st.tasks;
+            if(scenario==3 && core==28)assert(st.groups==1 && t.get_count()>1);
+            while(st.groups<5) {
+                // One pending alias survives while new groups become available.
+                if(t.get_pending_count()>1){
+                    unsigned j=t.get_pending_index(1);
+                    assert(t.get_position(j)==truth[st.receiver+j*56]);
+                    ++seen[st.receiver+j*56];
+                    t.remove_pending(1);
+                }
+                extend_receive(ctx,&ub,st,data,false);
+            }
+            unsigned scan=0;
+            while(t.get_pending_count()) {
+                auto& p=ub.buffers.receiver.probe;
+                unsigned n=std::min(8U,t.get_pending_count());
+                if(!st.prefetched)issue_probe(ctx,&ub,st,0,n);
+                auto* saved=p.snapshot+st.bank;
+                unsigned batch[8];
+                for(unsigned i=0;i<n;++i) {
+                    batch[i]=saved[i];
+                    assert(p.flags[i*72]==truth[st.receiver+56*batch[i]]);
+                }
+                for(unsigned i=n;i;--i)t.remove_pending(i-1);
+                prefetch_probe(ctx,&ub,st,scan);
+                for(unsigned i=0;i<n;++i) {
+                    assert(saved[i]==batch[i]);
+                    ++seen[st.receiver+56*saved[i]];
+                }
+            }
+        }
+        for(unsigned n:seen)assert(n==1);
+        assert(std::equal(prefix,prefix+640,publicCounts));
+    }
+}
+"""
+    source = tmp_path / "stream.cpp"
+    source.write_text(model)
+    exe = tmp_path / "stream"
+    subprocess.run([compiler, "-std=c++17", "-O2", "-fsanitize=undefined", "-DDEEPEP_EP32_STAGES",
                     str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True, timeout=10)

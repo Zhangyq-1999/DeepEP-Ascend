@@ -583,8 +583,8 @@ struct Fanout {
             used &= used - 1U;
         }
 #ifdef DEEPEP_EP32_STAGES
-        // Sender-only aliases of receive records. Never extend the native layout.
-        ctx.profile->Detail(37U, requests);
+        // A sender joining reception needs word 37 for its output count.
+        ctx.profile->Detail(Layout::JointReceive(ctx.num_tokens) ? 26U : 37U, requests);
         ctx.profile->Detail(84U, requestBytes);
         ctx.profile->Detail(85U, contiguous);
         ctx.profile->Detail(86U, sgePairs);

@@ -359,6 +359,9 @@ def core_rows(path, operation, batch, tail, posts=None):
                 raise ValueError(f"Invalid stage record in {path}, sample {iteration}, core {core}")
             if dispatch:
                 role = "receive" if core >= len(records) // 2 else "stripe" if core < 8 else "expand"
+                # The flag comes from the actual kernel role, even on unequal batches.
+                joint = layout.get("joint_receive") and bool(row[fields[49]] & 256)
+                receiver = joint or role == "receive"
             else:
                 role = ("remote_reduce", "remote_half", "local_half", "final", "scatter")[row["role"]]
             if layout.get("return_supply") and role == "remote_reduce" and len(records) == 56:
@@ -383,8 +386,8 @@ def core_rows(path, operation, batch, tail, posts=None):
                     row[name] = 0
             if dispatch and "paired_mirror_post" in fields:
                 sender = role != "receive"
-                row["local_mirror_post"] = row[fields[30]] if sender else 0
-                row["udma_requests"] = row[fields[37]] if sender else 0
+                row["local_mirror_post"] = row[fields[30]] if sender and not joint else 0
+                row["udma_requests"] = row[fields[26 if joint else 37]] if sender else 0
             out = dict(bs=batch, rank=trace["rank"], iteration=iteration, core=core, role=role,
                        last_core=int(row[end] == last), entry_cycle=row[begin],
                        start_us=(row[begin] - origin) / cycles, end_us=(row[end] - origin) / cycles)
@@ -449,9 +452,19 @@ def core_rows(path, operation, batch, tail, posts=None):
                     if role == "scatter":
                         out[arrival] = ""
             if dispatch and layout.get("inline_prefix"):
-                out["inline_prefix_rows"] = int(role == "receive" and row[fields[12]] == 1)
-                out["receive_tasks"] = row[fields[37]] if role == "receive" else 0
-            if dispatch and layout.get("stripe_prefix"):
+                out["inline_prefix_rows"] = int(receiver and row[fields[12]] == 1)
+                out["receive_tasks"] = row[fields[37]] if receiver else 0
+            if dispatch and layout.get("joint_receive"):
+                dual = row[fields[62]] if role != "receive" else 0
+                ahead = row[fields[48]] if joint else 0
+                out.update(rx_participant=int(receiver), rx_initial_groups=row[fields[49]] & 255 if joint else "",
+                           rx_early_rows=ahead >> 32, rx_prefetch_batches=ahead & 0xffffffff,
+                           rx_grouped_rows=row[fields[13]] if receiver else 0,
+                           rx_write_runs=row[fields[14]] if receiver else 0,
+                           strided_rows=dual & 65535, peer_before_local_end=dual >> 16,
+                           strided_first_seen_us=(row[fields[46]] - origin) / cycles if dual else "",
+                           strided_last_issue_us=(row[fields[47]] - origin) / cycles if dual else "")
+            if dispatch and layout.get("stripe_prefix") and not layout.get("joint_receive"):
                 # Older layouts used the stripe owner or the mirror worker.
                 first = 0 if layout.get("local_prefix_worker") else 8
                 limit = 24 if layout.get("mirror_prefix") else 16
@@ -479,7 +492,7 @@ def core_rows(path, operation, batch, tail, posts=None):
                            remote_row_issue_us=(row["remote_row_issue"] - origin) / cycles if n else "")
             if dispatch and layout.get("direct_stripes"):
                 # Word 30 doubles as a mirror timestamp on non-receivers.
-                recv = role == "receive"
+                recv = receiver
                 for name, pos in (("prefix_join_end", 27), ("prefix_ready", 29),
                                   ("prefix_loaded", 30), ("tasks_built", 31)):
                     value = row[fields[pos]] if recv else 0
@@ -660,7 +673,7 @@ def dispatch_tails(path):
             rows = list(records)
             paired = [r for r in rows if r["paired_stripe_arrive_us"]]
             mirror = [r for r in rows if r["mirror_remote_arrive_us"]]
-            receivers = [r for r in rows if r["role"] == "receive"]
+            receivers = [r for r in rows if int(r.get("rx_participant", r["role"] == "receive"))]
 
             def latest(group, field):
                 return max((float(r[field]) for r in group if r.get(field)), default="")
@@ -709,6 +722,19 @@ def dispatch_tails(path):
                                                  for r in rows))
             if "inline_prefix_rows" in rows[0]:
                 out["inline_prefix_rows"] = sum(int(r["inline_prefix_rows"]) for r in receivers)
+            if "strided_rows" in rows[0]:
+                dual = [r for r in rows if int(r["strided_rows"])]
+                grouped = sum(int(r["rx_grouped_rows"]) for r in receivers)
+                runs = sum(int(r["rx_write_runs"]) for r in receivers)
+                out.update(rx_cores=len(receivers), rx_active=sum(int(r["receive_tasks"]) > 0 for r in receivers),
+                           rx_rows=sum(int(r["receive_tasks"]) for r in receivers),
+                           rx_early_rows=sum(int(r["rx_early_rows"]) for r in receivers),
+                           rx_prefetch_batches=sum(int(r["rx_prefetch_batches"]) for r in receivers),
+                           rx_grouped_rows=grouped, rx_write_runs=runs, rx_output_dma_saved=4 * (grouped - runs),
+                           strided_cores=len(dual), strided_rows=sum(int(r["strided_rows"]) for r in dual),
+                           peer_before_local_end=sum(int(r["peer_before_local_end"]) for r in dual),
+                           strided_first_seen_us=min((float(r["strided_first_seen_us"]) for r in dual), default=""),
+                           strided_last_issue_us=latest(dual, "strided_last_issue_us"))
             if "prefix_fanout_rows" in rows[0]:
                 early = [r for r in rows if int(r["prefix_fanout_rows"])]
                 if "prefix_helper_rows" in rows[0]:
@@ -989,7 +1015,9 @@ def dispatch_boundary(path, summary):
                     "stripe_ticket_bytes", "pair_count_bytes", "inline_prefix_rows", "prefix_fanout_lanes",
                     "prefix_fanout_rows", "prefix_fanout_first_us", "prefix_fanout_last_us", "mirror_last",
                     "prefix_helper_rows", "prefix_helper_last_us", "rx_grouped_rows", "rx_write_runs",
-                    "rx_output_dma_saved", "prefix_ready_us", "tasks_built_us",
+                    "rx_output_dma_saved", "rx_cores", "rx_active", "rx_rows", "rx_early_rows", "rx_prefetch_batches",
+                    "strided_cores", "strided_rows", "peer_before_local_end", "strided_first_seen_us",
+                    "strided_last_issue_us", "prefix_ready_us", "tasks_built_us",
                     "mirror_first_post_us", "mirror_first_arrive_us", "mirror_last_arrive_us", "mirror_end_us",
                     "mirror_udma_requests", "mirror_udma_batches", "mirror_udma_issue_ticks_us",
                     "fold_issue_max_us", "rx_last_output_us", "receive_end_us", "end_us"):

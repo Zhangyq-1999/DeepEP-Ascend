@@ -418,10 +418,13 @@ static void singleHostReturns() {
     std::vector<unsigned> map(SoloBytes(32U * 512U * 8U) / 4U);
     for (unsigned r = 0; r < 32U * 512U * 8U; ++r) {
         const unsigned j = r / 28U, receiver = r % 28U;
-        unsigned at = receiver * 8U + (j / 256U) * 224U + (j % 256U) / 32U;
+        const unsigned lane = r % 56U, task = r / 56U;
+        unsigned at = receiver * 8U + (task / 128U) * 224U + (lane / 28U) * 4U + (task % 128U) / 32U;
+        assert(at == receiver * 8U + (j / 256U) * 224U + (SoloIndex(j)%256U)/32U);
+        assert(SoloBit(r) == (1U << (SoloIndex(j)%32U)));
         assert(SoloWord(r) == at && (at + 1) * 4U <= SoloBytes(r + 1));
         assert(!(map.at(at) & SoloBit(r)));
-        map[at] |= 1U << (j & 31U);
+        map[at] |= 1U << (task & 31U);
         assert(map[at] & SoloBit(r));
     }
     for (unsigned t = 0; t < 512U; ++t) {
