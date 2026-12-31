@@ -452,9 +452,18 @@ def core_rows(path, operation, batch, tail, posts=None):
                 out["inline_prefix_rows"] = int(role == "receive" and row[fields[12]] == 1)
                 out["receive_tasks"] = row[fields[37]] if role == "receive" else 0
             if dispatch and layout.get("stripe_prefix"):
-                # Short stripes can delegate their prefix to mirror lanes.
+                # Older layouts used the stripe owner or the mirror worker.
+                first = 0 if layout.get("local_prefix_worker") else 8
                 limit = 24 if layout.get("mirror_prefix") else 16
-                n = row[fields[14]] if 8 <= core < limit else 0
+                n = row[fields[14]] if first <= core < limit else 0
+                if layout.get("local_prefix_worker"):
+                    # The stripe owner's probe counts the whole first
+                    # window, including the prefix assigned to its peer.
+                    if 8 <= core < 16 and n:
+                        n -= records[core - 8][fields[14]]
+                    out["prefix_helper_rows"] = n if core < 8 else 0
+                    out["rx_grouped_rows"] = row[fields[13]] if role == "receive" else 0
+                    out["rx_write_runs"] = row[fields[14]] if role == "receive" else 0
                 out.update(prefix_fanout_rows=n,
                            prefix_fanout_seen_us=(row[fields[12]] - origin) / cycles if n else "",
                            prefix_fanout_issue_us=(row[fields[13]] - origin) / cycles if n else "")
@@ -702,6 +711,14 @@ def dispatch_tails(path):
                 out["inline_prefix_rows"] = sum(int(r["inline_prefix_rows"]) for r in receivers)
             if "prefix_fanout_rows" in rows[0]:
                 early = [r for r in rows if int(r["prefix_fanout_rows"])]
+                if "prefix_helper_rows" in rows[0]:
+                    grouped = sum(int(r["rx_grouped_rows"]) for r in receivers)
+                    runs = sum(int(r["rx_write_runs"]) for r in receivers)
+                    out.update(rx_grouped_rows=grouped, rx_write_runs=runs,
+                               rx_output_dma_saved=4 * (grouped - runs))
+                    helpers = [r for r in early if int(r["core"]) < 8]
+                    out.update(prefix_helper_rows=sum(int(r["prefix_helper_rows"]) for r in helpers),
+                               prefix_helper_last_us=latest(helpers, "prefix_fanout_issue_us"))
                 out.update(prefix_fanout_lanes=len(early),
                            prefix_fanout_rows=sum(int(r["prefix_fanout_rows"]) for r in early),
                            prefix_fanout_first_us=min((float(r["prefix_fanout_seen_us"]) for r in early), default=""),
@@ -971,10 +988,12 @@ def dispatch_boundary(path, summary):
         for key in ("paired_wqes", "active_qps", "directory_qps", "paired_wire_bytes", "local_route_bytes",
                     "stripe_ticket_bytes", "pair_count_bytes", "inline_prefix_rows", "prefix_fanout_lanes",
                     "prefix_fanout_rows", "prefix_fanout_first_us", "prefix_fanout_last_us", "mirror_last",
+                    "prefix_helper_rows", "prefix_helper_last_us", "rx_grouped_rows", "rx_write_runs",
+                    "rx_output_dma_saved", "prefix_ready_us", "tasks_built_us",
                     "mirror_first_post_us", "mirror_first_arrive_us", "mirror_last_arrive_us", "mirror_end_us",
                     "mirror_udma_requests", "mirror_udma_batches", "mirror_udma_issue_ticks_us",
                     "fold_issue_max_us", "rx_last_output_us", "receive_end_us", "end_us"):
-            values = [float(r[key]) for r in rows if r[key] != ""]
+            values = [float(r[key]) for r in rows if r.get(key, "") != ""]
             out[key] = mean(values) if values else ""
         yield out
 

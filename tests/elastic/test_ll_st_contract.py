@@ -1243,6 +1243,28 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         rows = list(reporter["core_rows"](trace, op, 512, 5))
         assert len(rows) == 5 and rows[0]["iteration"] == 5 and rows[-1]["end_us"] == 50
 
+    layout = layouts["dispatch"]
+    fields = layout["fields"]
+    records = [[0] * layout["words"] for _ in range(56)]
+    for core, rec in enumerate(records):
+        rec[fields.index("magic")] = layout["magic"]
+        rec[fields.index("kernel_entry")] = 1000
+        rec[fields.index("final_drain_end_PIPE_ALL")] = 51000
+        if core < 8:
+            rec[12:15] = [22000, 24000 + core * 1000, 2]
+    records[8][12:15] = [21000, 28000, 7]
+    records[28][13:15] = [8, 2]
+    trace = tmp_path / "parallel.json"
+    trace.write_text(json.dumps(dict(layout=layout, rank=7, samples=[records])))
+    csv_path = tmp_path / "parallel.csv"
+    reporter["write_rows"](csv_path, list(reporter["core_rows"](trace, "dispatch", 32, 1)))
+    summary, = reporter["dispatch_tails"](csv_path)
+    assert summary["prefix_fanout_lanes"] == 9
+    assert summary["prefix_helper_rows"] == 16 and summary["prefix_fanout_rows"] == 21
+    assert summary["prefix_helper_last_us"] == 30.0
+    assert summary["rx_grouped_rows"] == 8 and summary["rx_write_runs"] == 2
+    assert summary["rx_output_dma_saved"] == 24
+
     # Keep archived R53 data decodable after restoring the R52 dispatch plan.
     layout = dict(layouts["dispatch"], fields=list(layouts["dispatch"]["fields"]))
     fields = layout["fields"]

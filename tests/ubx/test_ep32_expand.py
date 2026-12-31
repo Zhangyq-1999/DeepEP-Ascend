@@ -138,13 +138,19 @@ struct DispatchContext {
 struct CountPhaseState {};
 // Model the vector histogram on the host. Check both the VF and the
 // capacity-checked path against the original route sequence below.
-template<unsigned Bins>
+void trap(){assert(false);}
+template<unsigned Bins,unsigned Capacity=512>
 void PairedCountRecords(const unsigned* ids, unsigned entries, unsigned first, unsigned* out) {
     std::fill_n(out,8*Bins,0U);
     for(unsigned i=0;i<Bins;++i) out[8*i]=0x3f800000;
     for(unsigned i=0;i<entries;++i) {
         unsigned bin=ids[i]-first;
         if(bin<Bins) ++out[8*bin+1];
+    }
+    if (entries>Capacity) {
+        unsigned largest=0;
+        for(unsigned i=0;i<Bins;++i) largest=std::max(largest,out[8*i+1]);
+        out[8*Bins+16]=largest;
     }
 }
 void count_slots(DispatchContext& ctx, Sim* sim, CountPhaseState&, uint32_t* out, unsigned start,
@@ -271,7 +277,7 @@ int main() {
             assert(row[8]==0x00ff0000);
         }
     }
-    const unsigned batches[][4]={{1,1,1,1},{8,9,32,31},{9,17,25,32},{32,33,512,1},{32,17,0,31},{31,0,32,9},{24,18,15,6},{0,32,1,33},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16},{55,56,57,58},{63,64,65,64},{95,96,97,98},{120,127,128,129}};
+    const unsigned batches[][4]={{1,1,1,1},{8,9,32,31},{9,17,25,32},{32,33,512,1},{32,17,0,31},{31,0,32,9},{24,18,15,6},{0,32,1,33},{32,32,32,32},{16,16,16,16},{15,16,17,18},{64,64,64,64},{65,65,65,65},{128,128,128,128},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16},{55,56,57,58},{63,64,65,64},{95,96,97,98},{120,127,128,129}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -357,14 +363,18 @@ int main() {
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
             profile.prefix=0;
-            holdTail=(rank&1) && c>=8 && c<16 && Sim::DirectStripe(remote);
+            holdTail=(rank&1) && c<16 && Sim::DirectStripe(remote);
             expand_ep32_stripes(ctx,&sim);
             assert(!awaiting);
 #ifdef DEEPEP_EP32_STAGES
-            if(c>=8 && c<16){
-                auto stripe=ep32_roce::Producer(remote,c-8,8);
+            if(c<16){
+                auto stripe=ep32_roce::Producer(remote,c%8,8);
                 auto n=stripe.end-stripe.begin;
-                assert(profile.prefix==(holdTail ? std::min((n+2U)/4U,Sim::kSenderLanes-1U) : 0));
+                const unsigned window=Sim::kSenderLanes-1;
+                const unsigned assist=ctx.num_tokens>=16 && ctx.num_tokens<=128 && remote<=128
+                    ? std::min(n/2,window-1) : 0U;
+                const unsigned split=assist ? (n>window ? window : 0U) : std::min((n+2U)/4U,window);
+                assert(profile.prefix==(c<8 ? assist : holdTail ? split : 0U));
             }
 #endif
         }
@@ -435,4 +445,140 @@ int main() {
     exe = tmp_path / "expand"
     subprocess.run([compiler, f"-DLANES={lanes}", "-std=c++17", "-O2", *(["-DDEEPEP_EP32_STAGES"] if stages else []),
                     f"-DRECORD_COUNTS={int(record_counts)}", "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
+    subprocess.run([exe], check=True, timeout=10)
+
+
+@pytest.mark.parametrize("hidden", [3840, 4096])
+def test_receiver_runs(tmp_path, hidden):
+    """Run the batch writer on contiguous, sparse and aliased frame locations."""
+    compiler = shutil.which("c++")
+    if not compiler:
+        pytest.skip("Requires C++17")
+    root = Path(__file__).resolve().parents[2]
+    src = (root / "deep_ep/include/deep_ep/impls/ep/dispatch.hpp").read_text()
+
+    def body(start, stop):
+        pos = src.index(start)
+        return src[pos:src.index(stop, pos)]
+
+    funcs = (body("class ServerDedupPacketTail {", "__aicore__ inline void ReadServerDedupFlags")
+             + body("template <class Layout>\n__aicore__ inline __gm__ uint8_t* receiver_slot", "// Reduce the two aligned")
+             + body("template <class Layout, bool Batch = false>\n__aicore__ inline void receiver_issue_load",
+                    "#ifdef DEEPEP_LL_REFERENCE_PROFILE")
+             + body("template <class Layout>\n__aicore__ inline uint32_t prepare_shared_row",
+                    "template <class Layout>\n__aicore__ inline void receiver_consume_loaded"))
+    model = r"""
+#include <deep_ep/layout/ep/ep32_roce_protocol.hpp>
+#include <cassert>
+#include <cstring>
+#include <vector>
+using namespace deep_ep;
+#define __ubuf__
+#define __gm__
+#define asc_sync_wait(...) ((void)0)
+#define asc_sync_notify(...) ((void)0)
+enum {PIPE_MTE2, PIPE_S, PIPE_MTE3};
+template<int,int> void Sync(){}
+enum class asc_store_l2_cache_mode { NORMAL_FIRST_VICTIM, NOTALLOC_CLEAN };
+constexpr auto normal=asc_store_l2_cache_mode::NORMAL_FIRST_VICTIM;
+unsigned stores;
+void dma(uint8_t* d,const uint8_t* s,unsigned n,unsigned size,unsigned dst,unsigned src){
+    for(unsigned i=0;i<n;++i) std::memcpy(d+i*dst,s+i*src,size);
+}
+#define asc_copy_gm2ub_align(d,s,n,len,a,b,c,mode,src,dst) dma(d,s,n,len,dst,src)
+void asc_copy_ub2gm_align(uint8_t* d,const uint8_t* s,unsigned n,unsigned size,
+                         asc_store_l2_cache_mode mode,unsigned dst,unsigned src) {
+    if (mode==normal) ++stores;
+    dma(d,s,n,size,dst,src);
+}
+namespace math { unsigned align(unsigned n,unsigned a){return (n+a-1)/a*a;} }
+constexpr auto compactData() {
+    auto data=DispatchServerDedupDataLayout(512,HIDDEN,8,640,EpServerDedupInputMode::SmoothInt8);
+    data.dispatchOffset=0;
+    return data;
+}
+constexpr auto d=compactData();
+struct Sim {
+    using layout_t=Sim;
+    static constexpr auto kData=d;
+    static constexpr bool kStreamPaired=true,kDedupMode=true,kEp32RankPrepack=true;
+    static constexpr unsigned kNumHiddenElems=HIDDEN,kNumMaxTokensPerRank=512,kNumLocalExperts=20;
+    static constexpr unsigned kLaneStride=d.tokenStride+64;
+    static constexpr bool DirectStripe(unsigned n){return n<=128;}
+    struct {uint32_t routes[4096];} workspace;
+    struct {struct {alignas(32) uint8_t wire[8*kLaneStride];struct{float sums[128];}probe;}receiver;}buffers;
+};
+struct DispatchContext {
+    struct {unsigned rank=0; uint8_t* data; uint8_t* local_ptr(){return data;}}view;
+    unsigned num_tokens=128,window_offset=0;
+    uint8_t *expand_x,*dynamic_scales,*token_type,*destination_index;
+};
+struct ReceiverPhaseState {
+    unsigned groupedRows=0, writeRuns=0;
+    struct {
+        unsigned get_begin(){return 2;}
+        unsigned get_stride(){return 28;}
+        unsigned get_position(unsigned j){return j;}
+    }tasks;
+};
+""" + funcs + r"""
+int main(){
+    constexpr unsigned rows=16*28;
+    std::vector<uint8_t> slots(32*d.tokenStride),x(rows*HIDDEN),scale(rows*d.scaleBytes),type(rows*4),ids(rows*12);
+    DispatchContext c{{0,slots.data()},128,0,x.data(),scale.data(),type.data(),ids.data()};
+    ReceiverPhaseState st{};
+    for(unsigned n=1;n<=8;++n) for(unsigned holes=0;holes<2;++holes){
+        Sim sim{};
+        st.groupedRows=st.writeRuns=stores=0;
+        std::memset(type.data(),0,type.size());
+        auto *sums=sim.buffers.receiver.probe.sums;
+        auto* order=reinterpret_cast<unsigned*>(sums);
+        unsigned snapshot[16]{};
+        unsigned used=0;
+        for(unsigned i=0;i<n;++i) {
+            unsigned id=2*i, j=i*(1+holes), k=i%8;
+            snapshot[id]=j;
+            order[8*(n-1-i)+3]=id;
+            used|=1U<<j;
+            // Read the leader's stripped payload but retire only this row.
+            unsigned pos=(i&1)?j+16:j;
+            if(pos!=j) sums[8*id]=-float(8*pos+k+1);
+            alignas(32) uint8_t data[d.blockCount*480]{};
+            std::memset(data,i+9,HIDDEN);
+            std::memset(data+d.quantCount,i+32,d.scaleBytes);
+            auto* header=reinterpret_cast<unsigned*>(data+d.headerPayloadOffset);
+            header[0]=16; header[1]=90+i; header[6]=(1U<<k)|ep32_roce::soloFlag;
+            for(unsigned b=0;b<d.blockCount;++b){
+                auto* wire=slots.data()+pos*d.tokenStride+b*512;
+                std::memcpy(wire,data+480*b,480);
+                std::memset(wire+480,1,32);
+                std::memset(slots.data()+j*d.tokenStride+512*b+480,1,32);
+            }
+        }
+        emit_receive_batch(c,&sim,st,order,snapshot,n,n);
+        assert(stores==4*(holes?n:1));
+        assert(st.groupedRows==n && st.writeRuns==stores/4);
+        assert(sim.workspace.routes[ep32_roce::soloBase]==used);
+        for(unsigned r=0;r<rows;++r) {
+            bool live=r%28==2 && ((used>>(r/28))&1);
+            assert(reinterpret_cast<unsigned*>(type.data())[r]==unsigned(live));
+            if(!live)continue;
+            unsigned j=r/28, i=j/(1+holes);
+            auto* triple=reinterpret_cast<unsigned*>(ids.data())+3*r;
+            assert(triple[0]==16 && triple[1]==90+i && triple[2]==i%8);
+            for(unsigned b=0;b<HIDDEN;++b)assert(x[r*HIDDEN+b]==i+9);
+            for(unsigned b=0;b<d.scaleBytes;++b)assert(scale[r*d.scaleBytes+b]==i+32);
+            for(unsigned b=0;b<d.blockCount;++b) {
+                assert(!slots[j*d.tokenStride+b*512+480]);
+                if(i&1)assert(slots[(16+j)*d.tokenStride+b*512+480]==1);
+            }
+        }
+    }
+}
+"""
+    source = tmp_path / "receive.cpp"
+    source.write_text(model)
+    exe = tmp_path / "receive"
+    subprocess.run([compiler, "-std=c++17", "-DDEEPEP_EP32_STAGES", f"-DHIDDEN={hidden}", "-O2", "-I", str(root / "deep_ep/include"),
+                    str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True, timeout=10)

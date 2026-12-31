@@ -35,6 +35,9 @@ unset EP32_DISPATCH_SWEEP
 if [[ $# == 1 && "$1" == --boundary ]]; then
     export EP32_DISPATCH_SWEEP=1
     set -- 1 32 512 64 96 112 120 124 126 127 128 129 130 132 136 144 160 192 256
+elif [[ $# == 1 && "$1" == --mid ]]; then
+    export EP32_DISPATCH_SWEEP=1
+    set -- 1 32 512 16 64 128
 elif [[ $# == 0 ]]; then
     set -- 1 32 512
 fi
