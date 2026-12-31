@@ -2873,6 +2873,19 @@ __aicore__ inline void fanout_short_rows(DispatchContext& ctx, __ubuf__ uint8_t*
     }
 }
 
+// The tag is on the last packet of a contiguous run in one ordered
+// same-rank RoCE write. No other QP can release this run.
+__aicore__ inline void await_direct_rows(__ubuf__ uint8_t* sample, __gm__ uint8_t* tail, uint32_t epoch)
+{
+    const auto* tag = reinterpret_cast<__ubuf__ uint32_t*>(sample);
+    for (;;) {
+        Sync<PIPE_MTE2, PIPE_S>();
+        if (ep32_roce::CurrentStripe(tag[2], tag[4], epoch)) return;
+        asc_copy_gm2ub_align(sample, tail, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+    }
+}
+
 // Direct fanout for a short source. Only the header and K directory
 // cross to the opposite local reducer. Expert packets never bounce there.
 // The receiver expands repeated destinations using the existing slot planes.
@@ -2896,10 +2909,16 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
     // headers only, so its completion does not depend on expert fanout.
     constexpr uint32_t window = Layout::kSenderLanes - 1U;
     auto* ticket = wire + window * stride;
+    // A long stripe may span multiple UB loads. Start with the observed
+    // prefix, then overlap the next run's probe with fanout and fold.
+    const bool rolling = early && stripe.end - stripe.begin > window;
     uint32_t first = stripe.begin;
+    uint32_t end = rolling ? first + early : math::min<uint32_t>(first + window, stripe.end);
+    if (rolling) early = 0U;
     do {
-        const uint32_t end = math::min<uint32_t>(first + window, stripe.end);
         const uint32_t rows = end - first;
+        const uint32_t next = math::min<uint32_t>(end + window, stripe.end);
+        auto* nextTail = src + uint64_t(next) * stride;
         if (rows) {
             auto* start = src + uint64_t(first) * stride;
             if (early) {
@@ -2917,13 +2936,7 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Mark<13>();
 #endif
-                const auto* tag = reinterpret_cast<__ubuf__ uint32_t*>(ticket);
-                for (;;) {
-                    Sync<PIPE_MTE2, PIPE_S>();
-                    if (ep32_roce::CurrentStripe(tag[2], tag[4], ctx.magic)) break;
-                    asc_copy_gm2ub_align(ticket, tail, 1U, 32U, 0U, 0U, false,
-                                         asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
-                }
+                await_direct_rows(ticket, tail, ctx.magic);
 #ifdef DEEPEP_EP32_STAGES
                 ctx.profile->Detail(117U, ctx.profile->Clock());
 #endif
@@ -2939,6 +2952,9 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
             Sync<PIPE_MTE3, PIPE_MTE2>();
             return;
         }
+        if (rolling && end < stripe.end)
+            asc_copy_gm2ub_align(ticket, nextTail - 32U, 1U, 32U, 0U, 0U, false,
+                                 asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
         // The suffix probe has retired. Use the spare lane to queue the
         // mirror ticket without stopping Scalar before expert fanout.
         if (end == stripe.end) {
@@ -2954,6 +2970,9 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         // Expert packets do not depend on the mirror. Queue them before
         // the MTE3 ordering point for the mirror's completion ticket.
         fanout_short_rows<Layout>(ctx, wire + early * stride, source, rows - early, fm, clos, self);
+#ifdef DEEPEP_EP32_STAGES
+        if (rolling && first == stripe.begin) ctx.profile->Mark<13>();
+#endif
         if (end == stripe.end) {
             if (rows) asc_sync_pipe(PIPE_MTE3);
             post_local_packet(ctx, other, done, ticket, 32U);
@@ -2965,7 +2984,14 @@ __aicore__ inline void short_fanout(DispatchContext& ctx, __ubuf__ Layout* ub,
         // The fold's V -> MTE3 -> MTE2 chain also retires all outbound
         // packet reads before the next window can overwrite these lanes.
         save_ep32_folds<Layout, true>(ctx, ub, input, role, qp, count, {first, end}, ~0ULL, &foldTicks);
+        if (rolling && end < stripe.end) {
+            await_direct_rows(ticket, nextTail - 32U, ctx.magic);
+#ifdef DEEPEP_EP32_STAGES
+            if (next == stripe.end) ctx.profile->Detail(117U, ctx.profile->Clock());
+#endif
+        }
         first = end;
+        end = next;
     } while (first < stripe.end);
 #ifdef DEEPEP_EP32_STAGES
     if (stripe.begin != stripe.end) ctx.profile->Detail(89U + role, foldTicks);
@@ -3035,11 +3061,11 @@ __aicore__ inline void expand_ep32_stripes(DispatchContext& ctx, __ubuf__ Layout
                 ctx.profile->Detail(93U, ctx.profile->Clock());
 #endif
 #ifdef DEEPEP_EP32_UDMA
-                // One strided probe covers both the midpoint and tail of
-                // a single-window stripe. A ready tail keeps the one-load path.
+                // Probe an early prefix and the full stripe together. If the
+                // tail has arrived, skip all intermediate probes.
                 const uint32_t n = stripe.end - stripe.begin;
                 const bool probe = direct && n;
-                const uint32_t split = n < Layout::kSenderLanes ? n / 2U : 0U;
+                const uint32_t split = math::min<uint32_t>((n + 2U) / 4U, Layout::kSenderLanes - 1U);
                 const uint32_t pitch = split ? (n - split) * stride : 32U;
                 auto* at = local + input + uint64_t(split ? stripe.begin + split : stripe.end) * stride - 32U;
                 auto* sample = wire + Layout::kPairCountBytes;
@@ -4044,7 +4070,7 @@ __aicore__ inline void receive_groups(DispatchContext& ctx, __ubuf__ Layout* ub,
         if (publisher < groups) Sync<PIPE_MTE3, PIPE_V>();
         else Sync<PIPE_S, PIPE_V>();
         asc_vf_call<MapRelativeRows<groups, Layout::kNumMaxTokensPerRank, stride>>(
-            dim3(count <= 32U ? 32U : 256U), rx.prefix, ends, rx.task_pos, rx.pending_idx,
+            dim3(count <= 32U ? 32U : count <= 64U ? 64U : 256U), rx.prefix, ends, rx.task_pos, rx.pending_idx,
             uint32_t(ctx.view.rank), r, count);
         Sync<PIPE_V, PIPE_S>();
     } else ctx.profile->Mark<30>();

@@ -9,7 +9,8 @@ import pytest
 
 @pytest.mark.parametrize("stages", [False, True])
 @pytest.mark.parametrize("record_counts", [False, True])
-def test_expansion(tmp_path, stages, record_counts):
+@pytest.mark.parametrize("lanes", [5, 8])
+def test_expansion(tmp_path, stages, record_counts, lanes):
     compiler = shutil.which("c++")
     if not compiler:
         pytest.skip("Requires C++17")
@@ -65,6 +66,14 @@ void asc_vf_call(unsigned workers, Args... args) {
     for(unsigned rep=0; rep<(n); ++rep) std::memcpy((d)+rep*(dst),(s)+rep*(src),(len)); \
     if (holdTail && (n)==2 && (len)==32 && (src)>=pitch && (dst)==32) { \
         reinterpret_cast<unsigned*>(d)[10]=0; ++earlyProbes; \
+    } else if (holdTail && (n)==1 && (len)==32 && (src)==32 && (dst)==32 && \
+               uintptr_t(s)>=uintptr_t(local)+plan.rx && uintptr_t(s)<uintptr_t(local)+plan.rx+512*pitch && \
+               (uintptr_t(s)-uintptr_t(local)-plan.rx+32)%pitch==0) { \
+        if (awaiting==0) { \
+            awaiting=uintptr_t(s); reinterpret_cast<unsigned*>(d)[4]=0; ++staleProbes; \
+        } else { assert(awaiting==uintptr_t(s)); awaiting=0; } \
+    } else if (holdTail && (len)>=pitch) { \
+        assert(!awaiting); \
     } \
 } while(0)
 #define asc_copy_ub2gm_align(d,s,n,len,mode,dst,src) do { \
@@ -88,16 +97,17 @@ struct Sim {
     struct CountLayout {unsigned cntOffset;};
     static constexpr CountLayout kCountLayout{0};
     static constexpr unsigned kEp32Qps=8, kNumMaxTokensPerRank=512, kNumLocalExperts=20;
-    static constexpr unsigned kSenderLanes=5, kNumVecCores=56;
+    static constexpr unsigned kSenderLanes=LANES, kNumVecCores=56;
     static constexpr auto kData=compactData();
     static constexpr auto kPrepack=ep32_roce::PlanPrepack(kData,512,48);
-    struct {struct {alignas(64) uint8_t wire[5*kData.tokenStride];} sender;} buffers;
+    struct {struct {alignas(64) uint8_t wire[kSenderLanes*kData.tokenStride];} sender;} buffers;
 };
 constexpr auto d=Sim::kData;
 constexpr auto plan=Sim::kPrepack;
 constexpr uint64_t pitch=d.tokenStride;
 bool holdTail;
-unsigned earlyProbes=0;
+unsigned earlyProbes=0, staleProbes=0;
+uintptr_t awaiting=0;
 uint8_t* local;
 alignas(32) uint8_t counts[16][plan.end];
 struct View {
@@ -261,7 +271,7 @@ int main() {
             assert(row[8]==0x00ff0000);
         }
     }
-    const unsigned batches[][4]={{1,1,1,1},{8,9,32,31},{9,17,25,32},{32,33,512,1},{32,17,0,31},{31,0,32,9},{24,18,15,6},{0,32,1,33},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16}};
+    const unsigned batches[][4]={{1,1,1,1},{8,9,32,31},{9,17,25,32},{32,33,512,1},{32,17,0,31},{31,0,32,9},{24,18,15,6},{0,32,1,33},{32,32,32,32},{40,41,80,128},{0,0,1,0},{7,13,23,31},{512,1,449,33},{32,128,64,129},{3,2,8,16},{55,56,57,58},{63,64,65,64},{95,96,97,98},{120,127,128,129}};
     for(const auto& batch:batches) for(unsigned rank: {0U,7U,8U,14U,16U,23U,24U,30U}) {
         std::copy(batch,batch+4,actual);
         std::memset(packets,0,sizeof(packets));
@@ -349,11 +359,12 @@ int main() {
             profile.prefix=0;
             holdTail=(rank&1) && c>=8 && c<16 && Sim::DirectStripe(remote);
             expand_ep32_stripes(ctx,&sim);
+            assert(!awaiting);
 #ifdef DEEPEP_EP32_STAGES
             if(c>=8 && c<16){
                 auto stripe=ep32_roce::Producer(remote,c-8,8);
                 auto n=stripe.end-stripe.begin;
-                assert(profile.prefix==(holdTail && n<Sim::kSenderLanes ? n/2 : 0));
+                assert(profile.prefix==(holdTail ? std::min((n+2U)/4U,Sim::kSenderLanes-1U) : 0));
             }
 #endif
         }
@@ -416,12 +427,12 @@ int main() {
             }
         }
     }
-    assert(earlyProbes>0);
+    assert(earlyProbes>0 && staleProbes>0);
 }
 """
     source = tmp_path / "expand.cpp"
     source.write_text(test)
     exe = tmp_path / "expand"
-    subprocess.run([compiler, "-std=c++17", "-O2", *(["-DDEEPEP_EP32_STAGES"] if stages else []),
+    subprocess.run([compiler, f"-DLANES={lanes}", "-std=c++17", "-O2", *(["-DDEEPEP_EP32_STAGES"] if stages else []),
                     f"-DRECORD_COUNTS={int(record_counts)}", "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True, timeout=10)
