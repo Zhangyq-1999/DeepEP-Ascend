@@ -5,6 +5,12 @@
 - 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。联合验收使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。仅当 Dispatch 精度失败时允许下文的独立 Combine 诊断。
 - 在公开仓新建或追加结果分支 `agent1/ep32-shared-frames-r67-results`，保留原始记录，不要强推。报告放在 `tests/ubx/RESULT_EP32_SHARED_FRAMES_R67.md`，归档放在 `tests/ubx/results/ep32-shared-frames-r67/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
 
+## BS32 首轮故障复测
+
+[首轮报告](https://github.com/Zhangyq-1999/DeepEP-Ascend/blob/fd9cca976fa285c929d352182e14fff8d6732d07/tests/ubx/RESULT_EP32_SHARED_FRAMES_R67.md) 对应旧提交 `2609016`。重编本分支最新提交的 wheel，使用空 JIT 目录。延续本次 Dispatch 单测队列，构建和环境设置同下文，把最后的运行命令改为 `bash tests/ubx/run_ep32_r20.sh --dispatch-only`。两机一次初始化，BS32 首次精度和回放通过后继续 BS64、128，保留三档 clean 和 stages。单测只报告 Dispatch，原有 D+C 验收仍用默认命令。
+
+故障版本给 SIMT 传入 UB 偏移 0，设备将它视作有效地址，误写 MTE2 正在加载的任务表。修复后连续接收路径的 SIMT 只初始化待处理索引。复测需确认 32 个 rank 都通过 `dispatch.check`，保留实际加载的提交、头文件哈希和每档进度文件。若再次遇到设备异常，请保留首个异常的 `pc start`、`current`、`mte error info`、对应 Dispatch JIT 源码及对象 SHA256 和脱敏日志，按实际 SHA 追加到原结果分支。
+
 ## 验收目标
 
 同一版本、真实串联且精度通过的 clean 全卡均值必须逐项严格低于目标。每项报告实测、实测减目标和最快最慢卡差，单位 µs。六项都通过才算达标。D+C 是同档两项真实串联且精度均通过时的 clean 均值之和，不含专家运算，不能用合计抵消单项退化。独立构造的 Combine 和打点耗时不参与达标判定。三个档位均使用参考表的时延。使用未舍入的均值判定。首次结果仅作对照，不与本次测量拼接。

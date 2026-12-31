@@ -66,10 +66,15 @@ unsigned asc_shfl(unsigned x,int lane,int) {
     return warp_total;
 }
 void asc_atomic_or(unsigned* ptr,unsigned v) { *ptr |= v; }
+// UB byte offset 0 is valid on the device. Model the Count scratch
+// left there so host nullptr semantics cannot hide an unintended read.
+uint32_t countScratch[4688*8];
+template<class T> T* simtArg(T* ptr) { return ptr ? ptr : reinterpret_cast<T*>(countScratch); }
+template<class T> T simtArg(T value) { return value; }
 template<auto Fn, class... Args> void asc_vf_call(unsigned n,Args... args) {
     for(threadIdx.x=0;threadIdx.x<n;++threadIdx.x) {
         step_id=ballot_id=0;
-        Fn(args...);
+        Fn(simtArg(args)...);
     }
 }
 """
@@ -78,6 +83,7 @@ template<auto Fn, class... Args> void asc_vf_call(unsigned n,Args... args) {
     code += "template<unsigned Local,unsigned Capacity>\n" + function(dispatch, "ExpandHits")
     code += "template<unsigned Blocks>\n" + function(urma, "ProbeImages")
     code += function(dispatch, "GatherTaskRows")
+    code += function(dispatch, "InitPendingRows")
     code += r"""
 namespace math { using std::min; }
 enum {PIPE_MTE2,PIPE_MTE3,PIPE_V,PIPE_S};
@@ -236,7 +242,8 @@ int main() {
     std::vector<unsigned> maps(5*Shape::kGroupBytes/4);
     std::vector<uint8_t> solo(FoldLane(512,4,0)+SoloBytes(131072),0xff);
     ctx.view.base=(uint8_t*)maps.data(); ctx.send_counts=(uint8_t*)prefix;ctx.relay_read_index=solo.data();
-    for(unsigned bs:{1,32,128,512}) for(unsigned mode:{frameTag,mixedTag}) {
+    std::fill_n(countScratch,4688*8,0x3f800000U);
+    for(unsigned bs:{1,32,64,128,512}) for(unsigned mode:{frameTag,mixedTag}) {
         const bool joint=Shape::JointReceive(bs);
         if(!joint&&mode==frameTag) continue;
         ctx.num_tokens=bs;
@@ -245,7 +252,11 @@ int main() {
         for(unsigned g=0;g<5;++g) {
             auto* t=tickets+g*8;
             t[0]=ctx.magic;t[1]=~ctx.magic;t[2]=mode|sizes[g];t[3]=total;
-            for(unsigned i=0;i<sizes[g];++i) maps[g*Shape::kGroupBytes/4+i]=total+i;
+            for(unsigned i=0;i<sizes[g];++i) {
+                const unsigned row=total+i;
+                maps[g*Shape::kGroupBytes/4+i]=(mode==frameTag || row%2)
+                    ? FrameTask((row>>10)&31U, row&1023U) : row;
+            }
             total+=sizes[g];
         }
         std::vector<unsigned> seen(total);
@@ -256,7 +267,8 @@ int main() {
             for(unsigned i=0;i<st.tasks.n;++i) {
                 const unsigned row=st.tasks.first+i*st.tasks.step;
                 assert(row<total && !seen[row]++);
-                assert(rx.pending_idx[i]==i && rx.task_pos[i]==row);
+                const unsigned expected=(mode==frameTag || row%2) ? frameTag|(row&32767U) : row;
+                assert(rx.pending_idx[i]==i && rx.task_pos[i]==expected);
             }
         }
         assert(std::all_of(seen.begin(),seen.end(),[](unsigned v){return v==1;}));

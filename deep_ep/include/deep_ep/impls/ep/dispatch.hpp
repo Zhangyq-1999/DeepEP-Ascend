@@ -4680,9 +4680,16 @@ __simt_vf__ __launch_bounds__(128) inline void GatherTaskRows(__ubuf__ uint32_t*
         __ubuf__ uint32_t* pending, __ubuf__ const uint32_t* padded, uint32_t n, uint32_t start)
 {
     for (uint32_t i = threadIdx.x; i < n; i += 128U) {
-        if (padded) positions[i] = padded[i * 8U];
+        positions[i] = padded[i * 8U];
         pending[i] = start + i;
     }
+}
+
+// MTE2 owns task_pos during a contiguous map load. UB offset zero is
+// addressable, so keep the index-only kernel independent of the row map.
+__simt_vf__ __launch_bounds__(128) inline void InitPendingRows(__ubuf__ uint32_t* pending, uint32_t n)
+{
+    for (uint32_t i = threadIdx.x; i < n; i += 128U) pending[i] = i;
 }
 
 // Each publishing warp owns four experts. When all sources have shared
@@ -4759,8 +4766,7 @@ __aicore__ inline void receive_frame_rows(DispatchContext& ctx, __ubuf__ Layout*
         st.tasks.bind(ends[group] + slice.begin, 1U, n, rx.task_pos, rx.pending_idx);
         if (n) {
             Load(rx.task_pos, maps + group * Layout::kGroupBytes + slice.begin * 4U, n * 4U);
-            asc_vf_call<GatherTaskRows>(dim3(128), rx.task_pos, rx.pending_idx,
-                reinterpret_cast<__ubuf__ uint32_t*>(uint64_t(0)), n, 0U);
+            asc_vf_call<InitPendingRows>(dim3(128), rx.pending_idx, n);
             Sync<PIPE_MTE2, PIPE_S>();
             Sync<PIPE_V, PIPE_S>();
         }
