@@ -1,0 +1,12 @@
+Processing /data00/zyq/ep32-r63-src
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: ascend-deepep
+  Building wheel for ascend-deepep (pyproject.toml): started
+  Building wheel for ascend-deepep (pyproject.toml): finished with status 'done'
+  Created wheel for ascend-deepep: filename=ascend_deepep-0.1.0.dev5-cp311-cp311-linux_x86_64.whl size=4882237 sha256=318423e7a8a5aa29fc74483e902a6db0ffdf936ca75e50cbe8bd03ba013b5dc8
+  Stored in directory: /tmp/pip-ephem-wheel-cache-vyu5cdvr/wheels/97/8c/08/2a36fa9b0a25830e7f47d9646d71fcb378f0eb50f9ab7ccab5
+Successfully built ascend-deepep
+
+[notice] A new release of pip is available: 24.0 -> 26.3.1
+[notice] To update, run: pip install --upgrade pip
