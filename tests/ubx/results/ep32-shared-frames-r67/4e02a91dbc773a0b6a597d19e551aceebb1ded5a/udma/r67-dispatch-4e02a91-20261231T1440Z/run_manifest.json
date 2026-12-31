@@ -1,0 +1,88 @@
+{
+  "world_size": 32,
+  "case_count": 3,
+  "cases": [
+    {
+      "case_id": 0,
+      "config": {
+        "B": 32,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 1,
+      "config": {
+        "B": 64,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 2,
+      "config": {
+        "B": 128,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    }
+  ],
+  "source_branch": "agent1/ep32-shared-frames-r67",
+  "source_commit": "4e02a91dbc773a0b6a597d19e551aceebb1ded5a",
+  "result_branch": "agent1/ep32-shared-frames-r67-results",
+  "result_tag": "r67-dispatch-4e02a91-20261231T1440Z",
+  "fix_note": "Retest after remote fix commit 4e02a91 (keep SIMT from overwriting R67 receive map during DMA); previous 2609016 run failed at BS32 dispatch.check",
+  "previous_failed_run": "tests/ubx/results/ep32-shared-frames-r67/2609016286dbf01072e3d607afa15c0cb552cf74/udma/r67-dispatch-2609016-20261231/",
+  "tested_operations": [
+    "dispatch"
+  ],
+  "combine_requested": false,
+  "routes": [
+    "normal"
+  ],
+  "sampling": {
+    "ep32_stages": true,
+    "cache_library": "/data00/zyq/ep32-l2-libs/libspot_cache_flush.so",
+    "cache_steps": [
+      "l2_read",
+      "l2_d2d",
+      "l2_cmo",
+      "activation_cmo",
+      "icache_nop_64k",
+      "clock_wait",
+      "target"
+    ],
+    "protocol": "tilexr-graph-wait-table-v1",
+    "clean_only": true,
+    "warmup": 5,
+    "num_iters": 10,
+    "perf_tail": 5
+  },
+  "environment": {
+    "topology": "EP32 2x16 (ubx1+ubx2)",
+    "cann": "9.2.T101",
+    "wheel_node0_sha256": "426aa6af0e81bb8de405633b7db3e6e19636858de96eb8606781c0f9faa471e1",
+    "wheel_node1_sha256": "d821e0d188401c84fbc5068999513329d0f550033fa2e48eebd0724b2d426597",
+    "libshmem_sha256": "2ef39e991ccbf0ca95bad8cd82b77805541a3cdfbb9a1b99d7e408e1c33eb2a8",
+    "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289"
+  }
+}

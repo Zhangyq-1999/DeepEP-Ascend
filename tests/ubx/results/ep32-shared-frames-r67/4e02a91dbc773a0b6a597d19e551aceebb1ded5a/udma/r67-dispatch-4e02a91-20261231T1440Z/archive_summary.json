@@ -1,0 +1,209 @@
+{
+  "schema": "deepep_ep32_r67_dispatch_summary.v1",
+  "status": "completed",
+  "source_branch": "agent1/ep32-shared-frames-r67",
+  "source_commit": "4e02a91dbc773a0b6a597d19e551aceebb1ded5a",
+  "previous_failed_source_commit": "2609016286dbf01072e3d607afa15c0cb552cf74",
+  "result_branch": "agent1/ep32-shared-frames-r67-results",
+  "result_tag": "r67-dispatch-4e02a91-20261231T1440Z",
+  "world_size": 32,
+  "node_topology": "EP32 2x16 (ubx1+ubx2)",
+  "environment": {
+    "topology": "EP32 2x16 (ubx1+ubx2)",
+    "cann": "9.2.T101",
+    "wheel_node0_sha256": "426aa6af0e81bb8de405633b7db3e6e19636858de96eb8606781c0f9faa471e1",
+    "wheel_node1_sha256": "d821e0d188401c84fbc5068999513329d0f550033fa2e48eebd0724b2d426597",
+    "libshmem_sha256": "2ef39e991ccbf0ca95bad8cd82b77805541a3cdfbb9a1b99d7e408e1c33eb2a8",
+    "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289"
+  },
+  "config": {
+    "hidden": 4096,
+    "experts": 640,
+    "topk": 8,
+    "cap": 512,
+    "seed": 0,
+    "routes": [
+      "normal"
+    ],
+    "dtype": "bf16",
+    "smooth": "shared",
+    "operations": [
+      "dispatch"
+    ],
+    "combine": "not_requested",
+    "cache_mode": "cold-start clock-align graph + L2 flush/activation refill, clean-only"
+  },
+  "acceptance_targets_clean_us": {
+    "32": 36.417,
+    "64": 43.988,
+    "128": 62.45
+  },
+  "r66_dispatch_clean_us": {
+    "32": 45.484,
+    "64": 58.112,
+    "128": 83.669
+  },
+  "status_counts": {
+    "case_count": 3,
+    "result_count": 3,
+    "correctness_passed_count": 3,
+    "correctness_failed_count": 0
+  },
+  "all_meet_targets": false,
+  "cases": [
+    {
+      "case_id": 0,
+      "B": 32,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "passed",
+      "operator_status": {
+        "dispatch": "passed"
+      },
+      "tested_operations": [
+        "dispatch"
+      ],
+      "route": "normal",
+      "backend": "ll",
+      "target_clean_us": 36.417,
+      "r66_clean_us": 45.484,
+      "dispatch_clean": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 46.25340625,
+        "p50_kernel_us": 46.194500000000005,
+        "p90_kernel_us": 47.3053,
+        "p99_kernel_us": 48.19112,
+        "min_rank_mean_kernel_us": 45.3016,
+        "median_rank_mean_kernel_us": 46.2124,
+        "max_rank_mean_kernel_us": 47.0094,
+        "fastest_rank": 27,
+        "slowest_rank": 8
+      },
+      "dispatch_stages": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 51.70505625,
+        "p50_kernel_us": 51.439499999999995,
+        "p90_kernel_us": 53.566,
+        "p99_kernel_us": 55.0077,
+        "min_rank_mean_kernel_us": 50.507,
+        "median_rank_mean_kernel_us": 51.791399999999996,
+        "max_rank_mean_kernel_us": 52.8732,
+        "fastest_rank": 28,
+        "slowest_rank": 9
+      },
+      "delta_vs_target_us": 9.836406249999996,
+      "delta_vs_r66_us": 0.7694062499999959,
+      "meets_target": false,
+      "spread_us": 1.7077999999999989
+    },
+    {
+      "case_id": 1,
+      "B": 64,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "passed",
+      "operator_status": {
+        "dispatch": "passed"
+      },
+      "tested_operations": [
+        "dispatch"
+      ],
+      "route": "normal",
+      "backend": "ll",
+      "target_clean_us": 43.988,
+      "r66_clean_us": 58.112,
+      "dispatch_clean": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 54.03335625,
+        "p50_kernel_us": 53.891,
+        "p90_kernel_us": 55.6626,
+        "p99_kernel_us": 56.90487,
+        "min_rank_mean_kernel_us": 52.4778,
+        "median_rank_mean_kernel_us": 53.9628,
+        "max_rank_mean_kernel_us": 55.7078,
+        "fastest_rank": 10,
+        "slowest_rank": 6
+      },
+      "dispatch_stages": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 58.459025,
+        "p50_kernel_us": 58.446,
+        "p90_kernel_us": 60.314099999999996,
+        "p99_kernel_us": 62.342969999999994,
+        "min_rank_mean_kernel_us": 56.9024,
+        "median_rank_mean_kernel_us": 58.4016,
+        "max_rank_mean_kernel_us": 60.0486,
+        "fastest_rank": 20,
+        "slowest_rank": 29
+      },
+      "delta_vs_target_us": 10.045356249999998,
+      "delta_vs_r66_us": -4.078643750000005,
+      "meets_target": false,
+      "spread_us": 3.229999999999997
+    },
+    {
+      "case_id": 2,
+      "B": 128,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "passed",
+      "operator_status": {
+        "dispatch": "passed"
+      },
+      "tested_operations": [
+        "dispatch"
+      ],
+      "route": "normal",
+      "backend": "ll",
+      "target_clean_us": 62.45,
+      "r66_clean_us": 83.669,
+      "dispatch_clean": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 79.06629375,
+        "p50_kernel_us": 79.515,
+        "p90_kernel_us": 81.5553,
+        "p99_kernel_us": 84.06884,
+        "min_rank_mean_kernel_us": 75.1296,
+        "median_rank_mean_kernel_us": 79.1576,
+        "max_rank_mean_kernel_us": 81.9876,
+        "fastest_rank": 27,
+        "slowest_rank": 6
+      },
+      "dispatch_stages": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 82.72349375,
+        "p50_kernel_us": 82.465,
+        "p90_kernel_us": 85.63029999999999,
+        "p99_kernel_us": 87.68096,
+        "min_rank_mean_kernel_us": 79.9362,
+        "median_rank_mean_kernel_us": 82.83420000000001,
+        "max_rank_mean_kernel_us": 84.71499999999999,
+        "fastest_rank": 11,
+        "slowest_rank": 15
+      },
+      "delta_vs_target_us": 16.616293749999997,
+      "delta_vs_r66_us": -4.602706249999997,
+      "meets_target": false,
+      "spread_us": 6.858000000000004
+    }
+  ]
+}
