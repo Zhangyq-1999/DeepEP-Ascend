@@ -1,0 +1,177 @@
+{
+  "protocol": "R64 short-launch",
+  "source": {
+    "agent1_protocol_commit": "1a6786b24ebc743db787f8119d449c363aaed0f5",
+    "branch": "agent1/ep32-short-launch-r64",
+    "parent_r63fix_commit": "8367fe6c06f743a849f600f852ef5256b98c3dca",
+    "base_pr117_commit": "621167b"
+  },
+  "run": {
+    "tag": "ep32-short-launch-r64-20261231T0210Z",
+    "run_id": "12310207_u5z3darc",
+    "results_branch": "agent1/ep32-short-launch-r64-results",
+    "archive_dir": "tests/ubx/results/ep32-short-launch-r64/1a6786b24ebc743db787f8119d449c363aaed0f5/udma/12310207_u5z3darc",
+    "status": "completed",
+    "world_size": 32,
+    "result_count": 3,
+    "cases": [
+      {
+        "case": 0,
+        "B": 1
+      },
+      {
+        "case": 1,
+        "B": 32
+      },
+      {
+        "case": 2,
+        "B": 512
+      }
+    ]
+  },
+  "environment": {
+    "devices": "ubx1 node0 16x Ascend 950 + ubx2 node1 16x Ascend 950 = EP32 (32 ranks)",
+    "cann": "/usr/local/Ascend/cann-9.2.T101",
+    "venv": "/data00/zyq/ep32-round5-venv",
+    "container_node0": "zyq_deepep_ubx1",
+    "container_node1": "zyq_deepep",
+    "command": "run_ep32_r20.sh 1 32 512",
+    "run_order": "--plan 1 32 512 then 1 32 512; eight-sample sequential CLI batches, no detached modes",
+    "host_coordination": "paired exclusive flock /data01/tiger/ep32.device.lock on both hosts; build and run inside holders",
+    "master_port": 58371,
+    "shmem_endpoint": "tcp://<node0-ip>:58372",
+    "build": {
+      "shmem_patch": "third-party/patches/shmem-ep16-udma.patch",
+      "shmem_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+      "shmem_submodule_commit": "b41a8fa5",
+      "shmem_m1_build": "0ed47844c823c60e3564c34cd8cd61c38cc484dd47fd848842835b2cb18cc090",
+      "spot_cache": "/data00/zyq/ep32-l2-libs/libspot_cache_flush.so",
+      "spot_cache_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250"
+    },
+    "package": "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node0/ep32-dc.WlZifUzu/pkg/deep_ep/__init__.py",
+    "loaded_libs_node0": {
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node0/ep32-dc.WlZifUzu/pkg/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "17d82067b5fdd5e4681e13a8119b3aae37e7d40ee968de7f3f2a216a4f447829",
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node0/ep32-dc.WlZifUzu/pkg/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node0/ep32-dc.WlZifUzu/pkg/deep_ep/.libs/libshmem.so": "0ed47844c823c60e3564c34cd8cd61c38cc484dd47fd848842835b2cb18cc090",
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node0/ep32-dc.WlZifUzu/pkg/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "4638408c4096a02a00a53a1a27c7d87e9fbc48def66a574a3dc0b606778c9d9c"
+    },
+    "loaded_libs_node1": {
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node1/ep32-dc.P1z7EnH1/pkg/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "17d82067b5fdd5e4681e13a8119b3aae37e7d40ee968de7f3f2a216a4f447829",
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node1/ep32-dc.P1z7EnH1/pkg/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node1/ep32-dc.P1z7EnH1/pkg/deep_ep/.libs/libshmem.so": "0ed47844c823c60e3564c34cd8cd61c38cc484dd47fd848842835b2cb18cc090",
+      "/data00/zyq/ep32-r64-tmp/ep32-short-launch-r64-20261231T0210Z/node1/ep32-dc.P1z7EnH1/pkg/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "4638408c4096a02a00a53a1a27c7d87e9fbc48def66a574a3dc0b606778c9d9c"
+    },
+    "jit_headers": {
+      "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "8b5ae29f8e5dcf500557d0f639db7b176de97fc7fc044e5e2d1fa15ae2a5d77c",
+      "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "a8d385aef3fee0fb9b239bf22015866fbe3de75f0086b6c7a5850117cc802ca9",
+      "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+      "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "4a913dfb5930a29210edee57df0b8fc5da8574b907c51aa2ab5ec6d3dacc6418",
+      "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+      "csrc/ubx/launch.hpp": "3ee111731aa3811c8e7fc0e5086b38b931d820b892a19feb362bee3af4a16961",
+      "csrc/ubx/kernels/combine_entry.h": "fcd6690405c99e5d8585cd9218fc70ddb8545a9d5b167af989ded4fe400f0eb2",
+      "csrc/ubx/kernels/combine_ep32.h": "85d29a14480d52a46bd687e34351420e3dad4438824a97e85587d18eb24b7c7c",
+      "csrc/ubx/kernels/combine_ep32_codec.h": "c7fdb0dd628d44484fa01e938f44498e80a8935a1446f5effc00f7e9a9bf93c3"
+    }
+  },
+  "combine_entry": {
+    "folded_jit_hit": true,
+    "reason": "same folded Combine entry as R63fix (template CombinePut<8, 4096, 8, 640, 221184, false, true, true|false>, DEEPEP_EP32_FOLDED 1 in clean and stages variants on both nodes)",
+    "jit_template": "CombinePut<8, 4096, 8, 640, 221184, false, true, true/false>",
+    "folded_check_rc_node0": 0,
+    "folded_check_rc_node1": 0,
+    "variants": {
+      "node0/combine_put.23ee70e1243de01b38c25e17a64567b6": {
+        "kernel_asc_sha256": "fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246",
+        "kernel_o_sha256": "84907536c90dd96f9254576f28c85f3effc795433ff399acdd72f5c34d8935ea",
+        "kernel_o_bytes": 55616,
+        "text_bytes": 46960,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, false>(comm, expert, destination, counts, weights, types, relay, mask,"
+      },
+      "node0/combine_put.2d36644d4b4d478ddb487b0a2b753943": {
+        "kernel_asc_sha256": "4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c",
+        "kernel_o_sha256": "3c12290afc49fac047d77b92d4257e162ca29dfadeaf2d5d94176fc865cf8988",
+        "kernel_o_bytes": 69184,
+        "text_bytes": 60528,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, true>(comm, expert, destination, counts, weights, types, relay, mask,"
+      },
+      "node1/combine_put.23ee70e1243de01b38c25e17a64567b6": {
+        "kernel_asc_sha256": "fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246",
+        "kernel_o_sha256": "84907536c90dd96f9254576f28c85f3effc795433ff399acdd72f5c34d8935ea",
+        "kernel_o_bytes": 55616,
+        "text_bytes": 46960,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, false>(comm, expert, destination, counts, weights, types, relay, mask,"
+      },
+      "node1/combine_put.2d36644d4b4d478ddb487b0a2b753943": {
+        "kernel_asc_sha256": "4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c",
+        "kernel_o_sha256": "3c12290afc49fac047d77b92d4257e162ca29dfadeaf2d5d94176fc865cf8988",
+        "kernel_o_bytes": 69184,
+        "text_bytes": 60528,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, true>(comm, expert, destination, counts, weights, types, relay, mask,"
+      }
+    },
+    "note": "folded source hit reconfirmed from JIT kernel.asc/kernel.o; not counted as dedicated-entry measurement"
+  },
+  "device_lock": {
+    "node0": {
+      "start": {
+        "rank": "0",
+        "at": "2026-12-31T10:06:06+08:00",
+        "ino_before": "66309:173015098"
+      },
+      "locked2": {
+        "at": "2026-12-31T10:06:06+08:00",
+        "token": "n0p58371a1-2127592",
+        "ino": "66309:173015098"
+      },
+      "launch": {
+        "at": "2026-12-31T10:06:23+08:00",
+        "token": "n0p58371a1-2127592"
+      },
+      "node_done": {
+        "rc": "0",
+        "at": "2026-12-31T10:16:09+08:00"
+      },
+      "release": {
+        "at": "2026-12-31T10:16:18+08:00",
+        "ino_after": "66309:173015098",
+        "ino_changed": "no"
+      }
+    },
+    "node1": {
+      "start": {
+        "rank": "1",
+        "at": "2026-12-31T10:06:07+08:00",
+        "ino_before": "66307:159913091"
+      },
+      "locked2": {
+        "at": "2026-12-31T10:06:07+08:00",
+        "token": "n1p58371a1-4013385",
+        "ino": "66307:159913091"
+      },
+      "launch": {
+        "at": "2026-12-31T10:06:23+08:00",
+        "token": "n1p58371a1-4013385"
+      },
+      "node_done": {
+        "rc": "0",
+        "at": "2026-12-31T10:16:09+08:00"
+      },
+      "release": {
+        "at": "2026-12-31T10:16:20+08:00",
+        "ino_after": "66307:159913091",
+        "ino_changed": "no"
+      }
+    }
+  },
+  "checks": {
+    "status": "see checks_r64.txt"
+  },
+  "archive": {
+    "evidence_ranks_sha256": "4a50648d70297308d79697e3b8f0b0c9f62f9c9ab8e73a81fd15a221fd151d8b",
+    "files": "see SHA256SUMS"
+  }
+}

@@ -1,0 +1,140 @@
+R64 checks: 133/133 OK, fails=0
+Result: PASS
+OK R64 summary completed, world=32, three results
+OK R64 cases 1/32/512
+OK R64 correctness 32 ranks, both ops passed, combine consumes dispatch
+OK R64 case geometry BS1 H4096/E640/K8/shared smooth bf16
+OK R64 dispatch BS1 32 ranks x 10 samples
+OK R64 dispatch stages BS1 32 ranks x 10 samples
+OK R64 dispatch BS1 waits_verified=10 profiled_replay=0
+OK R64 dispatch stages BS1 waits_verified=10 profiled_replay=0
+OK R64 combine BS1 32 ranks x 10 samples
+OK R64 combine stages BS1 32 ranks x 10 samples
+OK R64 combine BS1 waits_verified=10 profiled_replay=0
+OK R64 combine stages BS1 waits_verified=10 profiled_replay=0
+OK R64 case geometry BS32 H4096/E640/K8/shared smooth bf16
+OK R64 dispatch BS32 32 ranks x 10 samples
+OK R64 dispatch stages BS32 32 ranks x 10 samples
+OK R64 dispatch BS32 waits_verified=10 profiled_replay=0
+OK R64 dispatch stages BS32 waits_verified=10 profiled_replay=0
+OK R64 combine BS32 32 ranks x 10 samples
+OK R64 combine stages BS32 32 ranks x 10 samples
+OK R64 combine BS32 waits_verified=10 profiled_replay=0
+OK R64 combine stages BS32 waits_verified=10 profiled_replay=0
+OK R64 case geometry BS512 H4096/E640/K8/shared smooth bf16
+OK R64 dispatch BS512 32 ranks x 10 samples
+OK R64 dispatch stages BS512 32 ranks x 10 samples
+OK R64 dispatch BS512 waits_verified=10 profiled_replay=0
+OK R64 dispatch stages BS512 waits_verified=10 profiled_replay=0
+OK R64 combine BS512 32 ranks x 10 samples
+OK R64 combine stages BS512 32 ranks x 10 samples
+OK R64 combine BS512 waits_verified=10 profiled_replay=0
+OK R64 combine stages BS512 waits_verified=10 profiled_replay=0
+OK R64 wheel sha consistent per node
+OK R64 rank import roots node0/node1
+OK R64 jit headers 9 consistent across 32 ranks
+OK R64 jit headers match summary
+OK R64 libshmem loaded sha consistent: {'0ed47844c823c60e3564c34cd8cd61c38cc484dd47fd848842835b2cb18cc090'}
+OK R64 clock/cache records 384/384 valid full+spot: 384/384
+OK R64 clock align records 384/384 valid: 384/384
+OK R64 replay records 384/384 valid: 384/384
+OK R64 stages_00 192/192 valid: 192/192
+OK R64 tail 480x2 and cores 26880x2
+OK R64 dispatch BS1 active_qps=1: {1.0}
+OK R64 dispatch BS1 directory_qps=1: {1.0}
+OK R64 dispatch BS1 paired_wqes=2: {2.0}
+OK R64 dispatch BS1 paired_wire_bytes=5120: {5120.0}
+OK R64 dispatch BS1 local_route_bytes=704: {704.0}
+OK R64 dispatch BS1 quantized_rows=1: {1.0}
+OK R64 dispatch BS1 explicit_roce_quiets=0
+OK R64 dispatch BS1 receive task-progress stamps present
+OK R64 dispatch BS1 fold_issue_max_us present on 160 rows
+OK R64 dispatch BS1 tail chain recv_count<=tasks<=rx_last_output<=end: mismatch=0
+OK R64 dispatch BS1 has no three-segment Phase posts: 0
+OK R64 dispatch BS32 active_qps=8: {8.0}
+OK R64 dispatch BS32 directory_qps=1: {1.0}
+OK R64 dispatch BS32 paired_wqes=9: {9.0}
+OK R64 dispatch BS32 paired_wire_bytes=148992: {148992.0}
+OK R64 dispatch BS32 local_route_bytes=8192: {8192.0}
+OK R64 dispatch BS32 quantized_rows=32: {32.0}
+OK R64 dispatch BS32 explicit_roce_quiets=0
+OK R64 dispatch BS32 receive task-progress stamps present
+OK R64 dispatch BS32 fold_issue_max_us present on 160 rows
+OK R64 dispatch BS32 tail chain recv_count<=tasks<=rx_last_output<=end: mismatch=0
+OK R64 dispatch BS32 has no three-segment Phase posts: 0
+OK R64 dispatch BS512 active_qps=8: {8.0}
+OK R64 dispatch BS512 directory_qps=0: {0.0}
+OK R64 dispatch BS512 paired_wqes=48: {48.0}
+OK R64 dispatch BS512 paired_wire_bytes=2386176: {2386176.0}
+OK R64 dispatch BS512 local_route_bytes=0: {0.0}
+OK R64 dispatch BS512 quantized_rows=512: {512.0}
+OK R64 dispatch BS512 stripe_ticket_bytes=256: {256.0}
+OK R64 dispatch BS512 explicit_roce_quiets=0
+OK R64 dispatch BS512 receive task-progress stamps present
+OK R64 dispatch BS512 fold_issue_max_us present on 160 rows
+OK R64 dispatch BS512 tail chain recv_count<=tasks<=rx_last_output<=end: mismatch=0
+OK R64 dispatch BS512 three Phase posts present on 160 rows: 160
+OK R64 dispatch BS512 Phase0<=Phase1<=Phase2 per row: bad=0
+OK R64 dispatch BS1 receive geometry rank-iters 160: 160
+OK R64 dispatch BS32 receive geometry rank-iters 160: 160
+OK R64 dispatch BS512 receive geometry rank-iters 160: 160
+OK R64 dispatch receive rows geometry 160x3: bad=0
+OK R64 dispatch receive-core chain monotonic: bad=0
+OK R64 dispatch BS1 receive core rows 1280: 1280
+OK R64 dispatch BS1 receive poll/consume accum stamps >0: 1280/1280
+OK R64 dispatch BS32 receive core rows 4480: 4480
+OK R64 dispatch BS32 receive poll/consume accum stamps >0: 4480/4480
+OK R64 dispatch BS512 receive core rows 4480: 4480
+OK R64 dispatch BS512 receive poll/consume accum stamps >0: 4480/4480
+OK R64 combine BS1 return_wqes==single_posts==owner_rows
+OK R64 combine BS1 no pair/solo/explicit quiet, final_rows==BS
+OK R64 combine BS1 posts_after_prefetch=0
+OK R64 combine BS1 member_rows total == 8*BS*160: 1280.0
+OK R64 combine BS1 posts rows == owner_rows per rank-iter: bad=0
+OK R64 combine BS1 every post rows=1
+OK R64 combine BS32 return_wqes==single_posts==owner_rows
+OK R64 combine BS32 no pair/solo/explicit quiet, final_rows==BS
+OK R64 combine BS32 posts_after_prefetch=0
+OK R64 combine BS32 member_rows total == 8*BS*160: 40960.0
+OK R64 combine BS32 posts rows == owner_rows per rank-iter: bad=0
+OK R64 combine BS32 every post rows=1
+OK R64 combine BS512 return_wqes==single_posts==owner_rows
+OK R64 combine BS512 no pair/solo/explicit quiet, final_rows==BS
+OK R64 combine BS512 member_rows total == 8*BS*160: 655360.0
+OK R64 combine BS512 posts rows == owner_rows per rank-iter: bad=0
+OK R64 combine BS512 every post rows=1
+OK R64 combine BS512 max rows per QP <= 16: 16.0
+OK R64 combine BS512 supply quarter milestones monotonic: bad=0
+OK R64 combine BS512 supply clipped_runs=0: 0
+OK R64 combine BS1 suffix_prefetches tail==core sum: 545.0/545.0
+OK R64 combine BS1 incremental_steps >= suffix_prefetches per core-row: bad=0
+OK R64 combine BS1 suffix_prefetches present on all 160 card-iters: sum=545.0 cards_nz=160
+OK R64 combine BS1 incremental_steps total >= suffix_prefetches total: 545.0/545.0
+NOTE R64 combine BS1 suffix_prefetches core_sum=545 cards_nz=160/160 by_role={'remote_reduce': 160.0, 'scatter': 385.0}; incremental_steps core_sum=545
+OK R64 combine BS32 suffix_prefetches tail==core sum: 9675.0/9675.0
+OK R64 combine BS32 incremental_steps >= suffix_prefetches per core-row: bad=0
+OK R64 combine BS32 suffix_prefetches present on all 160 card-iters: sum=9675.0 cards_nz=160
+OK R64 combine BS32 incremental_steps total >= suffix_prefetches total: 13432.0/9675.0
+NOTE R64 combine BS32 suffix_prefetches core_sum=9675 cards_nz=160/160 by_role={'remote_reduce': 6452.0, 'scatter': 3223.0}; incremental_steps core_sum=13432
+OK R64 combine BS512 suffix_prefetches tail==core sum: 0.0/0.0
+OK R64 combine BS512 incremental_steps >= suffix_prefetches per core-row: bad=0
+OK R64 combine BS512 suffix_prefetches == 0 on all rows (expected zero): sum=0.0 cards_nz=0
+NOTE R64 combine BS512 suffix_prefetches core_sum=0 cards_nz=0/160 by_role={'remote_reduce': 0.0, 'scatter': 0.0}; incremental_steps core_sum=49390
+OK R64 combine paired sender/receiver fields match rank XOR 16 (480/480): bad=0
+OK R64 combine sender-local last_return < peer paired_last_observed (480/480): bad=0
+OK R64 combine BS1 short_polls observed on 160 remote_reduce core-rows: nonzero=160
+OK R64 combine BS1 relay/direct_member_post only on scatter
+OK R64 combine BS1 relay/direct_member_post present on scatter core-rows: 650/8800
+OK R64 combine BS32 short_polls observed on 5120 remote_reduce core-rows: nonzero=5115
+OK R64 combine BS32 relay/direct_member_post only on scatter
+OK R64 combine BS32 relay/direct_member_post present on scatter core-rows: 3840/3840
+OK R64 combine BS512 short_polls zero on 5120 remote_reduce core-rows
+OK R64 combine BS512 relay/direct_member_post only on scatter
+OK R64 combine BS512 relay/direct_member_post zero on all rows: 0
+OK R64 combine BS1 raw frame / compression fallback counts match R63: {"raw_members": 1280.0, "packed_members": 0.0, "raw_returns": 160.0, "packed_returns": 0.0}
+OK R64 combine BS32 raw frame / compression fallback counts match R63: {"raw_members": 40960.0, "packed_members": 0.0, "raw_returns": 385.0, "packed_returns": 4730.0}
+OK R64 combine BS512 raw frame / compression fallback counts match R63: {"raw_members": 0.0, "packed_members": 655360.0, "raw_returns": 0.0, "packed_returns": 81790.0}
+OK R64 combine cross-round replay counters clean
+NOTE R64 folded Combine JIT check: variants=4 (both nodes), DEEPEP_EP32_FOLDED present in 4/4 variants -> HIT
+NOTE R64: same folded Combine entry as R63fix (template CombinePut<8, 4096, 8, 640, 221184, false, true, true|false>, clean+stages on both nodes); see folded_check.txt / jitcheck_node0.txt / jitcheck_node1.txt
+OK R64 folded Combine JIT sources hit on both nodes (clean+stages)

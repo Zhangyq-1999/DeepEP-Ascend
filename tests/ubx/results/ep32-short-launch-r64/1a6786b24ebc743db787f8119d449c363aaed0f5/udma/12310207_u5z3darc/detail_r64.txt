@@ -1,0 +1,43 @@
+R64 short-launch detail: per-card stamps, suffix prefetch, polling/consume, pair/tail details, and folded JIT check.
+
+BS1 D: Count end=26.936; tasks_ready=31.318; first_arrive=27.975 last_arrive=28.725; rx_last_output=33.359; fanout_end=27.538; end=34.344 us
+  fold_issue_max_us mean=0.682 max=0.841; quantized_rows=1.0 active_qps=1.0 directory_qps=1.0 local_route_bytes=704.0 inline_prefix_rows=8.0 prefix_fanout_rows=0.0 prefix_fanout_lanes=0.0 paired_wire_bytes=5120.0
+  latest per-card: max_task_build_us=1.949 count_to_tasks_max_us=27.866 ready_to_scan_max_us=1.859; per-card accum poll mean=5.756 consume mean=12.663 sum/window=59.449%
+  tail cores: {'8': 8, '33': 21, '34': 23, '35': 24, '36': 16, '37': 17, '38': 11, '39': 17, '40': 23}
+BS32 D: Count end=27.815; tasks_ready=33.424; first_arrive=32.693 last_arrive=37.779; rx_last_output=43.367; fanout_end=33.111; end=43.891 us
+  fold_issue_max_us mean=0.748 max=1.130; quantized_rows=32.0 active_qps=8.0 directory_qps=1.0 local_route_bytes=8192.0 inline_prefix_rows=0.0 prefix_fanout_rows=8.6 prefix_fanout_lanes=4.3 paired_wire_bytes=148992.0
+  latest per-card: max_task_build_us=2.334 count_to_tasks_max_us=29.762 ready_to_scan_max_us=2.166; per-card accum poll mean=69.841 consume mean=118.702 sum/window=481.557%
+  tail cores: {'8': 12, '9': 2, '10': 4, '11': 9, '13': 9, '15': 3, '29': 4, '30': 6, '31': 2, '32': 2, '33': 5, '34': 7, '35': 6, '36': 8, '37': 4, '38': 6, '39': 2, '40': 4, '41': 6, '42': 3, '43': 3, '44': 8, '45': 3, '46': 2, '47': 5, '48': 3, '49': 5, '50': 6, '51': 3, '52': 6, '53': 5, '54': 4, '55': 3}
+BS512 D: Count end=41.611; tasks_ready=46.324; paired_first=32.326 paired_last=137.445; rx_last_output=166.976; fanout_end=NA; end=188.721 us
+  fold_issue_max_us mean=0.932 max=1.609; quantized_rows=512.0 active_qps=8.0 directory_qps=0.0 local_route_bytes=0.0 inline_prefix_rows=0.0 prefix_fanout_rows=0.0 prefix_fanout_lanes=0.0 paired_wire_bytes=2386176.0
+  latest per-card: max_task_build_us=2.621 count_to_tasks_max_us=31.427 ready_to_scan_max_us=2.037; per-card accum poll mean=1873.381 consume mean=1405.648 sum/window=1836.031%
+  tail cores: {'0': 34, '1': 16, '2': 2, '3': 11, '4': 9, '5': 3, '6': 7, '7': 17, '9': 1, '15': 3, '16': 1, '17': 1, '18': 1, '19': 2, '20': 1, '21': 2, '22': 13, '23': 36}
+  three-segment posts: Phase0 mean/max=14.377/15.522 Phase1=17.319/18.865 Phase2=19.308/20.711 us
+
+BS1 C: first/last return=16.631/16.641 (max 19.964/19.973); last_observed=29.603 paired_last_observed=29.603; output_done=30.830 paired_output_done=30.830; diff paired_last-last_return mean=12.962
+  suffix_prefetches: tail mean=3.406 max=6.000; core_sum=545 nz_rows=346 cards_nz=160/160 by_role={'remote_reduce': 160, 'scatter': 385} nz_cores_by_role={'remote_reduce': 151, 'scatter': 195}
+  incremental_steps: tail mean=3.406 max=6.000; core_sum=545 nz_rows=346 cards_nz=160/160 by_role={'remote_reduce': 160, 'scatter': 385}
+  member_ready_first_mean(>0)=NA member_ready_last_mean(>0)=NA max=NA; reuse_ticks_us_sum=0; scatter rows=8800 expert_read_nz=1280 push_end_nz=1280
+BS32 C: first/last return=16.545/20.301 (max 19.873/24.240); last_observed=38.401 paired_last_observed=38.401; output_done=39.322 paired_output_done=39.322; diff paired_last-last_return mean=18.101
+  suffix_prefetches: tail mean=60.469 max=77.000; core_sum=9675 nz_rows=6231 cards_nz=160/160 by_role={'remote_reduce': 6452, 'scatter': 3223} nz_cores_by_role={'remote_reduce': 4032, 'scatter': 2199}
+  incremental_steps: tail mean=83.950 max=110.000; core_sum=13432 nz_rows=7106 cards_nz=160/160 by_role={'remote_reduce': 10090, 'scatter': 3342}
+  member_ready_first_mean(>0)=NA member_ready_last_mean(>0)=NA max=NA; reuse_ticks_us_sum=0; scatter rows=3840 expert_read_nz=3840 push_end_nz=3840
+BS512 C: first/last return=24.260/141.521 (max 30.169/149.444); last_observed=189.417 paired_last_observed=189.417; output_done=190.455 paired_output_done=190.455; diff paired_last-last_return mean=47.896
+  suffix_prefetches: tail mean=0.000 max=0.000; core_sum=0 nz_rows=0 cards_nz=0/160 by_role={} nz_cores_by_role={}
+  incremental_steps: tail mean=308.688 max=375.000; core_sum=49390 nz_rows=6592 cards_nz=160/160 by_role={'remote_reduce': 46566, 'scatter': 2824}
+  member_ready_first_mean(>0)=NA member_ready_last_mean(>0)=NA max=NA; reuse_ticks_us_sum=0; scatter rows=3840 expert_read_nz=3840 push_end_nz=3840
+  BS512 supply snapshot: rows25/50/75/rows=66.6/90.3/112.8/511.2, first/last_post=23.855/141.428
+
+node0: 2 combine_put JIT variants
+  combine_put.23ee70e1243de01b38c25e17a64567b6: DEEPEP_EP32_FOLDED occurrences=1 kernel.asc sha256=fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246 kernel.o bytes=55616 .text bytes=46960 kernel.o sha256=84907536c90dd96f9254576f28c85f3effc795433ff399acdd72f5c34d8935ea template=CombinePut<8, 4096, 8, 640, 221184, false, true, false>(comm, expert, destination, counts, weights, types, relay, mask,
+  combine_put.2d36644d4b4d478ddb487b0a2b753943: DEEPEP_EP32_FOLDED occurrences=1 kernel.asc sha256=4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c kernel.o bytes=69184 .text bytes=60528 kernel.o sha256=3c12290afc49fac047d77b92d4257e162ca29dfadeaf2d5d94176fc865cf8988 template=CombinePut<8, 4096, 8, 640, 221184, false, true, true>(comm, expert, destination, counts, weights, types, relay, mask,
+node1: 2 combine_put JIT variants
+  combine_put.23ee70e1243de01b38c25e17a64567b6: DEEPEP_EP32_FOLDED occurrences=1 kernel.asc sha256=fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246 kernel.o bytes=55616 .text bytes=46960 kernel.o sha256=84907536c90dd96f9254576f28c85f3effc795433ff399acdd72f5c34d8935ea template=CombinePut<8, 4096, 8, 640, 221184, false, true, false>(comm, expert, destination, counts, weights, types, relay, mask,
+  combine_put.2d36644d4b4d478ddb487b0a2b753943: DEEPEP_EP32_FOLDED occurrences=1 kernel.asc sha256=4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c kernel.o bytes=69184 .text bytes=60528 kernel.o sha256=3c12290afc49fac047d77b92d4257e162ca29dfadeaf2d5d94176fc865cf8988 template=CombinePut<8, 4096, 8, 640, 221184, false, true, true>(comm, expert, destination, counts, weights, types, relay, mask,
+
+protocol JIT check node0:
+combine_put.23ee70e1243de01b38c25e17a64567b6 ('221184', 'false') folded True source_sha256 fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246
+combine_put.2d36644d4b4d478ddb487b0a2b753943 ('221184', 'true') folded True source_sha256 4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c
+protocol JIT check node1:
+combine_put.23ee70e1243de01b38c25e17a64567b6 ('221184', 'false') folded True source_sha256 fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246
+combine_put.2d36644d4b4d478ddb487b0a2b753943 ('221184', 'true') folded True source_sha256 4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c
