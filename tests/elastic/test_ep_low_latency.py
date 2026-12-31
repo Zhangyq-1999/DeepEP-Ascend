@@ -3105,12 +3105,16 @@ def run_case(buffer, args, rank, world, m, mode):
         "config": case_config(args, m),
     }
 
+    sweep = separate and os.getenv("EP32_DISPATCH_SWEEP") == "1" and args.num_tokens not in (1, 32, 512)
+    if sweep:
+        result["tested_operations"] = ["dispatch"]
+
     def checkpoint(op, *, clean=False):
         if not separate:
             return
         status = result.setdefault("operator_status", {})
         status[op] = "clean_passed" if clean else "failed" if op in failures else "passed"
-        done = all(status.get(name) == "passed" for name in ("dispatch", "combine"))
+        done = all(status.get(name) == "passed" for name in result.get("tested_operations", ("dispatch", "combine")))
         result["correctness"] = "failed" if failures else ("passed" if done else "pending")
         result["errors"] = dict(failures)
         if rank == 0:
@@ -3145,6 +3149,9 @@ def run_case(buffer, args, rank, world, m, mode):
                 failures["dispatch"] = str(exc)
         checkpoint("dispatch")
         completion_boundary(args)
+        if sweep:
+            progress("complete" if not failures else "dispatch.failed")
+            return result
         result["combine_input"] = "isolated" if failures else "dispatch"
         if failures:
             progress("combine.isolated.prepare")

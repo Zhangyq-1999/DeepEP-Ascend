@@ -3768,6 +3768,9 @@ public:
             initCycle_ = p_->Clock();
             p_->Set(prof::init_done, initCycle_);
         }
+#ifdef DEEPEP_EP32_FOLDED
+        PairSchedule(ExpertRows());
+#else
         // Every core makes the same assignment from the four actual
         // source lengths. No task hand-off or shared completion counter.
         constexpr bool framed = h >= 1024U && h % 256U == 0U;
@@ -3806,6 +3809,7 @@ public:
         if constexpr (Profile) p_->Add(prof::rdma_packets, uint64_t(__builtin_popcount(soloPeers_)) << 16U);
 #if defined(DEEPEP_EP32_UDMA)
         if (drainPeer_ != UINT32_MAX) Drain(drainPeer_);
+#endif
 #endif
     }
 };

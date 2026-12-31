@@ -628,8 +628,9 @@ void bind_low_latency(py::module_& module)
             args.tilingData = get("tiling", {sizeof(CombineDedup::EpServerDedupCombineTilingData)}, "uint8");
         }
         uint8_t* source_ids = nullptr;
-        if (session.world() == 32 && tensors.contains("source_ids"))
-            source_ids = get("source_ids", {b, k}, "int64");
+        const bool smooth_source = session.world() == 32 && tensors.contains("smooth_source_ids");
+        if (smooth_source || (session.world() == 32 && tensors.contains("source_ids")))
+            source_ids = get(smooth_source ? "smooth_source_ids" : "source_ids", {b, k}, "int64");
         uint8_t* ubx_profile = nullptr;
         if (tensors.contains("ubx_profile") && !tensors["ubx_profile"].is_none()) {
             if (pair8)
@@ -650,7 +651,7 @@ void bind_low_latency(py::module_& module)
                 reinterpret_cast<void*>(stream_address), cores, session.world(), b, ub_bytes, h, k, e,
                 dtype == "bfloat16", put_plan, args.commArgs, args.expertOut, args.destinationIndex, args.sendCounts, args.expertScales,
                 args.tokenType, args.relayReadIndex, args.sourceMask, args.yOut, args.tilingData, pitch, lengths,
-                ubx_profile, source_ids, session.ep32_udma());
+                ubx_profile, source_ids, session.ep32_udma(), smooth_source);
         } else {
             combine_server_dedup_kernel_do(reinterpret_cast<void*>(stream_address), &args);
         }

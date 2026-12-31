@@ -3477,9 +3477,29 @@ __aicore__ inline __gm__ uint8_t* receiver_slot(DispatchContext& ctx, __ubuf__ L
            static_cast<uint64_t>(st.tasks.get_position(j)) * data_.tokenStride;
 }
 
+// Reduce the two aligned fragments independently, then add in wire order.
+// Each row's first sum word is also needed for indirect (shared) loads.
+template <uint32_t Words>
+__simd_vf__ inline void SumShortPackets(__ubuf__ float* sums, __ubuf__ float* flags, uint32_t count)
+{
+    const auto full = asc_create_mask_b32(PAT_ALL);
+    uint32_t tailWords = Words - 64U, first = 1U;
+    const auto tail = asc_update_mask_b32(tailWords);
+    const auto one = asc_update_mask_b32(first);
+    for (uint32_t i = 0U; i < count; ++i) {
+        vector_float a, b, lo, hi, total;
+        asc_loadalign(a, flags + i * Words);
+        asc_loadalign(b, flags + i * Words + 64U);
+        asc_reduce_sum(lo, a, full);
+        asc_reduce_sum(hi, b, tail);
+        asc_add(total, lo, hi, one);
+        asc_storealign(sums + 8U * i, total, one);
+    }
+}
+
 template <class Layout>
 __aicore__ inline ReceiverProbeResult receiver_probe(DispatchContext& ctx, __ubuf__ Layout* ub, ReceiverPhaseState& st,
-                                                     uint32_t start, uint32_t count, uint32_t active) {
+                                                     uint32_t start, uint32_t count) {
     using layout_t = typename Layout::layout_t;
     constexpr EpServerDedupDataLayout data_ = layout_t::kData;
     __ubuf__ float* const flags_ = ub->buffers.receiver.probe.flags;
@@ -3487,26 +3507,17 @@ __aicore__ inline ReceiverProbeResult receiver_probe(DispatchContext& ctx, __ubu
     __ubuf__ uint32_t* const snapshot_ = ub->buffers.receiver.probe.snapshot;
 
     const uint32_t blocks = uint32_t(data_.blockCount);
-    if (Layout::kStreamPaired && active) {
-        // Each short-list task owns one fixed flag slot. Re-read only live
-        // slots and mask out retired sums before compacting the ballot.
-        for (uint32_t bits = active; bits; bits &= bits - 1U) {
-            const uint32_t j = __builtin_ctz(bits);
-#ifdef DEEPEP_LL_REFERENCE_PROFILE
-            snapshot_[j] = j;
-#endif
-            ReadServerDedupFlags(receiver_slot(ctx, ub, st, j), blocks, flags_ + j * blocks * 8U, ctx.view.is_rdma());
-        }
-    } else {
-        for (uint32_t i = 0; i < count; ++i) {
-            const uint32_t j = st.tasks.get_pending_index(start + i);
-            snapshot_[i] = j;
-            ReadServerDedupFlags(receiver_slot(ctx, ub, st, j), blocks, flags_ + i * blocks * 8U, ctx.view.is_rdma());
-        }
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t j = st.tasks.get_pending_index(start + i);
+        snapshot_[i] = j;
+        ReadServerDedupFlags(receiver_slot(ctx, ub, st, j), blocks, flags_ + i * blocks * 8U, ctx.view.is_rdma());
     }
     asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
     asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
-    ub::SumPacketFlags(sums_, flags_, count, blocks * 8U);
+    if constexpr (Layout::kStreamPaired && data_.blockCount > 8U && data_.blockCount <= 16U)
+        SumShortPackets<data_.blockCount * 8U>(sums_, flags_, count);
+    else
+        ub::SumPacketFlags(sums_, flags_, count, blocks * 8U);
 #ifdef DEEPEP_EP32_UDMA
     if constexpr (Layout::kStreamPaired) {
         if (count == 1U) {
@@ -3519,7 +3530,7 @@ __aicore__ inline ReceiverProbeResult receiver_probe(DispatchContext& ctx, __ubu
             return {uint32_t(ready), uint32_t(shared)};
         }
         asc_sync_pipe(PIPE_V);
-        asc_vf_call<ep32_roce::ReadyRows>(dim3(32), sums_, count, blocks, active ? active : ~0U);
+        asc_vf_call<ep32_roce::ReadyRows>(dim3(32), sums_, count, blocks);
     }
 #endif
     asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
@@ -4168,23 +4179,18 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
     uint64_t pollCycles = 0U, consumeCycles = 0U, batches = 0U;
     const bool referenceEnabled = profile && profile->Enabled();
 #endif
-    const bool fixed = Layout::kStreamPaired && st.tasks.get_count() <= kProbeBatch;
-    uint32_t active = fixed ? (1U << st.tasks.get_count()) - 1U : 0U;
-    while (fixed ? active : st.tasks.get_pending_count()) {
+    while (st.tasks.get_pending_count()) {
 #if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         const uint64_t pollBegin = referenceEnabled ? profile->Clock() : 0U;
 #endif
         ReceiverProbeResult probe;
         uint32_t count;
         do {
-            count = st.tasks.get_count();
-            if (!fixed) {
-                if (scan >= st.tasks.get_pending_count()) scan = 0U;
-                const uint32_t remaining = st.tasks.get_pending_count() - scan;
-                count = remaining < kProbeBatch ? remaining : kProbeBatch;
-            }
-            probe = receiver_probe(ctx, ub, st, scan, count, active);
-            if (!fixed && !probe.readyMask) scan += count;
+            if (scan >= st.tasks.get_pending_count()) scan = 0U;
+            const uint32_t remaining = st.tasks.get_pending_count() - scan;
+            count = remaining < kProbeBatch ? remaining : kProbeBatch;
+            probe = receiver_probe(ctx, ub, st, scan, count);
+            if (!probe.readyMask) scan += count;
         } while (!probe.readyMask);
 #if defined(DEEPEP_LL_REFERENCE_PROFILE) || defined(DEEPEP_EP32_STAGES)
         const uint64_t pollEnd = referenceEnabled ? profile->Clock() : 0U;
@@ -4195,7 +4201,7 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
 #ifdef DEEPEP_LL_REFERENCE_PROFILE
             receiver_record_ready(st, probe.readyMask, count, snapshot_);
 #else
-            if (fixed ? active == probe.readyMask : st.tasks.get_pending_count() == uint32_t(__builtin_popcount(probe.readyMask)))
+            if (st.tasks.get_pending_count() == uint32_t(__builtin_popcount(probe.readyMask)))
                 profile->Detail(126U, pollEnd);
 #endif
         }
@@ -4208,15 +4214,14 @@ __aicore__ inline void recv_stage(DispatchContext& ctx, __ubuf__ Layout* ub, Rec
             for (uint32_t pos = 0U; pos < ready; ++pos) {
                 while (issued - consumed < st.lanes && loaded < ready) {
                     const uint32_t next = compact[8U * loaded++ + 3U];
-                    receiver_issue_load(ctx, ub, st, fixed ? next : snapshot_[next], issued++ % st.lanes,
+                    receiver_issue_load(ctx, ub, st, snapshot_[next], issued++ % st.lanes,
                                         (probe.keepFlagsMask & (1U << next)) != 0U, next);
                 }
                 const uint32_t idx = compact[8U * pos + 3U];
-                receiver_consume_loaded(ctx, ub, st, fixed ? idx : snapshot_[idx], consumed++ % st.lanes,
+                receiver_consume_loaded(ctx, ub, st, snapshot_[idx], consumed++ % st.lanes,
                                         (probe.keepFlagsMask & (1U << idx)) != 0U, idx);
-                if (!fixed) st.tasks.remove_pending(scan + idx);
+                st.tasks.remove_pending(scan + idx);
             }
-            if (fixed) active &= ~probe.readyMask;
         } else {
             uint32_t loads = probe.readyMask;
             for (uint32_t todo = loads; todo;) {

@@ -12,7 +12,7 @@ inline void launch_combine_put(void* stream, uint32_t cores, uint32_t world, uin
                                int h, int k, int e, bool bf16, const deepep::ubx::PutLaunchPlan& plan, void* comm, void* expert,
                                void* destination, void* counts, void* weights, void* types, void* relay, void* mask,
                                void* output, void* tiling, uint32_t pitch, void* deviceLengths, void* profile = nullptr, void* sourceIds = nullptr,
-                               bool ep32Udma = false)
+                               bool ep32Udma = false, bool smoothSource = false)
 {
     std::string source;
     const bool pair8 = world == 16U;
@@ -60,6 +60,11 @@ static void __instantiate_kernel() {{ (void)&combine_put_jit; }}
     if (world == 32U && h <= 4096)
         source.insert(0, std::format("#define DEEPEP_EP32_ROW_HIDDEN {}\n", h));
     if (world == 32U && ep32Udma) source.insert(0, "#define DEEPEP_EP32_UDMA 1\n");
+    // This static Smooth INT8 Dispatch layout always produces four folds.
+    // No per-replay length, mask or result tensor participates in JIT selection.
+    if (world == 32U && ep32Udma && smoothSource && bf16 && cores == 56U && pitch == 512U &&
+        h == 4096 && k == 8 && e == 640 && jit_num_ubuf_bytes_per_vec_core() == 262144U)
+        source.insert(0, "#define DEEPEP_EP32_FOLDED 1\n");
     deep_jit::ascend::CompilerOptions options;
     options.extra_bisheng_flags = dispatch_flags();
     options.extra_bisheng_flags.emplace_back("-ffp-contract=off");

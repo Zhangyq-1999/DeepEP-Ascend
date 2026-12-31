@@ -105,7 +105,8 @@ def combine(
                         handle._ubx_combine_tiling = cached
                     tensors["tiling"] = cached[1]
                     if runtime.world_size == 32:
-                        tensors["source_ids"] = handle.topk_idx
+                        key = "smooth_source_ids" if getattr(handle, "smooth_int8", False) else "source_ids"
+                        tensors[key] = handle.topk_idx
                     profile = getattr(handle, "_ubx_profile", None)
                     if profile is not None:
                         tensors["ubx_profile"] = profile

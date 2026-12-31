@@ -947,12 +947,36 @@ def combine_cache_stages(cold, warm):
 def dc_totals(results):
     """Sum separately timed kernels on each rank. This is not end-to-end wall time."""
     for result in results:
-        if result.get("combine_input") == "isolated" or result.get("errors"):
+        if result.get("tested_operations") == ["dispatch"] or result.get("combine_input") == "isolated" or result.get("errors"):
             continue
         d, c = ([mean(r["kernel_us"][-5:]) for r in result[op]["ranks"]] for op in ("dispatch", "combine"))
         sums = [x + y for x, y in zip(d, c)]
         yield dict(bs=result["config"]["B"], dispatch_us=mean(d), combine_us=mean(c),
                    dc_us=mean(sums), fastest_rank_sum_us=min(sums), slowest_rank_sum_us=max(sums))
+
+
+def dispatch_boundary(path, summary):
+    """Identify observed paths from the directory, tickets and phased posts, independent of BS."""
+    with path.open(newline="") as stream:
+        traces = list(csv.DictReader(stream))
+    clean = {r["bs"]: r for r in summary if r["operation"] == "dispatch" and r["mode"] == "clean"}
+    for bs in sorted(clean):
+        rows = [r for r in traces if int(r["bs"]) == bs]
+        direct = all(int(r["local_route_bytes"]) > 0 and not int(r["stripe_ticket_bytes"]) for r in rows)
+        stream = all(int(r["pair_count_bytes"]) > 0 and int(r["stripe_ticket_bytes"]) > 0 and
+                     r["rdma_phase0_post_us"] != "" for r in rows)
+        name = "UBMem" if direct and not stream else "URMA" if stream and not direct else "mixed_or_unknown"
+        out = dict(clean[bs], num_tokens=bs, observed_path=name, direct_stripe=int(direct), stream=int(stream),
+                   matches_cutover=int((direct, stream) == (bs <= 128, bs > 128)))
+        for key in ("paired_wqes", "active_qps", "directory_qps", "paired_wire_bytes", "local_route_bytes",
+                    "stripe_ticket_bytes", "pair_count_bytes", "inline_prefix_rows", "prefix_fanout_lanes",
+                    "prefix_fanout_rows", "prefix_fanout_first_us", "prefix_fanout_last_us", "mirror_last",
+                    "mirror_first_post_us", "mirror_first_arrive_us", "mirror_last_arrive_us", "mirror_end_us",
+                    "mirror_udma_requests", "mirror_udma_batches", "mirror_udma_issue_ticks_us",
+                    "fold_issue_max_us", "rx_last_output_us", "receive_end_us", "end_us"):
+            values = [float(r[key]) for r in rows if r[key] != ""]
+            out[key] = mean(values) if values else ""
+        yield out
 
 
 def report(root, summary_csv="r20_summary.csv"):
@@ -964,11 +988,12 @@ def report(root, summary_csv="r20_summary.csv"):
         write_rows(root / "admission.csv", (
             dict(bs=r["config"]["B"], operation=op, status=r["operator_status"][op],
                  source=r["combine_input"] if op == "combine" else "activation")
-            for r in data["results"] for op in ("dispatch", "combine")))
+            for r in data["results"] for op in r.get("tested_operations", ("dispatch", "combine"))))
     summary, iterations, cache, posts = [], [], [], []
     for op in ("dispatch", "combine"):
-        admitted = [r for r in data["results"] if r.get("operator_status", {}).get(op, r["correctness"]) == "passed"]
-        if not partial and len(admitted) != len(data["results"]):
+        requested = [r for r in data["results"] if op in r.get("tested_operations", ("dispatch", "combine"))]
+        admitted = [r for r in requested if r.get("operator_status", {}).get(op, r["correctness"]) == "passed"]
+        if not partial and len(admitted) != len(requested):
             raise ValueError(f"Missing {op} accuracy check")
         if not admitted:
             continue
@@ -1018,6 +1043,9 @@ def report(root, summary_csv="r20_summary.csv"):
         write_rows(root / f"{op}_cores.csv", rows())
         tails = dispatch_tails if op == "dispatch" else combine_tails
         write_rows(root / f"{op}_tail.csv", tails(root / f"{op}_cores.csv"))
+    if any(r.get("tested_operations") == ["dispatch"] for r in data["results"]) and any(
+            r["operation"] == "dispatch" for r in summary):
+        write_rows(root / "dispatch_boundary.csv", dispatch_boundary(root / "dispatch_tail.csv", summary))
     if posts:
         posts.sort(key=lambda p: (p["bs"], p["rank"], p["iteration"], p["post_us"]))
         with (root / "combine_cores.csv").open(newline="") as stream:

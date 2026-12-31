@@ -46,14 +46,13 @@ __simt_vf__ __launch_bounds__(32) inline void Arrived(__ubuf__ uint32_t* flags, 
 
 // Sixteen flags share one ballot. Negative sums refer to an already
 // complete local packet. Keep the original sums for reference resolution.
-__simt_vf__ __launch_bounds__(32) inline void ReadyRows(
-    __ubuf__ float* sums, uint32_t rows, uint32_t blocks, uint32_t active)
+__simt_vf__ __launch_bounds__(32) inline void ReadyRows(__ubuf__ float* sums, uint32_t rows, uint32_t blocks)
 {
     const uint32_t i = threadIdx.x;
     const float value = i < rows ? sums[i * 8U] : 0.0f;
     const bool shared = value == float(blocks * 8U) + 0.5f || value < 0.0f;
-    const uint32_t ready = asc_ballot(shared || value == float(blocks * 8U)) & active;
-    const uint32_t keep = asc_ballot(shared) & active;
+    const uint32_t ready = asc_ballot(shared || value == float(blocks * 8U));
+    const uint32_t keep = asc_ballot(shared);
     auto* dst = reinterpret_cast<__ubuf__ uint32_t*>(sums);
     // Leave each row's sum intact for indirect loads. Use padding in the
     // same 32-byte slot to compact ready positions in descending order.

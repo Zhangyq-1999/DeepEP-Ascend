@@ -23,6 +23,11 @@ __aicore__ inline void CombinePut(
     const auto* td = reinterpret_cast<const volatile __gm__ UbxCombine::EpServerDedupCombineTilingData*>(tiling);
     UbxCombine::StageProfile<Profile> profiler;
     profiler.Init(profile, args->rank, args->rankSize, td->bs);
+#ifdef DEEPEP_EP32_FOLDED
+    UbxCombine::Ep32::PairedReduce<Experts, Profile, UbBytes> paired;
+    paired.Run(args, expert, destination, counts, weights, sourceIds, output, td->bs, rowLimit,
+               magic, &profiler, relay, td->numMaxTokensPerRank);
+#else
     if (td->tilingKey != Group || !UbxDispatch::LlTilingKeyValid(args->rankSize, td->tilingKey)) {
         AscendC::Trap();
         return;
@@ -44,6 +49,7 @@ __aicore__ inline void CombinePut(
     kernel.Init(comm, expert, destination, counts, weights, types, relay, mask, output,
                 td->bs, td->numMaxTokensPerRank, Hidden, TopK, Experts, td->dtype, magic, dedup, rowLimit, &profiler);
     kernel.Process();
+#endif
     profiler.Mark(UbxCombineProfile::end);
     profiler.Save();
 }

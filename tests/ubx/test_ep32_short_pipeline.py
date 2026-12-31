@@ -761,32 +761,31 @@ struct Probe {
 int main() {
     std::mt19937 rng(62);
     for (uint32_t trial=0;trial<10000;++trial) {
-        uint32_t n=1+rng()%16, active=(1U<<n)-1, total=0;
+        uint32_t n=1+rng()%16, original=n, total=0;
         alignas(32) float sums[128]={};
-        while (active) {
+        while (n) {
             votes[0]=votes[1]=0;
             for (unsigned j=0;j<n;++j) {
-                if (active&(1U<<j))
-                    sums[8*j]=!(rng()%3)?0.f:(rng()%2?72.f:(rng()%2?-13.f:72.5f));
+                sums[8*j]=!(rng()%3)?0.f:(rng()%2?72.f:(rng()%2?-13.f:72.5f));
                 if (sums[8*j]!=0.f) votes[0]|=1U<<j;
                 if (sums[8*j]<0 || sums[8*j]>72.f) votes[1]|=1U<<j;
             }
             for(threadIdx.x=0;threadIdx.x<32;++threadIdx.x) {
-                pos=0; ReadyRows(sums,n,9,active);
+                pos=0; ReadyRows(sums,n,9);
             }
             auto* out=reinterpret_cast<uint32_t*>(sums);
-            assert(out[1]==(votes[0]&active) && out[2]==(votes[1]&active));
+            assert(out[1]==votes[0] && out[2]==votes[1]);
             uint32_t got=out[1], last=n;
-            assert(!(got&total));
+            assert((got >> n) == 0);
             for (unsigned i=0;i<unsigned(__popc(got));++i) {
                 unsigned j=out[3+8*i];
                 assert(j<last && (got&(1U<<j)) && sums[8*j]!=0);
                 last=j;
             }
-            active &= ~got;
-            total |= got;
+            total += __popc(got);
+            n -= __popc(got);
         }
-        assert(total==((1U<<n)-1));
+        assert(total==original);
         Probe p{};
         p.epoch_=rng()|1U;
         unsigned task=rng()%1023+1, wanted=0, idx=0, length[10]{}, headerReads=0;
