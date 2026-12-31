@@ -362,6 +362,9 @@ def core_rows(path, operation, batch, tail, posts=None):
                 # The flag comes from the actual kernel role, even on unequal batches.
                 joint = layout.get("joint_receive") and bool(row[fields[49]] & 256)
                 receiver = joint or role == "receive"
+                # Shared-frame tickets carry a source mode and group size.
+                frame = row[fields[49]] if layout.get("joint_receive") else 0
+                mode = (frame >> 30) & 3
             else:
                 role = ("remote_reduce", "remote_half", "local_half", "final", "scatter")[row["role"]]
             if layout.get("return_supply") and role == "remote_reduce" and len(records) == 56:
@@ -382,7 +385,10 @@ def core_rows(path, operation, batch, tail, posts=None):
             if dispatch and role == "receive" and "stripe_poll_begin" in fields:
                 # The receive side uses words 96..107 for task diagnostics.
                 # These are neither queue timestamps nor traffic counters.
-                for name in fields[89 if layout.get("direct_stripes") else 96:108]:
+                first = 89 if layout.get("direct_stripes") else 96
+                if mode and joint and 40 <= core < 56:
+                    first = 96  # These cores also publish folds / paired counts.
+                for name in fields[first:108]:
                     row[name] = 0
             if dispatch and "paired_mirror_post" in fields:
                 sender = role != "receive"
@@ -458,7 +464,12 @@ def core_rows(path, operation, batch, tail, posts=None):
                 helper = layout.get("fanout32") and 36 <= core < 40
                 dual = row[fields[62]] if role != "receive" or helper else 0
                 ahead = row[fields[48]] if joint else 0
-                out.update(rx_participant=int(receiver), rx_initial_groups=row[fields[49]] & 255 if joint else "",
+                out.update(rx_participant=int(receiver), rx_initial_groups=frame & 255 if joint else "",
+                           rx_layout=("legacy", "mixed", "shared", "unknown")[mode],
+                           frame_map_rows=(frame >> 32) & 0x1ffff if mode else 0,
+                           spill_quads=(frame >> 49) & 63 if mode else 0,
+                           paired_count_worker=int(bool(mode and joint and 40 <= core < 48)),
+                           local_fold_worker=int(bool(mode and joint and 48 <= core < 56)),
                            rx_early_rows=ahead >> 32, rx_prefetch_batches=ahead & 0xffffffff,
                            rx_grouped_rows=row[fields[13]] if receiver else 0,
                            rx_write_runs=row[fields[14]] if receiver else 0,
@@ -713,7 +724,7 @@ def dispatch_tails(path):
             directory = [r for r in rows if int(r["core"]) >= 8 and int(r.get("route_directory_bytes") or 0)]
             paired_senders = [r for r in rows if int(r["core"]) < 8] + directory
             if "paired_route_seen_us" in rows[0]:
-                out.update(paired_route_seen_us=latest(paired, "paired_route_seen_us"),
+                out.update(paired_route_seen_us=latest(rows, "paired_route_seen_us"),
                            direct_fanout_end_us=latest(rows, "direct_fanout_end_us"),
                            active_qps=sum(int(r["rdma_wqes"]) > 0 for r in rows if int(r["core"]) < 8),
                            directory_qps=sum(int(r["rdma_wqes"]) > 0 for r in directory),
@@ -729,6 +740,11 @@ def dispatch_tails(path):
                 grouped = sum(int(r["rx_grouped_rows"]) for r in receivers)
                 runs = sum(int(r["rx_write_runs"]) for r in receivers)
                 out.update(rx_cores=len(receivers), rx_active=sum(int(r["receive_tasks"]) > 0 for r in receivers),
+                           shared_frame_cores=sum(r.get("rx_layout") == "shared" for r in receivers),
+                           mixed_frame_cores=sum(r.get("rx_layout") == "mixed" for r in receivers),
+                           frame_map_rows=sum(int(r.get("frame_map_rows", 0)) for r in receivers),
+                           spill_quads=sum(int(r.get("spill_quads", 0)) for r in receivers),
+                           paired_count_end_us=latest(rows, "pair_count_forward_us"),
                            rx_rows=sum(int(r["receive_tasks"]) for r in receivers),
                            rx_early_rows=sum(int(r["rx_early_rows"]) for r in receivers),
                            rx_prefetch_batches=sum(int(r["rx_prefetch_batches"]) for r in receivers),
@@ -1021,7 +1037,8 @@ def dispatch_boundary(path, summary):
                     "prefix_helper_rows", "prefix_helper_last_us", "rx_grouped_rows", "rx_write_runs",
                     "rx_output_dma_saved", "rx_cores", "rx_active", "rx_rows", "rx_early_rows", "rx_prefetch_batches",
                     "strided_cores", "strided_rows", "peer_before_local_end", "strided_first_seen_us",
-                    "self_frame_rows", "fanout_prefetches",
+                    "self_frame_rows", "fanout_prefetches", "shared_frame_cores", "mixed_frame_cores",
+                    "frame_map_rows", "spill_quads", "paired_count_end_us",
                     "strided_last_issue_us", "prefix_ready_us", "tasks_built_us",
                     "mirror_first_post_us", "mirror_first_arrive_us", "mirror_last_arrive_us", "mirror_end_us",
                     "mirror_udma_requests", "mirror_udma_batches", "mirror_udma_issue_ticks_us",

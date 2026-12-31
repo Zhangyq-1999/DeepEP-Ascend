@@ -2,6 +2,8 @@
 
 #include <simt_api/common_functions.h>
 #include <simt_api/device_functions.h>
+#include <simt_api/device_atomic_functions.h>
+#include <simt_api/device_sync_functions.h>
 #include <simt_api/device_warp_functions.h>
 #include <device/gm2gm/engine/shmem_device_udma.h>
 #include <deep_ep/layout/ep/ep32_roce_protocol.hpp>
@@ -23,6 +25,46 @@ __simt_vf__ __launch_bounds__(32) inline void FillGeneration(__ubuf__ uint32_t* 
     f[6] = f[7] = 0x40400000U;
 }
 
+// Every bit names an original (token,K) entry. A warp compacts the
+// first twelve hits directly into the unused bytes of each Count record.
+// A dense expert instead exports its full bitmap, never a truncated list.
+template <bool Wire>
+__simt_vf__ __launch_bounds__(256) inline void CountHits(__ubuf__ const int32_t* ids,
+        __ubuf__ uint32_t* masks, __ubuf__ uint32_t* records, uint32_t entries,
+        uint32_t first, uint32_t bins)
+{
+    const uint32_t i = threadIdx.x, lane = i & 31U;
+    for (uint32_t w = i; w <= bins * 32U; w += 256U) masks[w] = 0U;
+    asc_syncthreads();
+    for (uint32_t k = i; k < entries; k += 256U) {
+        const uint32_t e = uint32_t(ids[k]) - first;
+        if (e < bins) asc_atomic_or(masks + e * 32U + (k >> 5U), 1U << (k & 31U));
+    }
+    asc_syncthreads();
+    for (uint32_t e = i >> 5U; e < bins; e += 8U) {
+        uint32_t bits = masks[e * 32U + lane];
+        const uint32_t n = __popc(bits);
+        uint32_t end = n;
+        #pragma unroll
+        for (uint32_t step = 1U; step < 32U; step *= 2U) {
+            const uint32_t left = asc_shfl_up(end, step, 32);
+            if (lane >= step) end += left;
+        }
+        auto* record = records + (Wire ? e + e / 15U : e) * 8U;
+        const uint32_t total = asc_shfl(end, 31, 32);
+        if (!lane) {
+            record[0] = 0x3f800000U;
+            record[1] = frameTag | total;
+            if (total > inlineHits) asc_atomic_or(masks + bins * 32U, total > 512U ? 2U : 1U);
+        }
+        if (total <= inlineHits) {
+            auto* hit = reinterpret_cast<__ubuf__ uint16_t*>(record + 2U);
+            for (uint32_t j = end - n; bits; ++j, bits &= bits - 1U)
+                hit[j] = lane * 32U + __popc((bits & (0U - bits)) - 1U);
+        }
+    }
+}
+
 template <uint32_t Blocks>
 __simt_vf__ __launch_bounds__(32) inline void Arrived(__ubuf__ uint32_t* flags, uint32_t n, uint32_t epoch)
 {
@@ -42,6 +84,43 @@ __simt_vf__ __launch_bounds__(32) inline void Arrived(__ubuf__ uint32_t* flags, 
     mask |= mask >> 1U;
     const uint32_t ready = asc_ballot(i < 8U && !(mask & (1U << (i * 4U))));
     if (!i) flags[0] = ready;
+}
+
+// One warp handles up to 16 independent rows. Shared images are
+// immutable. Require both epoch halves in every 512-byte frame, including
+// local prepack and paired RDMA sources. Never reset a shared image.
+template <uint32_t Blocks>
+__simt_vf__ __launch_bounds__(32) inline void ProbeImages(__ubuf__ const uint32_t* flags,
+        __ubuf__ float* sums, __ubuf__ const uint32_t* positions, __ubuf__ const uint32_t* snapshot,
+        uint32_t rows, uint32_t epoch, bool mixed)
+{
+    const uint32_t i = threadIdx.x, row = i >> 1U;
+    const bool image = row < rows && (!mixed || IsFrame(positions[snapshot[row]]));
+    bool bad = false;
+    if (image) {
+        #pragma unroll
+        for (uint32_t j = 0U; j < (Blocks + 1U) / 2U; ++j) {
+            const uint32_t b = j * 2U + (i & 1U);
+            if (b >= Blocks) continue;
+            const auto* f = flags + (row * Blocks + b) * 8U;
+            bad |= !CurrentStripe(f[2], f[4], epoch);
+        }
+    }
+    const uint32_t pending = asc_ballot(bad);
+    const bool active = i < rows;
+    const bool tag = active && (!mixed || IsFrame(positions[snapshot[i]]));
+    const float value = active && !tag ? sums[i * 8U] : 0.0f;
+    const bool keep = tag ? !(pending & (3U << (2U * (i & 15U)))) :
+                            value < 0.0f || value == float(Blocks * 8U) + 0.5f;
+    const uint32_t ready = asc_ballot(keep || value == float(Blocks * 8U));
+    const uint32_t shared = asc_ballot(keep);
+    auto* dst = reinterpret_cast<__ubuf__ uint32_t*>(sums);
+    if (tag) sums[i * 8U] = 0.0f;
+    if (ready & (1U << i)) dst[8U * __popc((ready >> i) >> 1U) + 3U] = i;
+    if (!i) {
+        dst[1] = ready;
+        dst[2] = shared;
+    }
 }
 
 // Sixteen flags share one ballot. Negative sums refer to an already
@@ -127,7 +206,7 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
     // each lane with every preceding ID.
     uint32_t before = 0U;
     const uint32_t lane = i & 31U;
-    for (uint32_t base = 0; base <= i - lane && (i - lane) < n * 8U; base += 32U) {
+    for (uint32_t base = 0; prefix && base <= i - lane && (i - lane) < n * 8U; base += 32U) {
         const uint32_t id = base == i - lane ? expert : uint32_t(ids[base + lane]);
         uint32_t same = asc_ballot(id < 32U * Local);
         for (uint32_t bit = 1U; bit < 32U * Local; bit <<= 1U) {
@@ -137,7 +216,7 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
         before += __popc(same & (base == i - lane ? (1U << lane) - 1U : UINT32_MAX));
     }
     uint32_t dest = ok ? 1U << (expert / Local) : 0U, repeats = 0U;
-    for (uint32_t d = 1; d <= 4U; d <<= 1U) {
+    for (uint32_t d = 1; prefix && d <= 4U; d <<= 1U) {
         const uint32_t next = asc_shfl(dest, int32_t(lane ^ d), 32);
         repeats |= asc_shfl(repeats, int32_t(lane ^ d), 32) | (dest & next);
         dest |= next;
@@ -147,7 +226,7 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
     uint32_t low = 0U, high = 0U;
     if constexpr (SlotPlanes) {
         const uint32_t target = expert / Local;
-        for (uint32_t b = 0U; b < 4U; ++b)
+        for (uint32_t b = 0U; prefix && b < 4U; ++b)
             low |= ((asc_ballot(target & (1U << b)) >> shift) & 255U) << (8U * b);
         high = ((asc_ballot(target & 16U) >> shift) & 255U) << 8U;
     }
@@ -168,7 +247,7 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
     const uint32_t entry = __popc(mask & ((1U << k) - 1U));
     uint32_t key = UINT32_MAX;
     if (ok) {
-        const uint32_t pos = prefix[(expert / 64U) * 128U + expert % 64U + 1U] + before;
+        const uint32_t pos = prefix ? prefix[(expert / 64U) * 128U + expert % 64U + 1U] + before : 0U;
         key = expert | (pos << 16U);
         row[8U + entry * 2U] = key;
         reinterpret_cast<__ubuf__ float*>(row)[9U + entry * 2U] = weights[i];

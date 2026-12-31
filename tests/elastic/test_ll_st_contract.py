@@ -1323,6 +1323,23 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert summary["fanout_prefetches"] == 64
     assert summary["strided_first_seen_us"] == 20 and summary["strided_last_issue_us"] == 29.9
 
+    # The short forwarders, paired Count and fold workers all join output.
+    for core, rec in enumerate(records):
+        rec[49] = (1 << 31) | 256 | 1
+        if 28 <= core < 33:
+            rec[49] |= ((104 if core == 28 else 100) << 32) | (2 << 49)
+        if 40 <= core < 48:
+            rec[93], rec[83], rec[94] = 18000, 25000, 28000
+    trace.write_text(json.dumps(dict(layout=layout, rank=7, samples=[records])))
+    reporter["write_rows"](csv_path, list(reporter["core_rows"](trace, "dispatch", 64, 1)))
+    summary, = reporter["dispatch_tails"](csv_path)
+    assert summary["shared_frame_cores"] == 56 and summary["mixed_frame_cores"] == 0
+    assert summary["frame_map_rows"] == summary["rx_rows"] == 504
+    assert summary["spill_quads"] == 10 and summary["paired_count_end_us"] == 24.0
+    assert summary["paired_route_seen_us"] == 17 and summary["direct_fanout_end_us"] == 27
+    for rec in records:
+        rec[49], rec[93], rec[83], rec[94] = 0, 0, 0, 0
+
     # Keep archived R53 data decodable after restoring the R52 dispatch plan.
     layout = dict(layouts["dispatch"], joint_receive=False, fields=list(layouts["dispatch"]["fields"]))
     fields = layout["fields"]

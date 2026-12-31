@@ -17,6 +17,24 @@ constexpr __aicore__ __forceinline__ bool ForwardHelper(uint32_t core)
 // Negative alias markers encode a row number and three K bits in FP32.
 // Reserve two short stripes above the ordinary expert inbox indices.
 constexpr uint32_t shortRows = 128U;
+// A tagged task names one immutable (source,token) image and its original
+// K slot. Untagged tasks retain the large-source expert/ordinal layout.
+constexpr uint32_t frameTag = 1U << 31U, mixedTag = 1U << 30U;
+constexpr uint32_t inlineHits = 12U;
+constexpr __aicore__ __forceinline__ uint32_t FrameRow(uint32_t rank, uint32_t token)
+{
+    // Tile by 32 tokens so the first wave uses a compact region across
+    // sources. XOR rotates the four tile positions without changing K.
+    return ((token >> 5U) << 10U) | ((rank << 5U) ^ token);
+}
+constexpr __aicore__ __forceinline__ uint32_t FrameTask(uint32_t rank, uint32_t entry)
+{
+    return frameTag | (rank << 10U) | entry;
+}
+constexpr __aicore__ __forceinline__ bool IsFrame(uint32_t position)
+{
+    return (position & frameTag) != 0U;
+}
 // Signed int32 converts directly to FP32 on the vector core. The row
 // bound guarantees an exact integer in [-2^24, -1].
 constexpr __aicore__ __forceinline__ float RowAlias(uint32_t row, uint32_t slot)

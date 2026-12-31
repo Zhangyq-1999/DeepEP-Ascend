@@ -8,9 +8,9 @@ import pytest
 
 
 @pytest.mark.parametrize("stages", [False, True])
-@pytest.mark.parametrize("record_counts", [False, True])
+@pytest.mark.parametrize("record_counts,shared", [(False, False), (True, False), (True, True)])
 @pytest.mark.parametrize("lanes", [5, 8])
-def test_expansion(tmp_path, stages, record_counts, lanes):
+def test_expansion(tmp_path, stages, record_counts, lanes, shared):
     compiler = shutil.which("c++")
     if not compiler:
         pytest.skip("Requires C++17")
@@ -100,6 +100,9 @@ constexpr auto compactData() {
 }
 struct Sim {
     using layout_t=Sim;
+    static constexpr bool kSharedFrames=SHARED;
+    static constexpr unsigned kFrames=1U<<30;
+    static constexpr bool SharedFrames(unsigned n) {return SHARED && n>=16 && n<=128;}
     static constexpr bool kPairCount=true, kRecordCounts=RECORD_COUNTS, kStreamPaired=false;
     static constexpr unsigned kNumTopk=8,kPrepackWorkers=48;
     static constexpr bool DirectStripe(unsigned n) {return n<=128;}
@@ -151,6 +154,8 @@ struct DispatchContext {
     uint8_t* relay_read_index=nullptr;
 };
 struct CountPhaseState {};
+
+void Load(void* dst,void* src,unsigned n){std::memcpy(dst,src,n);}
 // Model the vector histogram on the host. Check both the VF and the
 // capacity-checked path against the original route sequence below.
 void trap(){assert(false);}
@@ -167,6 +172,12 @@ void PairedCountRecords(const unsigned* ids, unsigned entries, unsigned first, u
         for(unsigned i=0;i<Bins;++i) largest=std::max(largest,out[8*i+1]);
         out[8*Bins+16]=largest;
     }
+}
+template<bool Wire>
+void frame_counts(DispatchContext&,Sim* sim,unsigned* out,unsigned source,unsigned first,unsigned n,unsigned entries){
+    assert(!Wire && n==40);
+    PairedCountRecords<40>(sim->workspace.routes,entries,first,out);
+    for(unsigned j=0;j<n;++j) out[j*8+1]|=ep32_roce::frameTag;
 }
 void count_slots(DispatchContext& ctx, Sim* sim, CountPhaseState&, uint32_t* out, unsigned start,
                  unsigned n, bool, bool) {
@@ -217,7 +228,9 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
         bool first=true;
         for(unsigned j=0;j<8;++j) if(enabled(t,j) && expertOf(src,t,j)/20==peer) {
             assert(!seen[src>>3][t][j]++);
-            if(first) assert(off==DispatchServerDedupDispatchOffset(d,src,peer,expertOf(src,t,j)%20,t,32,20,512));
+            if(Sim::SharedFrames(actual[src>>3])) {
+                assert(v.rank!=peer && off==Sim::kFrames+ep32_roce::FrameRow(src,t)*pitch);
+            } else if(first) assert(off==DispatchServerDedupDispatchOffset(d,src,peer,expertOf(src,t,j)%20,t,32,20,512));
             first=false;
         }
         assert(!first);
@@ -395,7 +408,7 @@ int main() {
         // phase. A send to another rank must not overwrite this rank's RX.
         const bool streams=actual[rank>>3]>=16 && actual[rank>>3]<=128;
         for(unsigned c=0;c<56;++c) {
-            if(c>=28 && !(streams && ep32_roce::ForwardHelper(c))) continue;
+            if(c>=28 && !(streams && (ep32_roce::ForwardHelper(c) || (SHARED && c>=40)))) continue;
             const unsigned lane=c<28 ? c : c-8;
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
@@ -405,13 +418,25 @@ int main() {
             expand_ep32_stripes(ctx,&sim);
             assert(!awaiting && !outstanding);
             if(ctx.num_tokens>=16 && ctx.num_tokens<=128) {
-                const unsigned n=c<8 ? ctx.num_tokens : remote;
-                assert(packedStripes==unsigned(c<16 && n>32 && n<=128));
+                const unsigned n=(SHARED ? c>=48 : c<8) ? ctx.num_tokens : remote;
+                assert(packedStripes==unsigned((SHARED ? c>=40 : c<16) && n>32 && n<=128));
             }
 #ifdef DEEPEP_EP32_STAGES
             if (ctx.num_tokens>=16 && ctx.num_tokens<=128) {
-                unsigned n=remote<=128 && lane<remote ? 1+(remote-lane-1)/32 : 0;
-                assert(profile.markers==marks && profile.ahead==overlap);
+                unsigned n=c<40 && remote<=128 && lane<remote ? 1+(remote-lane-1)/32 : 0;
+                unsigned localFrames=0;
+                if (SHARED && c<40) {
+                    for (unsigned src : {rank, rank^16U}) {
+                        const unsigned count=actual[src>>3];
+                        if (!Sim::SharedFrames(count)) continue;
+                        for (unsigned t=lane;t<count;t+=32) {
+                            bool hit=false;
+                            for(unsigned k=0;k<8;++k) hit|=enabled(t,k) && expertOf(src,t,k)/20==rank;
+                            localFrames+=hit;
+                        }
+                    }
+                }
+                assert(profile.markers==marks+localFrames && profile.ahead==overlap);
                 if(n>1) assert(profile.ahead>=n-1);
                 assert(profile.remote==n && !profile.prefix);
             } else if (c>=8 && c<16 && remote<=128) {
@@ -428,6 +453,7 @@ int main() {
                 unsigned expert=(rank/16*16+i)*20+j;
                 unsigned frequency=expert>0 && expert<=8*n;
                 assert(frame[8*j]==0x3f800000);
+                if(Sim::SharedFrames(n)) frequency |= ep32_roce::frameTag;
                 assert(frame[8*j+1]==(Sim::DirectStripe(n)?frequency:20*i+j));
             }
             assert(frame[8*20]==(Sim::kRecordCounts ? 0U : 0x3f800000U));
@@ -452,7 +478,8 @@ int main() {
                 for(unsigned k=0;k<8;++k) {
                     unsigned group=expertOf(src,t,k)/160;
                     bool deliver=direct ? !(role&1) && group/2==rank/16 : group==rank/8;
-                    assert(seen[src>>3][t][k]==unsigned(enabled(t,k) && deliver));
+                    const bool localImage = Sim::SharedFrames(n) && expertOf(src,t,k)/20==rank;
+                    assert(seen[src>>3][t][k]==unsigned(enabled(t,k) && deliver && !localImage));
                     if(enabled(t,k)) {
                         mask|=1U<<(((src/8)^group)*8+k);
                         producers|=(expertOf(src,t,k)/20%8)<<(3*k);
@@ -487,7 +514,7 @@ int main() {
     source.write_text(test)
     exe = tmp_path / "expand"
     subprocess.run([compiler, f"-DLANES={lanes}", "-std=c++17", "-O2", *(["-DDEEPEP_EP32_STAGES"] if stages else []),
-                    f"-DRECORD_COUNTS={int(record_counts)}", "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
+                    f"-DRECORD_COUNTS={int(record_counts)}", f"-DSHARED={int(shared)}", "-I", str(root / "deep_ep/include"), str(source), "-o", str(exe)], check=True)
     subprocess.run([exe], check=True, timeout=10)
 
 
@@ -549,6 +576,7 @@ struct Sim {
         layout.relayOffset=32*d.tokenStride;
         return ep32_roce::PlanPrepack(layout,128,48);
     }();
+    static constexpr bool kSharedFrames=false;
     static constexpr bool kStreamPaired=true,kDedupMode=true,kEp32RankPrepack=true;
     static constexpr unsigned kNumHiddenElems=HIDDEN,kNumMaxTokensPerRank=512,kNumLocalExperts=20;
     static constexpr unsigned kLaneStride=d.tokenStride+64;
@@ -662,7 +690,7 @@ def test_streaming_count_and_probe(tmp_path):
               + part("template <class Layout>\n__aicore__ inline void issue_probe",
                      "template <class Layout>\n__aicore__ inline ReceiverProbeResult")
               + part("template <uint32_t Groups, uint32_t Capacity, uint32_t Stride>",
-                     "template <class Layout>\n__aicore__ inline void receive_groups"))
+                     "__simt_vf__ __launch_bounds__(128) inline void GatherTaskRows"))
     model = r"""
 #include <algorithm>
 #include <cassert>
