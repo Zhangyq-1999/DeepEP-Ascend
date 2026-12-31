@@ -1,0 +1,188 @@
+{
+  "schema": "deepep_ep32_r66_dispatch_summary.v1",
+  "source_branch": "agent1/ep32-parallel-forward-r66",
+  "source_commit": "d7c540dfd6a21ec0c0608ee4814c351030c3b6e9",
+  "result_branch": "agent1/ep32-r66-dispatch-results",
+  "result_tag": "r66-dispatch-d7c540d-r2-20261231",
+  "world_size": 32,
+  "node_topology": "EP32 2x16 (ubx1+ubx2)",
+  "environment": {
+    "cann": "9.2.T101",
+    "python": "/data00/zyq/ep32-round5-venv/bin/python",
+    "wheel_node0_sha256": "c8d3fed7b37fee5115c87fd59aaf6d6e32fd673889bf34c47a07e7491da48434",
+    "libshmem_sha256": "27dcaca3e48e0f1324bffbf93e5bf172a8b5454b2f3202cd42b7e081c25f31bb"
+  },
+  "config": {
+    "hidden": 4096,
+    "experts": 640,
+    "topk": 8,
+    "cap": 512,
+    "seed": 0,
+    "routes": [
+      "normal"
+    ],
+    "dtype": "bf16",
+    "smooth": "shared",
+    "operations": [
+      "dispatch"
+    ],
+    "dispatch_protocol": "EP32 shared smooth INT8 dispatch (UBMem/URMA per harness)",
+    "cache_mode": "cold-start clock-align graph + L2 flush/activation refill, clean-only"
+  },
+  "status": "failed",
+  "case_count": 5,
+  "result_count": 4,
+  "correctness_passed_count": 4,
+  "correctness_failed_count": 1,
+  "failed_batch_sizes": [
+    512
+  ],
+  "cases": [
+    {
+      "case_id": 0,
+      "B": 1,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "passed",
+      "tested_operations": [
+        "dispatch"
+      ],
+      "route": "normal",
+      "backend": "ll",
+      "dispatch": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 33.60105625,
+        "p50_kernel_us": 33.468,
+        "p90_kernel_us": 35.3153,
+        "p99_kernel_us": 36.59907,
+        "min_rank_mean_kernel_us": 32.2814,
+        "median_rank_mean_kernel_us": 33.678,
+        "max_rank_mean_kernel_us": 34.6042,
+        "fastest_rank": 14,
+        "slowest_rank": 31
+      }
+    },
+    {
+      "case_id": 1,
+      "B": 32,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "passed",
+      "tested_operations": [
+        "dispatch"
+      ],
+      "route": "normal",
+      "backend": "ll",
+      "dispatch": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 45.48389375,
+        "p50_kernel_us": 45.322,
+        "p90_kernel_us": 47.3913,
+        "p99_kernel_us": 48.293859999999995,
+        "min_rank_mean_kernel_us": 44.4796,
+        "median_rank_mean_kernel_us": 45.394099999999995,
+        "max_rank_mean_kernel_us": 47.1356,
+        "fastest_rank": 2,
+        "slowest_rank": 23
+      }
+    },
+    {
+      "case_id": 2,
+      "B": 64,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "passed",
+      "tested_operations": [
+        "dispatch"
+      ],
+      "route": "normal",
+      "backend": "ll",
+      "dispatch": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 58.11186875,
+        "p50_kernel_us": 58.0265,
+        "p90_kernel_us": 59.422599999999996,
+        "p99_kernel_us": 61.00908999999999,
+        "min_rank_mean_kernel_us": 56.7324,
+        "median_rank_mean_kernel_us": 58.2078,
+        "max_rank_mean_kernel_us": 59.1482,
+        "fastest_rank": 13,
+        "slowest_rank": 14
+      }
+    },
+    {
+      "case_id": 3,
+      "B": 128,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "passed",
+      "tested_operations": [
+        "dispatch"
+      ],
+      "route": "normal",
+      "backend": "ll",
+      "dispatch": {
+        "measurement": "kernel_duration_us",
+        "kernel": "dispatch_server_dedup_kernel",
+        "kernel_samples": 160,
+        "mean_kernel_us": 83.669275,
+        "p50_kernel_us": 83.742,
+        "p90_kernel_us": 85.5958,
+        "p99_kernel_us": 87.01936,
+        "min_rank_mean_kernel_us": 81.4078,
+        "median_rank_mean_kernel_us": 83.7053,
+        "max_rank_mean_kernel_us": 84.8468,
+        "fastest_rank": 10,
+        "slowest_rank": 3
+      }
+    },
+    {
+      "case_id": 4,
+      "B": 512,
+      "H": 4096,
+      "M": 512,
+      "num_experts": 640,
+      "num_topk": 8,
+      "correctness": "failed",
+      "tested_operations": [
+        "dispatch"
+      ],
+      "failure_ranks": [
+        0,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ],
+      "failure_rank_count": 17,
+      "sample_failure": "EP32 direct return rank=0 row=282 src=11 token=305",
+      "failure_files": "case_00004/normal/dispatch_failure_rank_*.json"
+    }
+  ]
+}

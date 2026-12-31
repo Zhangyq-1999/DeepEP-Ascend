@@ -1,0 +1,6 @@
+case_id,BS,H,experts,topk,correctness,dispatch_mean_us,dispatch_p50_us,dispatch_p90_us,dispatch_p99_us,min_rank_mean_us,median_rank_mean_us,max_rank_mean_us,fastest_rank,slowest_rank,kernel_samples,kernel
+0,1,4096,640,8,passed,33.60105625,33.468,35.3153,36.59907,32.2814,33.678,34.6042,14,31,160,dispatch_server_dedup_kernel
+1,32,4096,640,8,passed,45.48389375,45.322,47.3913,48.293859999999995,44.4796,45.394099999999995,47.1356,2,23,160,dispatch_server_dedup_kernel
+2,64,4096,640,8,passed,58.11186875,58.0265,59.422599999999996,61.00908999999999,56.7324,58.2078,59.1482,13,14,160,dispatch_server_dedup_kernel
+3,128,4096,640,8,passed,83.669275,83.742,85.5958,87.01936,81.4078,83.7053,84.8468,10,3,160,dispatch_server_dedup_kernel
+4,512,4096,640,8,failed,,,,,,,,,,,

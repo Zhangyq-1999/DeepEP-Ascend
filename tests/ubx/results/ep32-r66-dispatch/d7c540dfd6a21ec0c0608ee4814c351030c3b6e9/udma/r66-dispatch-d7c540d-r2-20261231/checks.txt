@@ -1,0 +1,10 @@
+source_commit=d7c540dfd6a21ec0c0608ee4814c351030c3b6e9
+result_tag=r66-dispatch-d7c540d-r2-20261231
+case_count=5 result_count=4 correctness_passed=4 correctness_failed=1
+passed_BS=1,32,64,128 failed_BS=512
+rank_rows=128 (expected 4*32=128)
+loaded_rank_files=32 (expected 32)
+failure_files=32 (expected 32)
+tested_operations=dispatch for all passed cases (combine skipped)
+node0_lock_status=START node=0 at=2026-12-31T12:29:05+08:00 ino_before=66309:173015098 | LOCKED n0_1798691472677923990_3033591 at=2026-12-31T12:31:12+08:00 ino=66309:173015098 | LAUNCH n0_1798691472677923990_3033591 at=2026-12-31T12:31:40+08:00 | NODE_DONE rc=1 at=2026-12-31T12:37:58+08:00 | RELEASE at=2026-12-31T12:38:06+08:00 ino_after=66309:173015098 ino_changed=no
+node1_lock_status=START node=1 at=2026-12-31T12:29:08+08:00 ino_before=66307:159913091 | LOCKED n1_1798691470817125472_3908947 at=2026-12-31T12:31:10+08:00 ino=66307:159913091 | LAUNCH n1_1798691470817125472_3908947 at=2026-12-31T12:31:42+08:00 | NODE_DONE rc=1 at=2026-12-31T12:37:51+08:00 | RELEASE at=2026-12-31T12:38:07+08:00 ino_after=66307:159913091 ino_changed=no
