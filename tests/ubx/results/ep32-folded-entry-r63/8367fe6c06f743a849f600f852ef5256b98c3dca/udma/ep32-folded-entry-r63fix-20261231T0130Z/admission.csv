@@ -1,0 +1,7 @@
+bs,operator,input_source,correctness,clean_mean_us,target_us,margin_us,target_pass,admission,reason
+1,dispatch,activation,passed,31.9056,31.462,+0.4436,false,rejected,clean_mean_us_above_target
+1,combine,dispatch,passed,30.7329,30.324,+0.4089,false,rejected,clean_mean_us_above_target
+32,dispatch,activation,passed,39.6973,36.417,+3.2803,false,rejected,clean_mean_us_above_target
+32,combine,dispatch,passed,39.6834,39.341,+0.3424,false,rejected,clean_mean_us_above_target
+512,dispatch,activation,passed,172.6282,203.713,-31.0848,true,admitted,passes_target_and_correctness
+512,combine,dispatch,passed,189.8366,200.000,-10.1634,true,admitted,passes_target_and_correctness

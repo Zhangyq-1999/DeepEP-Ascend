@@ -1,0 +1,225 @@
+{
+  "protocol": "R63 folded entry (fix rerun)",
+  "source": {
+    "agent1_protocol_commit": "8367fe6c06f743a849f600f852ef5256b98c3dca",
+    "branch": "agent1/ep32-folded-entry-r63",
+    "fix_of_commit": "ed65151aa2566ddb77bbc3de646fbbc0e9e37570",
+    "base_pr117_commit": "621167b",
+    "parent_r62_full_commit": "880d8560c91b1b1f3b020fe9b0d223944f2fdc52"
+  },
+  "run": {
+    "tag": "ep32-folded-entry-r63fix-20261231T0130Z",
+    "run_id": "12310128_lawuniy3",
+    "results_branch": "agent1/ep32-folded-entry-r63-results",
+    "archive_dir": "tests/ubx/results/ep32-folded-entry-r63/8367fe6c06f743a849f600f852ef5256b98c3dca/udma/ep32-folded-entry-r63fix-20261231T0130Z",
+    "status": "completed",
+    "world_size": 32,
+    "result_count": 3,
+    "cases": [
+      {
+        "case": 0,
+        "B": 1
+      },
+      {
+        "case": 1,
+        "B": 32
+      },
+      {
+        "case": 2,
+        "B": 512
+      }
+    ]
+  },
+  "environment": {
+    "devices": "ubx1 node0 16x Ascend 950 + ubx2 node1 16x Ascend 950 = EP32 (32 ranks)",
+    "cann": "/usr/local/Ascend/cann-9.2.T101",
+    "venv": "/data00/zyq/ep32-round5-venv",
+    "container_node0": "zyq_deepep_ubx1",
+    "container_node1": "zyq_deepep",
+    "command": "run_ep32_r20.sh 1 32 512",
+    "host_coordination": "paired exclusive flock /data01/tiger/ep32.device.lock on both hosts; build and run inside holders",
+    "build": {
+      "shmem_patch": "third-party/patches/shmem-ep16-udma.patch",
+      "shmem_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+      "shmem_submodule_commit": "b41a8fa5",
+      "shmem_m1_build": "eec5868f894f8ecf36a19688f564fe4506e16dbe1a3b8f140486a434126e6970",
+      "spot_cache": "/data00/zyq/ep32-l2-libs/libspot_cache_flush.so",
+      "spot_cache_sha256": "3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250",
+      "wheel_sha256_node0": "318423e7a8a5aa29fc74483e902a6db0ffdf936ca75e50cbe8bd03ba013b5dc8",
+      "wheel_sha256_node1": "478f87efa28fc1542b3f40dee437484b90369309a7ccb797bda1a2e39f8f78ec",
+      "libshmem_sha256_node0": "eec5868f894f8ecf36a19688f564fe4506e16dbe1a3b8f140486a434126e6970",
+      "libshmem_sha256_node1": "eec5868f894f8ecf36a19688f564fe4506e16dbe1a3b8f140486a434126e6970",
+      "libshmem_note": "actual loaded .libs/libshmem.so hash recorded in loaded_libs_node0/node1; equals rebuilt install hash on both nodes",
+      "jit_headers_node0_node1_identical": true,
+      "jit_headers_all_32_ranks_equal": true,
+      "launcher_ub_bytes": 221184,
+      "folded_guard_note": "fix 8367fe6 replaces hardcoded 262144 guard with launcher UB budget (221184 B at 216 KiB); template CombinePut<8,4096,8,640,221184,false,true,true|false>",
+      "static_sizes": {
+        "stages_profile_true": {
+          "kernel_o_bytes": 68160,
+          "text_bytes": 59504,
+          "kernel_o_sha256": "cc55342e14fdc1dab83ad649dedbcc8cf02e556d0b900ac6c3d9777484af2713",
+          "jit_dir": "combine_put.cfcd69231874f2b95b453094ef6886e9"
+        },
+        "clean_profile_false": {
+          "kernel_o_bytes": 54848,
+          "text_bytes": 46192,
+          "kernel_o_sha256": "914afee8a1f77e5eb4fc17bc019bf56235d8353452a72d5ae62b400c97292eb0",
+          "jit_dir": "combine_put.dad4dd02d2c86325813d65daec752bbe"
+        },
+        "identical_on_both_nodes": true,
+        "baseline_first_run_ed65151": {
+          "clean_profile_false": {
+            "kernel_o_bytes": 698024,
+            "text_bytes": 670064
+          },
+          "stages_profile_true": {
+            "kernel_o_bytes": 803512,
+            "text_bytes": 775536
+          }
+        }
+      }
+    },
+    "package": "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node0/ep32-dc.tWlvj2S2/pkg/deep_ep/__init__.py",
+    "loaded_libs_node0": {
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node0/ep32-dc.tWlvj2S2/pkg/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "e7e5207f86e31c240f11ef3697c5d692aa484a94c3a23afec7ec45aa02fc2e34",
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node0/ep32-dc.tWlvj2S2/pkg/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node0/ep32-dc.tWlvj2S2/pkg/deep_ep/.libs/libshmem.so": "eec5868f894f8ecf36a19688f564fe4506e16dbe1a3b8f140486a434126e6970",
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node0/ep32-dc.tWlvj2S2/pkg/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "d46df70cdc5f2f844b2869d8df130738ff52739fe5b7c8ce3054c8cb4b53dd36"
+    },
+    "loaded_libs_node1": {
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/_C.cpython-311-x86_64-linux-gnu.so": "e7e5207f86e31c240f11ef3697c5d692aa484a94c3a23afec7ec45aa02fc2e34",
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/libdeepep_kernels.so": "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/.libs/libshmem.so": "eec5868f894f8ecf36a19688f564fe4506e16dbe1a3b8f140486a434126e6970",
+      "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/.libs/aclshmem_bootstrap_config_store.so": "d46df70cdc5f2f844b2869d8df130738ff52739fe5b7c8ce3054c8cb4b53dd36"
+    },
+    "jit_headers": {
+      "deep_ep/include/deep_ep/impls/ep/dispatch.hpp": "8013805cd12afc2f7bf7eb020764337c02825a84b59fe06a591a3938ccebb13d",
+      "deep_ep/include/deep_ep/impls/ep/dispatch_ep32_urma.hpp": "a8d385aef3fee0fb9b239bf22015866fbe3de75f0086b6c7a5850117cc802ca9",
+      "deep_ep/include/deep_ep/comm/device_profile.hpp": "7d10d226c285464d182cb67e18a6f6982c2a9cf9e7c4db0cb55b6446f29f8169",
+      "deep_ep/include/deep_ep/layout/ep/ep32_roce_protocol.hpp": "4a913dfb5930a29210edee57df0b8fc5da8574b907c51aa2ab5ec6d3dacc6418",
+      "csrc/kernels/ep/dispatch.hpp": "098661e7707326fc9af7806549ff6af7a34e4830d099a6d2853bcc9e39527a6b",
+      "csrc/ubx/launch.hpp": "3ee111731aa3811c8e7fc0e5086b38b931d820b892a19feb362bee3af4a16961",
+      "csrc/ubx/kernels/combine_entry.h": "fcd6690405c99e5d8585cd9218fc70ddb8545a9d5b167af989ded4fe400f0eb2",
+      "csrc/ubx/kernels/combine_ep32.h": "afa79a51fdbe7c528b68a60496e838fc80a403e21bfdc913c4df6a988c900c46",
+      "csrc/ubx/kernels/combine_ep32_codec.h": "c7fdb0dd628d44484fa01e938f44498e80a8935a1446f5effc00f7e9a9bf93c3"
+    },
+    "device_lock": {
+      "path": "/data01/tiger/ep32.device.lock (host path, not visible in container)",
+      "mechanism": "exclusive flock on both hosts held across build and full run window",
+      "node0": {
+        "inode": "66309:173015098",
+        "start": "2026-12-31T09:27:12+08:00",
+        "locked_both": "2026-12-31T09:27:13+08:00",
+        "launch": "2026-12-31T09:27:29+08:00",
+        "node_done_rc": 0,
+        "node_done_at": "2026-12-31T09:36:43+08:00",
+        "release": "2026-12-31T09:36:55+08:00",
+        "inode_changed": false
+      },
+      "node1": {
+        "inode": "66307:159913091",
+        "start": "2026-12-31T09:27:13+08:00",
+        "locked_both": "2026-12-31T09:27:13+08:00",
+        "launch": "2026-12-31T09:27:29+08:00",
+        "node_done_rc": 0,
+        "node_done_at": "2026-12-31T09:36:44+08:00",
+        "release": "2026-12-31T09:36:55+08:00",
+        "inode_changed": false
+      }
+    },
+    "runner_exit": {
+      "node0": 0,
+      "node1": 0
+    },
+    "master_port": 57371,
+    "shmem_endpoint": "tcp://<MASTER_ADDR>:57372",
+    "logs": {
+      "build": [
+        "logs/build_node0.log",
+        "logs/build_node1.log"
+      ],
+      "shmem_build": [
+        "logs/shmem_build_node0.log",
+        "logs/shmem_build_node1.log"
+      ],
+      "wheel": [
+        "logs/wheel_node0.log",
+        "logs/wheel_node1.log"
+      ],
+      "run": [
+        "logs/run_node0.log.gz",
+        "logs/run_node1.log.gz"
+      ],
+      "lock_holder": [
+        "logs/lock_holder_node0.txt",
+        "logs/lock_holder_node1.txt"
+      ],
+      "exit": [
+        "logs/node0.exit",
+        "logs/node1.exit"
+      ],
+      "scripts": [
+        "logs/r63fix_build_node.sh",
+        "logs/r63fix_run_node.sh"
+      ]
+    }
+  },
+  "folded_entry": {
+    "hit": true,
+    "reason": "fix commit 8367fe6 uses the launcher UB budget (221184 B at 216 KiB) for folded Combine selection; DEEPEP_EP32_FOLDED 1 present in both clean (profile=true) and stages (profile=false) Combine JIT sources on both nodes",
+    "device_ub_bytes": 221184,
+    "jit_template": "CombinePut<8, 4096, 8, 640, 221184, false, true, true/false>",
+    "folded_check_rc_node0": 0,
+    "folded_check_rc_node1": 0,
+    "variants": {
+      "node0/combine_put.cfcd69231874f2b95b453094ef6886e9": {
+        "kernel_asc_sha256": "4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c",
+        "kernel_o_sha256": "cc55342e14fdc1dab83ad649dedbcc8cf02e556d0b900ac6c3d9777484af2713",
+        "kernel_o_bytes": 68160,
+        "text_bytes": 59504,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, true>(comm, expert, destination, counts, weights, types, relay, mask,"
+      },
+      "node0/combine_put.dad4dd02d2c86325813d65daec752bbe": {
+        "kernel_asc_sha256": "fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246",
+        "kernel_o_sha256": "914afee8a1f77e5eb4fc17bc019bf56235d8353452a72d5ae62b400c97292eb0",
+        "kernel_o_bytes": 54848,
+        "text_bytes": 46192,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, false>(comm, expert, destination, counts, weights, types, relay, mask,"
+      },
+      "node1/combine_put.cfcd69231874f2b95b453094ef6886e9": {
+        "kernel_asc_sha256": "4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c",
+        "kernel_o_sha256": "cc55342e14fdc1dab83ad649dedbcc8cf02e556d0b900ac6c3d9777484af2713",
+        "kernel_o_bytes": 68160,
+        "text_bytes": 59504,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, true>(comm, expert, destination, counts, weights, types, relay, mask,"
+      },
+      "node1/combine_put.dad4dd02d2c86325813d65daec752bbe": {
+        "kernel_asc_sha256": "fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246",
+        "kernel_o_sha256": "914afee8a1f77e5eb4fc17bc019bf56235d8353452a72d5ae62b400c97292eb0",
+        "kernel_o_bytes": 54848,
+        "text_bytes": 46192,
+        "folded_define_present": true,
+        "template": "CombinePut<8, 4096, 8, 640, 221184, false, true, false>(comm, expert, destination, counts, weights, types, relay, mask,"
+      }
+    },
+    "note": "fix rerun of R63 (8367fe6); both clean and stages folded Combine JIT sources present on both nodes, JIT check rc=0 each node",
+    "jitcheck_files": [
+      "jitcheck_node0.txt",
+      "jitcheck_node1.txt"
+    ]
+  },
+  "checks": {
+    "status": "115/115 OK, fails=0",
+    "file": "checks_r63fix.txt"
+  },
+  "archive": {
+    "evidence_ranks_sha256": "32862c7da0a10366e1fabe8b721b8e9d02ec89bb1b19dd4e09113f799669c4da",
+    "files": "see SHA256SUMS",
+    "dispatch_boundary": "not scanned: no boundary scan window allocated for this run; optional per protocol, does not block three-point return",
+    "notes": "appended to existing R63 results branch under new SHA 8367fe6 preserving first-run directory/report; case_0000*/normal contains result/dispatch_result/combine_result/32 progress_rank jsonl; raw replay/clock/stages evidence in evidence_ranks.tar.gz; top-level cores/posts gzipped"
+  }
+}

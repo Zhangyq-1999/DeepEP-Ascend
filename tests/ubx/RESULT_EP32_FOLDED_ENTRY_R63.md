@@ -1,5 +1,7 @@
 # RESULT EP32 R63 — EP32 接收标记归并与配对规约专用入口
 
+> 更新 2026-12-31：修复提交 `8367fe6c` 的 folded 专用入口重跑结果已追加在文末「附：R63 修复重跑」，原始首测报告保留。
+
 - 协议: `agent1/ep32-folded-entry-r63`（编号 R63，[PROTOCOL_EP32_FOLDED_ENTRY_R63.md](PROTOCOL_EP32_FOLDED_ENTRY_R63.md)）
 - Agent: agent1
 - 仓库: `Zhangyq-1999/DeepEP-Ascend`
@@ -114,3 +116,105 @@
 - **Fold 专用入口未命中**（UB 221184 ≠ guard 262144），本轮不能用于评价 folded 入口；dispatch 回退到通用路径后 BS32 dispatch 略快于 R62、BS1 略慢，不能归因于 folded 入口。
 - 限制：未执行可选 128/129 Dispatch 分界扫描（无分配窗口，`dispatch_boundary.csv` 未生成）；每帧 round tag/compare bitmap 为片上协议行为，未在逐 WQE/帧级留事件计数，只能由 raw/packed 返回计数、成员/配对检查与正确性间接验证；clean 与 stages 分开报告，stages 均高于 clean；单次正式运行，未拼接被拒运行。
 - 归档索引：`analysis_r63.txt`（验收/对比/供给/结论）、`detail_r63.txt`（逐卡 tail、轮询消费、配对、folded 摘要）、`r63_summary.csv`、`iterations.csv`、`dc_total.csv`、`dispatch_tail.csv`、`combine_tail.csv`、`dispatch_cores.csv.gz`、`combine_cores.csv.gz`、`roce_posts.csv.gz`、`roce_supply.csv`、`dispatch_receive_timeline.csv`、`combine_pair_timeline.csv`、`case_0000{0,1,2}/normal/`（result/dispatch_result/combine_result/32 份 progress_rank jsonl）、`evidence_ranks.tar.gz`（全部 loaded_rank、时钟/缓存、replay、stages 原始证据）、`folded_check.txt`、`folded_jit/`、`environment.json`、`checks_r63.txt`、`logs/`（两机构建、SHMEM、wheel、运行日志 .log.gz、脚本、退出码、锁持有日志）、`SHA256SUMS`。
+
+---
+
+# 附：R63 修复重跑（commit `8367fe6c`，folded 入口命中）
+
+> 本文保留首测（`ed65151aa`，folded 入口未命中）记录不删改；下方为协议分支后续修复提交 `8367fe6c` 的重跑结果，用于完成 folded 专用入口的正式实测。
+
+- 被测提交: `8367fe6c06f743a849f600f852ef5256b98c3dca`（协议分支 `agent1/ep32-folded-entry-r63`，修复首测 `ed65151aa2566ddb77bbc3de646fbbc0e9e37570`；父提交 R62 `880d8560c91b1b1f3b020fe9b0d223944f2fdc52`；PR #117 基线 `621167b`）
+- 运行标识: `ep32-folded-entry-r63fix-20261231T0130Z`，run_id `12310128_lawuniy3`；节点启动 2026-12-31 09:27:29 (+08:00)，node0 完成 09:36:43、node1 完成 09:36:44，runner 退出码均为 0
+- 归档: `tests/ubx/results/ep32-folded-entry-r63/8367fe6c06f743a849f600f852ef5256b98c3dca/udma/ep32-folded-entry-r63fix-20261231T0130Z/`
+- 命令: `bash tests/ubx/run_ep32_r20.sh --plan 1 32 512` 后 `bash tests/ubx/run_ep32_r20.sh 1 32 512`；构建脚本 `r63fix_build_node.sh`（`build_shmem.py --rebuild` + 隔离 wheel），运行脚本 `r63fix_run_node.sh`；MASTER_PORT 57371，SHMEM endpoint 57372；未传 `--boundary`（`dispatch_boundary.csv` 未生成，不阻塞回传）
+- 环境: CANN `/usr/local/Ascend/cann-9.2.T101`，venv `/data00/zyq/ep32-round5-venv`，隔离安装与 JIT 缓存 `ep32-r63fix-tmp/<tag>/node{0,1}`；源码 `8367fe6c...`，shmem 子模块 `b41a8fa560b03ddfd9001052cd6002c6a28de809`
+- 构建产物: wheel sha256 node0 `318423e7a8a5aa29fc74483e902a6db0ffdf936ca75e50cbe8bd03ba013b5dc8`、node1 `478f87efa28fc1542b3f40dee437484b90369309a7ccb797bda1a2e39f8f78ec`；两机重建 libshmem.so 与实际映射 `.libs/libshmem.so` 一致 `eec5868f894f8ecf36a19688f564fe4506e16dbe1a3b8f140486a434126e6970`；9 份启动/JIT 头文件哈希 32 卡一致；SPOT cache 库 sha256 `3f328b3fa0bd18c104be08ec4ecde204f582d87c2e9a039e23fd7543cab7e250`
+- 设备锁: 两机宿主机排他 flock `/data01/tiger/ep32.device.lock`；node0 09:27:12 进入、node1 09:27:13 进入，09:27:13 双机同时持锁后 09:27:29 启动（同时启动），09:36:55 双机释放；锁文件 inode 前后未变化（node0 `66309:173015098`、node1 `66307:159913091`）
+- 正确性: 3/3 点 PASS（dispatch / combine `operator_status` 均 `passed`，`combine_input=dispatch`，errors 为空，32 rank 全部通过）；等待 10/10；时钟对齐 384/384、replay 384/384、stages 192/192、四来源 fold 960/960
+- 自动检查: `checks_r63fix.txt` **115/115 OK, fails=0**（增加 1 项 folded 命中检查）
+- 关键事实（folded 入口）: **命中** —— 两机 clean（profile=false）与 stages（profile=true）共 4/4 份 Combine JIT 源均带 `#define DEEPEP_EP32_FOLDED 1`，协议核对脚本两机 rc=0
+
+## F1. Folded 专用入口命中检查（命中）
+
+修复提交 `8367fe6c` 将 folded Combine 的 guard 从硬编码 `262144` 改为 launcher 的 UB 预算 `221184`（216 KiB），实际模板实例化为 `CombinePut<8, 4096, 8, 640, 221184, false, true, true|false>`。
+
+- 实测设备 UB 字节数 = **221184**（与首测一致；首测 guard 262144 导致未命中）。
+- 两机 JIT 缓存各 2 个 `combine_put.*` 变体，4/4 份 `kernel.asc` 中 `#define DEEPEP_EP32_FOLDED 1` 存在；两机 `kernel.asc` / `kernel.o` 哈希完全一致。
+- 静态指令体积（两机一致，相对首测非 folded 通用路径显著缩小，说明静态专用化生效）：
+  - profile=true（stages）：`kernel.o` 68160 B，`.text` 59504 B；kernel.o sha256 `cc55342e14fdc1dab83ad649dedbcc8cf02e556d0b900ac6c3d9777484af2713`，kernel.asc sha256 `4c90773b3947bb8114cdd9c23903f925a4fd26706bb6eca082c4a2c715a4402c`
+  - profile=false（clean）：`kernel.o` 54848 B，`.text` 46192 B；kernel.o sha256 `914afee8a1f77e5eb4fc17bc019bf56235d8353452a72d5ae62b400c97292eb0`，kernel.asc sha256 `fbc9b9ef438504fec87f42e05bfec934cfacdfc8c70d175309a877f056111246`
+  - 首测非 folded 对照（ed65151）：profile=false `kernel.o` 698024 B / `.text` 670064 B；profile=true 803512 B / 775536 B
+- 归档: `folded_jit/node0/`、`folded_jit/node1/`、`folded_check.txt`、`jitcheck_node0.txt`、`jitcheck_node1.txt`、`environment.json`。
+
+## F2. 验收结果（clean，µs；严格低于目标）
+
+| BS | 算子 | clean | fastest | slowest | spread | target | margin | 判定 | vs R63首测 | 变化 | stages |
+|---:|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| 1 | dispatch | 31.9056 | 30.7720 | 33.2204 | 2.4484 | 31.462 | +0.4436 | FAIL | -0.2779 | -0.86% | 34.5348 |
+| 1 | combine | 30.7329 | 28.5660 | 32.2858 | 3.7198 | 30.324 | +0.4089 | FAIL | -3.3890 | -9.93% | 37.5959 |
+| 32 | dispatch | 39.6973 | 38.5664 | 40.8726 | 2.3062 | 36.417 | +3.2803 | FAIL | +0.2347 | +0.59% | 42.0856 |
+| 32 | combine | 39.6834 | 38.4908 | 40.4442 | 1.9534 | 39.341 | +0.3424 | FAIL | -3.7760 | -8.69% | 46.5149 |
+| 512 | dispatch | 172.6282 | 170.4434 | 175.5376 | 5.0942 | 203.713 | -31.0848 | PASS | +0.4230 | +0.25% | 182.3014 |
+| 512 | combine | 189.8366 | 185.7564 | 195.2848 | 9.5284 | 200.000 | -10.1634 | PASS | -4.5526 | -2.34% | 200.3415 |
+
+- 达标 2/6（BS512 dispatch / combine）。BS1 combine 差 +0.4089 µs、BS32 combine 差 +0.3424 µs，已接近目标；dispatch BS1/BS32 仍差 +0.4436 / +3.2803 µs。
+- Folded 入口归因：dispatch 路径未改，clean 变化 BS1/32/512 = -0.2779/+0.2347/+0.4230 µs（同档跑次波动）；combine 命中 folded 后 clean 变化 -3.3890/-3.7760/-4.5526 µs（-9.93%/-8.69%/-2.34%），stages 变化 -3.4709/-4.0279/-4.8422 µs。Combine 收益与首测未命中形成直接对照。
+- 相对 R62（clean，µs，R62 D/C = 32.1099/33.9495、40.5015/43.6099、172.6348/193.7801）：dispatch -0.2043/+0.2347/-0.0067，combine BS1 -3.2166、BS32 -3.9265、BS512 -3.9435。
+- BS512 dispatch 172.6282 µs，相对 R32 RDMA 基线 171.073 慢 +1.5552 µs（+0.91%）。
+- 表中 clean/stages 为全 32 卡后五轮均值；fastest/slowest/spread 为后五轮全 32 卡均值的最快/最慢卡差；clean 与 stages 分开报告，stages 不参与达标判定。
+
+## F3. 真实 D+C 连跑（clean，µs；同档两项真实串联且精度均通过）
+
+| BS | dispatch | combine | D+C | fastest | slowest | target | margin | vs R63首测 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 31.9056 | 30.7329 | 62.6385 | 59.5744 | 65.0230 | 61.786 | +0.8525 | 66.3054 (-3.6669) |
+| 32 | 39.6973 | 39.6834 | 79.3807 | 77.0572 | 81.1392 | 75.758 | +3.6227 | 82.9221 (-3.5413) |
+| 512 | 172.6282 | 189.8366 | 362.4648 | 357.0186 | 370.8224 | 403.713 | -41.2482 | 366.5944 (-4.1295) |
+
+- 来源 `dc_total.csv`，未用合计抵消单项退化；BS512 D+C 达标；BS1 仅差 +0.8525 µs。
+
+## F4. Dispatch 接收核时间线与 tail（fix vs 首测）
+
+| 指标 (µs)，mean (max) | BS1 fix | BS1 首测 | BS32 fix | BS32 首测 | BS512 fix | BS512 首测 |
+|---|---:|---:|---:|---:|---:|---:|
+| Count 结束 | 23.989 (27.285) | 24.054 (27.105) | 24.622 (26.511) | 24.653 (27.136) | 34.704 (40.281) | 34.575 (40.571) |
+| 任务就绪 tasks_ready | 27.539 (30.627) | 27.695 (31.664) | 29.505 (32.184) | 29.425 (32.808) | 39.731 (45.185) | 39.687 (47.293) |
+| 首/末到达（BS1/32 recv核；BS512 paired） | 28.053 / 28.689 (max 31.581) | 28.204 / 28.906 (max 32.739) | 33.036 / 37.710 (max 39.763) | 33.361 / 38.209 (max 41.674) | 33.216 / 137.244 (max 145.244) | 33.310 / 137.422 (max 150.361) |
+| 末次写出 rx_last_output | 30.879 (33.840) | 31.022 (35.613) | 38.413 (40.768) | 38.894 (42.355) | 164.704 (174.586) | 165.033 (171.757) |
+| 扇出核结束 fanout_end | 24.521 (27.731) | 24.617 (28.573) | 31.116 (32.588) | 31.247 (33.495) | n/a | n/a |
+| 该卡 end | 31.624 (34.415) | 31.753 (36.336) | 39.147 (42.303) | 39.723 (42.875) | 179.359 (185.741) | 179.867 (189.593) |
+
+- BS512 接收核 first/last：fix 149.523 (max 153.048) / 163.362 (max 173.914)，首测 149.782 (154.367) / 163.571 (169.328)。
+- 逐卡轮询/消费累计（mean/max，多核求和不可当墙钟）：BS1 poll 5.768/13.372、consume 19.780/27.980；BS32 poll 56.757/81.646、consume 140.365/159.140；BS512 poll 1776.845/1879.279、consume 1523.321/1544.044；poll+consume/窗口比 BS1 80.872%、BS32 503.786%、BS512 1840.306%。
+- Dispatch 路径未改动：raw/packed 与首测、R62 逐项一致（BS1 1280/0/160/0；BS32 40960/0/385/4730；BS512 0/655360/0/81790），`reuse_ticks_us` 全 0；tail 链与接收核链 0 mismatch；最差卡次 dispatch end 最大 BS1 34.415、BS32 42.303、BS512 185.741 µs。
+
+## F5. Combine 发端/收端配对、短探测、等待、提交与输出（fix vs 首测）
+
+| BS | 版本 | short_first_probe | 等待半区 short_half_ready | 等待成员 short_owner_ready | 首次返回 | 末次返回(last_return) | 收端 paired_last_observed | 收端 paired_output_done |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | R63fix | 3.1336 | 10.7478 | 10.8541 | 15.6895 | 15.6981 | 28.8638 | 30.2380 |
+| 1 | R63首测 | 5.9941 | 13.8839 | 14.0145 | 18.5235 | 18.5321 | 31.7564 | 33.3252 |
+| 32 | R63fix | 2.9951 | 11.9516 | 10.7421 | 16.0209 | 19.9559 | 37.8799 | 38.6716 |
+| 32 | R63首测 | 5.9517 | 15.3547 | 14.3114 | 19.4449 | 23.4723 | 41.3965 | 42.3563 |
+| 512 | R63fix | n/a（无短探测） | n/a | n/a | 24.9395 | 138.7388 | 189.2317 | 190.3222 |
+| 512 | R63首测 | n/a（无短探测） | n/a | n/a | 30.0010 | 142.7757 | 193.6140 | 194.6662 |
+
+- **BS32 协议引用数（fix）**：发端 `last_return` 19.9559（首测 23.4723 / 协议引用 23.312），收端 `paired_last_observed` 37.8799（首测 41.3965 / 协议引用 41.327），收端 `paired_output_done` 38.6716（首测 42.3563 / 协议引用 42.289）µs；folded 入口使三项一致前移约 3.5–3.7 µs。
+- BS32 发端 `last_return`→收端 `paired_last_observed` 17.9239 µs（首测 18.0149），观测→输出 0.7917 µs（首测 0.9600）；该间隔包含对端轮询/调度/接收路径，不能解释为纯网络时延。
+- 短探测等待与成员就绪同向下降（BS1/BS32 `short_first_probe` -2.86/-2.96 µs，owner/half ready -3.1~-3.6 µs），BS512 首/末返回与观测/输出同样整体前移 4–5 µs。
+- raw/packed 与成员返回（clean，160 卡-轮合计）：BS1 1280/0/160/0；BS32 40960/0/385/4730；BS512 0/655360/0/81790；scatter `relay/direct_member_post_us` 非零数 BS1 275/375、BS32 3815/3810、BS512 0/0；remote_reduce `short_polls` 非零行 BS1 160/160、BS32 5115/5120、BS512 0/5120 —— 均与首测、R62 一致。
+- 配对与不变量：480/480 卡-轮 `paired_rank == rank XOR 16`、配对字段一致、`last_return_us < paired_last_observed_us`；`return_wqes == single_posts == owner_rows`、`pair_posts=0`、`solo_rows=0`、`explicit_roce_quiets=0`、`final_rows==BS` 均成立。
+- 最差卡-轮：combine `end_us` / `paired_last_observed_us` / `paired_output_done_us` 最大值 BS1 31.673（观测）/33.261（输出），BS32 39.846/40.683，BS512 199.876/201.506；`last_return_us` 最大 BS1 18.705、BS32 23.896、BS512 146.403 µs。逐卡-轮分布见 `combine_pair_timeline.csv` 与 `iterations.csv`。
+
+## F6. BS512 Combine 变长供给（R63fix vs 首测）
+
+- 160 卡-轮均值：`rows25/50/75_post_us` = 64.0938 / 89.3523 / 111.6045 µs；`first_post_us` 24.5110、`last_post_us` 138.6484 µs（最大 146.341）；`rows` 均值 511.1875 行/卡-轮；`clipped_runs=0`。
+- 首测对照：`rows25/50/75` = 67.2986 / 93.2903 / 115.8902 µs；`first_post_us` 29.5781、`last_post_us` 142.6803（最大 151.257）；`clipped_runs=0`。四分之一分位与首末笔均提前约 3.2–5.1 µs，与收端返回整体前移一致。
+- 160/160 满足 rows/payload 25%≤50%≤75%≤last 单调，`roce_supply.csv` 首末笔与 `roce_posts.csv` 一致；packed_returns 81790、raw_members 0，压缩路径与 R61/R62/首测相同；供给模型按单卡 25 GB/s 推算，不能单独证明 NIC 断流。
+
+## F7. 结论、限制与归档索引（修复重跑）
+
+- 结论：修复提交 `8367fe6c` 重跑完成，三档正确性与证据链完整（115/115 检查通过），**folded 专用入口在两机 clean+stages 均命中**；clean 达标 2/6（BS512 dispatch 172.6282 < 203.713，BS512 combine 189.8366 < 200.000），BS1 combine（+0.4089）与 BS32 combine（+0.3424）接近目标但未达标，BS1/BS32 dispatch 仍未达标。
+- Folded 入口收益：相对同一协议首测，dispatch（对照，未改路径）+0.42/-0.28/+0.23 µs 波动内持平，combine 在 BS1/BS32/BS512 分别 -3.3890/-3.7760/-4.5526 µs（-9.93%/-8.69%/-2.34%），证据链（模板实例化、宏注入、静态体积缩小、设备 UB 221184）齐全。
+- 限制：未执行可选 128/129 Dispatch 分界扫描（`dispatch_boundary.csv` 未生成）；每帧 round tag/compare bitmap 为片上协议行为，未做逐 WQE/帧级事件计数；clean 与 stages 分开报告；单次正式运行，未拼接被拒运行。
+- 归档索引：`analysis_r63fix.txt`、`detail_r63fix.txt`、`r63_summary.csv`、`iterations.csv`、`dc_total.csv`、`admission.csv`、`dispatch_tail.csv`、`combine_tail.csv`、`dispatch_cores.csv.gz`、`combine_cores.csv.gz`、`roce_posts.csv.gz`、`roce_supply.csv`、`dispatch_receive_timeline.csv`、`combine_pair_timeline.csv`、`case_0000{0,1,2}/normal/`、`evidence_ranks.tar.gz`、`folded_check.txt`、`folded_jit/`、`jitcheck_node0.txt`、`jitcheck_node1.txt`、`environment.json`、`checks_r63fix.txt`、`logs/`、`SHA256SUMS`（184 项）。

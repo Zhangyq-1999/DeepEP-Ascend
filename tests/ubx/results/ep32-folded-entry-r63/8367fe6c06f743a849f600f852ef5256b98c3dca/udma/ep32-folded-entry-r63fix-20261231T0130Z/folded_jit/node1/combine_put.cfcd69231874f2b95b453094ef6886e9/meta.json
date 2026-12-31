@@ -1,0 +1,57 @@
+{
+ "config": {
+  "python_library_root": "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep",
+  "extra_signature": "",
+  "include_dirs": [
+   "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/include",
+   "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/_kernel_src/csrc",
+   "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/_kernel_src/shmem/include",
+   "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/_kernel_src/shmem/src",
+   "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/_kernel_src/shmem/src/device",
+   "/data00/zyq/ep32-r63fix-tmp/ep32-folded-entry-r63fix-20261231T0130Z/node1/ep32-dc.N38d3fzJ/pkg/deep_ep/_kernel_src/shmem/src/device_simt"
+  ],
+  "include_prefixes": [
+   "deep_ep/",
+   "ubx/kernels/"
+  ]
+ },
+ "compiler_info": {
+  "path": "/usr/local/Ascend/cann-9.2.T101/bin/bisheng",
+  "version": "2026-11-13T11:48:26+08:00 clang version 15.0.5 (clang-5c68a1cb1231 flang-5c68a1cb1231)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /usr/local/Ascend/cann-9.2.T101/bin\n",
+  "linker_path": "/usr/local/Ascend/cann-9.2.T101/bin/ld.lld",
+  "linker_version": "LLD 15.0.5 (compatible with GNU linkers)\n"
+ },
+ "compiler_options": {
+  "optimize_level": "2",
+  "arch": 3510,
+  "debug_info": false,
+  "dump_asm": false,
+  "bisheng_flags": [
+   "--cce-aicore-only",
+   "-mllvm",
+   "-enable-hiipu-vf-loop-unroll",
+   "-mllvm",
+   "-cce-aicore-dcpreload-args=false"
+  ],
+  "linker_flags": [
+   "-m",
+   "aicorelinux",
+   "-Ttext",
+   "0",
+   "--no-mmap-output-file"
+  ],
+  "extra_bisheng_flags": [
+   "-std=c++17",
+   "-DCATLASS_ARCH=3510",
+   "-DUSE_SIMT",
+   "-DL2_CACHE_HINT",
+   "-DDEEPEP_LL_RDMA=1",
+   "-DACLSHMEMI_RDMA_K_BACKEND_HNS_1825=1",
+   "-DACLSHMEMI_HNS_1825_PI_ON_CHIP=1",
+   "--cce-auto-infer-kernel-type=false",
+   "-ffp-contract=off",
+   "-I/usr/local/Ascend/cann-9.2.T101/x86_64-linux/asc/include"
+  ],
+  "extra_linker_flags": []
+ }
+}

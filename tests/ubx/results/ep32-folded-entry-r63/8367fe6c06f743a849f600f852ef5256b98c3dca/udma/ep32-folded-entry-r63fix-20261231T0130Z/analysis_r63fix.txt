@@ -1,0 +1,89 @@
+R63 folded entry - FIX RERUN (commit 8367fe6c) - 2x16 Ascend 950, EP32, world=32
+run id 12310128_lawuniy3, tag ep32-folded-entry-r63fix-20261231T0130Z, protocol commit 8367fe6c06f743a849f600f852ef5256b98c3dca (fix of first run ed65151aa).
+FOLDED HIT: YES -- both clean (profile=false) and stages (profile=true) Combine JIT sources carry '#define DEEPEP_EP32_FOLDED 1' on both nodes (jitcheck rc=0 on node0/node1).
+  Device UB bytes = 221184 (template CombinePut<8, 4096, 8, 640, 221184, false, true, true|false>); fix uses launcher UB budget instead of the old 262144 guard.
+  Static sizes identical on both nodes: clean(profile=false) kernel.o 54848 B (.text 46192 B); stages(profile=true) kernel.o 68160 B (.text 59504 B).
+  First run ed65151 (non-folded): clean 698024 B (.text 670064 B); stages 803512 B (.text 775536 B).
+
+Clean/stages acceptance (summary status completed; correctness passed on 32 ranks, both ops, combine consumes dispatch):
+  dispatch BS1: clean=31.9056 us (rank mean min/max 30.7720/33.2204, spread 2.4484); target < 31.462 margin=+0.4436 FAIL; stages=34.5348 (spread 2.9308); vs R63-first -0.2779 us (-0.86%); vs R62 -0.2043 us (-0.64%); vs R61 -0.2803 us (-0.87%)
+  dispatch BS32: clean=39.6973 us (rank mean min/max 38.5664/40.8726, spread 2.3062); target < 36.417 margin=+3.2803 FAIL; stages=42.0856 (spread 1.8216); vs R63-first +0.2347 us (+0.59%); vs R62 -0.8042 us (-1.99%); vs R61 +0.0168 us (+0.04%)
+  dispatch BS512: clean=172.6282 us (rank mean min/max 170.4434/175.5376, spread 5.0942); target < 203.713 margin=-31.0848 PASS; stages=182.3014 (spread 8.3804); vs R63-first +0.4230 us (+0.25%); vs R62 -0.0066 us (-0.00%); vs R61 -0.3656 us (-0.21%)
+  combine BS1: clean=30.7329 us (rank mean min/max 28.5660/32.2858, spread 3.7198); target < 30.324 margin=+0.4089 FAIL; stages=37.5959 (spread 4.8352); vs R63-first -3.3890 us (-9.93%); vs R62 -3.2166 us (-9.47%); vs R61 -3.3969 us (-9.95%)
+  combine BS32: clean=39.6834 us (rank mean min/max 38.4908/40.4442, spread 1.9534); target < 39.341 margin=+0.3424 FAIL; stages=46.5149 (spread 1.8120); vs R63-first -3.7760 us (-8.69%); vs R62 -3.9265 us (-9.00%); vs R61 -4.4941 us (-10.17%)
+  combine BS512: clean=189.8366 us (rank mean min/max 185.7564/195.2848, spread 9.5284); target < 200.000 margin=-10.1634 PASS; stages=200.3415 (spread 12.3880); vs R63-first -4.5526 us (-2.34%); vs R62 -3.9435 us (-2.04%); vs R61 -4.3230 us (-2.23%)
+  WS512 dispatch vs P0-R32 RDMA baseline 171.073: +1.555 us
+  R63fix clean-stages (same window): BS1 dispatch +2.6292 us, combine +6.8630 us; BS32 dispatch +2.3883 us, combine +6.8315 us; BS512 dispatch +9.6733 us, combine +10.5048 us
+
+Folded-entry attribution (same protocol, first run ed65151 vs fix 8367fe6):
+  Dispatch unchanged code path (control): clean deltas BS1/32/512 = -0.2779, +0.2347, +0.4230 us.
+  Combine folded path: clean deltas BS1/32/512 = -3.3890, -3.7760, -4.5526 us; stages deltas = -3.4708, -4.0279, -4.8422 us.
+
+Real chained D+C clean (dc_total.csv):
+  BS1 dispatch=31.9056 combine=30.7329 D+C=62.6385 (first 66.3054, delta -3.6669); fastest=59.5744 slowest=65.0230 us
+  BS32 dispatch=39.6973 combine=39.6834 D+C=79.3807 (first 82.9221, delta -3.5413); fastest=77.0572 slowest=81.1392 us
+  BS512 dispatch=172.6282 combine=189.8366 D+C=362.4648 (first 366.5944, delta -4.1295); fastest=357.0186 slowest=370.8224 us
+
+Per-case notes: BS1 T=1280 all raw (packed_members=0, packed_returns=0), BS32 first folds + raw fallback (raw_members=40960, packed_returns=4730), BS512 fully packed (packed_members=655360, packed_returns=81790); raw/packed counts identical to R62.
+Loaded libshmem.so sha256 = eec5868f894f8ecf36a19688f564fe4506e16dbe1a3b8f140486a434126e6970 (both nodes, matches rebuilt install).
+Wheel sha256: node0 318423e7a8a5aa29fc74483e902a6db0ffdf936ca75e50cbe8bd03ba013b5dc8, node1 478f87efa28fc1542b3f40dee437484b90369309a7ccb797bda1a2e39f8f78ec; 9 JIT headers identical across 32 ranks (launch.hpp 3ee111731aa3...).
+
+Evidence counts: 384 clock/cache records (mode=full, spot cache sha 3f328b3f...), 384 clock_alignment, 384 replay summaries (10 records each), 192 stages_00; 960 four-source fold checks; waits_verified=10 for all 12 summaries; checks 115/115 OK.
+
+Dispatch comparison (BS1/BS32/BS512, iterations 5..9, max and mean across 32 ranks x 5 iters unless noted; fix vs first run):
+  BS1: Count end 27.285 (mean 23.989) [R63-first 27.105, d=0.180]; tasks ready 30.627 (mean 27.539) [R63-first 31.664, d=-1.037]; rx_last_output 33.840 (mean 30.879) [R63-first 35.613, d=-1.773]; fanout end 27.731 (mean 24.521) [R63-first 28.573, d=-0.842]; end 34.415 (mean 31.624) [R63-first 36.336, d=-1.921]
+       first arrival (max rx_last_ready min-core) 28.053 (max 31.067) [R63-first 28.204]; last arrival (max rx_last_ready max-core) 28.689 (max 31.581) [R63-first 28.906]
+       per-card receive poll accum mean=5.768 max=13.372 us; consume accum mean=19.780 max=27.980 us; poll+consume/window mean share=80.872% (first 79.824%); tail last_core={'8': 4, '33': 20, '34': 15, '35': 14, '36': 23, '37': 15, '38': 20, '39': 19, '40': 30} (first same core set=False)
+  BS32: Count end 26.511 (mean 24.622) [R63-first 27.136, d=-0.625]; tasks ready 32.184 (mean 29.505) [R63-first 32.808, d=-0.624]; rx_last_output 40.768 (mean 38.413) [R63-first 42.355, d=-1.587]; fanout end 32.588 (mean 31.116) [R63-first 33.495, d=-0.907]; end 42.303 (mean 39.147) [R63-first 42.875, d=-0.572]
+       first arrival (max rx_last_ready min-core) 33.036 (max 36.421) [R63-first 33.361]; last arrival (max rx_last_ready max-core) 37.710 (max 39.763) [R63-first 38.209]
+       per-card receive poll accum mean=56.757 max=81.646 us; consume accum mean=140.365 max=159.140 us; poll+consume/window mean share=503.786% (first 505.355%); tail last_core={'8': 11, '10': 4, '11': 9, '12': 1, '13': 7, '14': 1, '15': 4, '28': 2, '29': 1, '30': 6, '31': 2, '32': 2, '33': 5, '34': 7, '35': 8, '36': 9, '37': 3, '38': 5, '39': 4, '40': 8, '41': 3, '42': 2, '43': 2, '44': 6, '45': 6, '46': 2, '47': 7, '48': 3, '49': 2, '50': 4, '51': 6, '52': 3, '53': 6, '54': 4, '55': 5} (first same core set=True)
+  BS512: Count end 40.281 (mean 34.704) [R63-first 40.571, d=-0.290]; tasks ready 45.185 (mean 39.731) [R63-first 47.293, d=-2.108]; rx_last_output 174.586 (mean 164.704) [R63-first 171.757, d=2.829]; fanout end NA (mean NA) [R63-first NA, d=NA]; end 185.741 (mean 179.359) [R63-first 189.593, d=-3.852]
+       paired first arrive 39.257 (mean 33.216) [R63-first 39.147, d=0.110]; paired last arrive 145.244 (mean 137.244) [R63-first 150.361, d=-5.117]
+       per-card receive poll accum mean=1776.845 max=1879.279 us; consume accum mean=1523.321 max=1544.044 us; poll+consume/window mean share=1840.306% (first 1841.898%); tail last_core={'0': 59, '1': 20, '2': 3, '3': 10, '4': 13, '5': 3, '6': 12, '7': 13, '12': 1, '16': 2, '21': 2, '22': 1, '23': 21} (first same core set=False)
+
+Combine sender/receiver comparison (mean over 32 ranks x 5 iters, us; fix vs first run):
+  BS1:
+    short_first_probe_us: fix=3.134 (max 4.548) first=5.994 delta=-2.860
+    short_owner_ready_us: fix=10.854 (max 13.883) first=14.015 delta=-3.160
+    short_half_ready_us: fix=10.748 (max 13.686) first=13.884 delta=-3.136
+    first_return_us: fix=15.689 (max 18.696) first=18.523 delta=-2.834
+    last_return_us: fix=15.698 (max 18.705) first=18.532 delta=-2.834
+    last_observed_us: fix=28.864 (max 31.673) first=31.756 delta=-2.893
+    final_last_us: fix=30.105 (max 33.144) first=33.084 delta=-2.979
+    output_done_us: fix=30.238 (max 33.261) first=33.325 delta=-3.087
+    paired_last_observed_us: fix=28.864 (max 31.673) first=31.756 delta=-2.893
+    paired_output_done_us: fix=30.238 (max 33.261) first=33.325 delta=-3.087
+    member_ready first/last (nonzero mean)=NA/NA (first NA/NA); relay/direct member_post nz on scatter=275/375 (first 275/375); short_polls nz on 160 remote_reduce rows=160 (first 160)
+    raw_members=1280 packed_members=0 raw_returns=160 packed_returns=0 reuse_ticks_us=0
+  BS32:
+    short_first_probe_us: fix=2.995 (max 3.809) first=5.952 delta=-2.957
+    short_owner_ready_us: fix=10.742 (max 14.131) first=14.311 delta=-3.569
+    short_half_ready_us: fix=11.952 (max 14.312) first=15.355 delta=-3.403
+    first_return_us: fix=16.021 (max 18.492) first=19.445 delta=-3.424
+    last_return_us: fix=19.956 (max 23.896) first=23.472 delta=-3.516
+    last_observed_us: fix=37.880 (max 39.846) first=41.397 delta=-3.517
+    final_last_us: fix=38.545 (max 40.568) first=42.146 delta=-3.601
+    output_done_us: fix=38.672 (max 40.683) first=42.356 delta=-3.685
+    paired_last_observed_us: fix=37.880 (max 39.846) first=41.397 delta=-3.517
+    paired_output_done_us: fix=38.672 (max 40.683) first=42.356 delta=-3.685
+    member_ready first/last (nonzero mean)=NA/NA (first NA/NA); relay/direct member_post nz on scatter=3815/3810 (first 3815/3810); short_polls nz on 5120 remote_reduce rows=5115 (first 5115)
+    raw_members=40960 packed_members=0 raw_returns=385 packed_returns=4730 reuse_ticks_us=0
+  BS512:
+    short_first_probe_us: fix=NA (max NA) first=NA delta=NA
+    short_owner_ready_us: fix=NA (max NA) first=NA delta=NA
+    short_half_ready_us: fix=NA (max NA) first=NA delta=NA
+    first_return_us: fix=24.939 (max 29.449) first=30.001 delta=-5.062
+    last_return_us: fix=138.739 (max 146.403) first=142.776 delta=-4.037
+    last_observed_us: fix=189.232 (max 199.876) first=193.614 delta=-4.382
+    final_last_us: fix=190.051 (max 200.806) first=194.419 delta=-4.368
+    output_done_us: fix=190.322 (max 201.506) first=194.666 delta=-4.344
+    paired_last_observed_us: fix=189.232 (max 199.876) first=193.614 delta=-4.382
+    paired_output_done_us: fix=190.322 (max 201.506) first=194.666 delta=-4.344
+    member_ready first/last (nonzero mean)=NA/NA (first NA/NA); relay/direct member_post nz on scatter=0/0 (first 0/0); short_polls nz on 5120 remote_reduce rows=0 (first 0)
+    raw_members=0 packed_members=655360 raw_returns=0 packed_returns=81790 reuse_ticks_us=0
+BS32 key sender/peer pair (fix vs first; protocol refs 23.312 / 41.327 / 42.289): last_return=19.9559 vs 23.4723; paired_last_observed=37.8799 vs 41.3965; paired_output_done=38.6716 vs 42.3563.
+
+BS512 RoCE supply (quarter milestones mean): rows25/50/75/rows = 64.1/89.4/111.6/511.2 (first 67.3/93.3/115.9/511.2); first_post=24.511 last_post=138.648 (first 29.578/142.680); clipped_runs=0.0
+
+Summary: clean-stages vs R63-first: dispatch -0.2779/+0.2347/+0.4230 us (unchanged path, run-to-run noise); combine -3.3890/-3.7760/-4.5526 us (folded entry active).
+Conclusion: fix rerun passes all 115 correctness/evidence checks and both clean+stages folded Combine JIT sources verified on both nodes. Folded entry improves Combine across all BS (large at BS1/BS32/BS512). Targets: dispatch BS512 and combine BS512 pass; dispatch BS1/BS32 and combine BS1/BS32 remain above targets.
