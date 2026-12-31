@@ -1,0 +1,106 @@
+{
+  "world_size": 32,
+  "case_count": 3,
+  "run_id": "12310725_7bv41pg7",
+  "result_tag": "r68-dispatch-a35d438-20261231T1525Z",
+  "cases": [
+    {
+      "case_id": 0,
+      "config": {
+        "B": 32,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 1,
+      "config": {
+        "B": 64,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    },
+    {
+      "case_id": 2,
+      "config": {
+        "B": 128,
+        "M": 512,
+        "H": 4096,
+        "num_topk": 8,
+        "num_experts": 640,
+        "dtype": "bf16",
+        "do_cpu_sync": false,
+        "fp8_scale_dtype": "int32",
+        "smooth": "shared"
+      }
+    }
+  ],
+  "source_branch": "agent1/ep32-overlap-receive-r68",
+  "source_commit": "a35d4386c6dca7520f251bab50ad9715532a6935",
+  "result_branch": "agent1/ep32-overlap-receive-r68-results",
+  "tested_operations": [
+    "dispatch"
+  ],
+  "combine_requested": false,
+  "routes": [
+    "normal"
+  ],
+  "sampling": {
+    "ep32_stages": true,
+    "cache_library": "/data00/zyq/ep32-l2-libs/libspot_cache_flush.so",
+    "cache_protocol": "tilexr-graph-wait-table-v1",
+    "cache_steps": [
+      "l2_read",
+      "l2_d2d",
+      "l2_cmo",
+      "activation_cmo",
+      "icache_nop_64k",
+      "clock_wait",
+      "target"
+    ],
+    "clean_only_acceptance": true,
+    "warmup": 5,
+    "num_iters": 10,
+    "perf_tail": 5,
+    "clock_align_mode": "graph",
+    "clock_align_lead_us": 2000000,
+    "clock_align_interval_us": 50000,
+    "clock_align_replays": 1
+  },
+  "environment": {
+    "topology": "EP32 2x16 (ubx1+ubx2)",
+    "cann": "9.2.T101",
+    "dtype": "bf16",
+    "smooth": "shared",
+    "fp8_scale_dtype": "int32",
+    "wheel_node0_sha256": "bf89fc05c0d1ee7f916e53c7a4312c867aaa4969f3a5ee0e46695d541a23bf28",
+    "wheel_node1_sha256": "df68c0f62f6aee998b64bb43be19396d0d3d6472f1b82e82f7c8156a54399ac0",
+    "libshmem_sha256": "8615c8ff578982b0da57785a89d54cd7e0813ed01d0e40bbe9f9fbd9a75c9848",
+    "shmem_submodule": "b41a8fa560b03ddfd9001052cd6002c6a28de809",
+    "shmem_patch_sha256": "2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289",
+    "loaded_libraries_node0": [
+      "d7d301b6e687015f57698386d339baea5ec1e7f34a5be4582f78725d2a8ef3a6",
+      "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+      "8615c8ff578982b0da57785a89d54cd7e0813ed01d0e40bbe9f9fbd9a75c9848",
+      "0b75358c8042e321adb87d4342189b29337a9cd1859bf6d8d77a917eb24d81da"
+    ],
+    "loaded_libraries_node1": [
+      "d7d301b6e687015f57698386d339baea5ec1e7f34a5be4582f78725d2a8ef3a6",
+      "56660d0f72ff2881c569dfb7fc1c31b404bbd6166864eee046720847cb25f9a1",
+      "8615c8ff578982b0da57785a89d54cd7e0813ed01d0e40bbe9f9fbd9a75c9848",
+      "0b75358c8042e321adb87d4342189b29337a9cd1859bf6d8d77a917eb24d81da"
+    ]
+  }
+}

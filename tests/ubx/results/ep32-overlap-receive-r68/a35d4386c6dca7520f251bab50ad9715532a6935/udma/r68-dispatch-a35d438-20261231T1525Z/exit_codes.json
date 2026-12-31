@@ -1,0 +1,14 @@
+{
+  "node0": {
+    "evidence": "R68 dispatch-only runner exit=0",
+    "node_done_rc": 0,
+    "node_rank": 0,
+    "runner_exit_code": 0
+  },
+  "node1": {
+    "evidence": "R68 dispatch-only runner exit=0",
+    "node_done_rc": 0,
+    "node_rank": 1,
+    "runner_exit_code": 0
+  }
+}

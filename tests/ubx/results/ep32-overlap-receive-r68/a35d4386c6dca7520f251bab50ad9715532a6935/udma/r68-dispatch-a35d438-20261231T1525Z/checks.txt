@@ -1,0 +1,43 @@
+source_commit=a35d4386c6dca7520f251bab50ad9715532a6935
+source_branch=agent1/ep32-overlap-receive-r68
+run_id=12310725_7bv41pg7
+result_tag=r68-dispatch-a35d438-20261231T1525Z
+status=completed cases=3 result_count=3 correctness_passed=3 correctness_failed=0
+operator_status_dispatch=passed,passed,passed
+tested_operations=dispatch; combine_requested=false; dc_total_not_produced=combine_not_run
+clean_means_us=32:47.123381,64:53.383288,128:75.861437
+stages_means_us=32:50.357700,64:57.075681,128:78.498025
+targets_us=32:36.417,64:43.988,128:62.450
+r67_clean_us=32:46.253,64:54.033,128:79.066
+delta_vs_r67_us=32:+0.8704,64:-0.6497,128:-3.2046
+all_meet_targets=false
+wqe_qp_checks=32:paired_wqes=9.0,active_qps=8.0,directory_qps=1.0,explicit_roce_quiets=9.0; 64:paired_wqes=9.0,active_qps=8.0,directory_qps=0.0,explicit_roce_quiets=8.0; 128:paired_wqes=9.0,active_qps=8.0,directory_qps=0.0,explicit_roce_quiets=8.0
+last_core_has_quiet=32:0.99375,64:0.7,128:1.0
+shared_frame_cores=32:56.0,64:56.0,128:56.0
+inline_map_cores=32:56.0,64:56.0,128:56.0
+frame_map_rows=32:256.0,64:512.0,128:1024.0
+rx_rows=32:256.0,64:512.0,128:1024.0
+strided_cores=32:32.0,64:40.0,128:40.0
+strided_rows=32:32.0,64:64.0,128:128.0
+strided_rows_equals_bs_all_160_card_times=true
+r68_summary_rows=6 (expected 6 = 3 BS x clean/stages)
+iterations_rows=60 (expected 60 = 3 BS x 10 iterations x 2 modes)
+dispatch_cores_rows=26880 (expected 26880 = 3 BS x 32 ranks x 5 iters x 56 cores)
+dispatch_cores_rows_per_bs=32:8960,64:8960,128:8960 (expected 8960 each)
+dispatch_tail_rows=480 (expected 480 = 3 BS x 32 ranks x 5 iters; 160 card-times per BS)
+dispatch_tail_rows_per_bs=32:160,64:160,128:160 (expected 160 each)
+dispatch_boundary_rows=3 (expected 3)
+loaded_rank_files=32 (expected 32)
+progress_files=96 (expected 96 = 3 cases x 32 ranks)
+clean_cache_files=96 (expected 96)
+stages_cache_files=96 (expected 96)
+stages_trace_files=96 (expected 96)
+jit_headers_node0=9 node1=9 identical=True
+node0_wheel_sha256=bf89fc05c0d1ee7f916e53c7a4312c867aaa4969f3a5ee0e46695d541a23bf28 observed_loaded_rank0=bf89fc05c0d1ee7f916e53c7a4312c867aaa4969f3a5ee0e46695d541a23bf28
+node1_wheel_sha256=df68c0f62f6aee998b64bb43be19396d0d3d6472f1b82e82f7c8156a54399ac0 observed_loaded_rank16=df68c0f62f6aee998b64bb43be19396d0d3d6472f1b82e82f7c8156a54399ac0
+libshmem_sha256=8615c8ff578982b0da57785a89d54cd7e0813ed01d0e40bbe9f9fbd9a75c9848
+shmem_patch_sha256=2ceea051d1b777512c7633a8613466336d6cf019f5ebc85aec59856dcaefa289
+node0_exit={"evidence": "R68 dispatch-only runner exit=0", "node_done_rc": 0, "node_rank": 0, "runner_exit_code": 0}
+node1_exit={"evidence": "R68 dispatch-only runner exit=0", "node_done_rc": 0, "node_rank": 1, "runner_exit_code": 0}
+node0_lock_status=START node=0 at=2026-12-31T15:24:58+08:00 ino_before=66309:173015098 | LOCKED n0_1798701908742811428_465880 at=2026-12-31T15:25:08+08:00 ino=66309:173015098 | LAUNCH n0_1798701908742811428_465880 at=2026-12-31T15:25:21+08:00 | NODE_DONE rc=0 at=2026-12-31T15:32:07+08:00 | RELEASE at=2026-12-31T15:32:25+08:00 ino_after=66309:173015098 ino_changed=no
+node1_lock_status=START node=1 at=2026-12-31T15:25:01+08:00 ino_before=66307:159913091 | LOCKED n1_1798701901310355065_4133493 at=2026-12-31T15:25:01+08:00 ino=66307:159913091 | LAUNCH n1_1798701901310355065_4133493 at=2026-12-31T15:25:24+08:00 | NODE_DONE rc=0 at=2026-12-31T15:32:08+08:00 | RELEASE at=2026-12-31T15:32:26+08:00 ino_after=66307:159913091 ino_changed=no
