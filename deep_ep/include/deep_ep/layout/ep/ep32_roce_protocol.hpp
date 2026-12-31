@@ -21,6 +21,9 @@ constexpr uint32_t shortRows = 128U;
 // K slot. Untagged tasks retain the large-source expert/ordinal layout.
 constexpr uint32_t frameTag = 1U << 31U, mixedTag = 1U << 30U;
 constexpr uint32_t inlineHits = 12U;
+// A local 512-byte publication carries a 32-byte header and compact
+// source/token/K tasks. The upper tag is implicit for a pure short group.
+constexpr uint32_t inlineRows = (512U - 32U) / sizeof(uint16_t);
 constexpr __aicore__ __forceinline__ uint32_t FrameRow(uint32_t rank, uint32_t token)
 {
     // Tile by 32 tokens so the first wave uses a compact region across

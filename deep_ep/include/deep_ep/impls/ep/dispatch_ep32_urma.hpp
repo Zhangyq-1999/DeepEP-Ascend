@@ -192,7 +192,8 @@ template <uint32_t Local, bool SlotPlanes>
 __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32_t* ids,
         __ubuf__ const uint16_t* prefix, __ubuf__ const float* weights, __ubuf__ float* saved,
         __ubuf__ uint32_t* masks, __ubuf__ uint32_t* records, uint32_t rank, uint32_t first, uint32_t n,
-        __ubuf__ uint32_t* directory, uint32_t epoch, uint32_t tokens)
+        __ubuf__ uint32_t* directory, uint32_t epoch, uint32_t tokens,
+        uint32_t stream, uint32_t shared)
 {
     const uint32_t i = threadIdx.x, t = i >> 3U, k = i & 7U, shift = i & 24U;
     const uint32_t expert = t < n ? uint32_t(ids[i]) : UINT32_MAX;
@@ -206,7 +207,7 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
     // each lane with every preceding ID.
     uint32_t before = 0U;
     const uint32_t lane = i & 31U;
-    for (uint32_t base = 0; prefix && base <= i - lane && (i - lane) < n * 8U; base += 32U) {
+    for (uint32_t base = 0; !shared && base <= i - lane && (i - lane) < n * 8U; base += 32U) {
         const uint32_t id = base == i - lane ? expert : uint32_t(ids[base + lane]);
         uint32_t same = asc_ballot(id < 32U * Local);
         for (uint32_t bit = 1U; bit < 32U * Local; bit <<= 1U) {
@@ -216,9 +217,9 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
         before += __popc(same & (base == i - lane ? (1U << lane) - 1U : UINT32_MAX));
     }
     uint32_t dest = ok ? 1U << (expert / Local) : 0U, repeats = 0U;
-    for (uint32_t d = 1; prefix && d <= 4U; d <<= 1U) {
+    for (uint32_t d = 1; d <= 4U; d <<= 1U) {
         const uint32_t next = asc_shfl(dest, int32_t(lane ^ d), 32);
-        repeats |= asc_shfl(repeats, int32_t(lane ^ d), 32) | (dest & next);
+        if (!shared) repeats |= asc_shfl(repeats, int32_t(lane ^ d), 32) | (dest & next);
         dest |= next;
     }
     // Five bit planes map a destination rank directly to original K slots.
@@ -226,7 +227,7 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
     uint32_t low = 0U, high = 0U;
     if constexpr (SlotPlanes) {
         const uint32_t target = expert / Local;
-        for (uint32_t b = 0U; prefix && b < 4U; ++b)
+        for (uint32_t b = 0U; !shared && b < 4U; ++b)
             low |= ((asc_ballot(target & (1U << b)) >> shift) & 255U) << (8U * b);
         high = ((asc_ballot(target & 16U) >> shift) & 255U) << 8U;
     }
@@ -235,7 +236,9 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
     if (!k) {
         row[0] = rank;
         row[1] = first + t;
-        row[2] = low;
+        // A Count-indexed frame needs one bit per destination instead
+        // of the per-K slot planes used by the ordinal layout.
+        row[2] = shared ? dest : low;
         row[3] = uint32_t(EpServerDedupTokenType::Direct);
         row[4] = groups;
         row[5] = __popc(mask);
@@ -247,17 +250,17 @@ __simt_vf__ __launch_bounds__(256) inline void RouteHeaders(__ubuf__ const int32
     const uint32_t entry = __popc(mask & ((1U << k) - 1U));
     uint32_t key = UINT32_MAX;
     if (ok) {
-        const uint32_t pos = prefix ? prefix[(expert / 64U) * 128U + expert % 64U + 1U] + before : 0U;
+        const uint32_t pos = !shared ? prefix[(expert / 64U) * 128U + expert % 64U + 1U] + before : 0U;
         key = expert | (pos << 16U);
         row[8U + entry * 2U] = key;
         reinterpret_cast<__ubuf__ float*>(row)[9U + entry * 2U] = weights[i];
     }
-    if (directory) {
+    if (stream) {
         directory[i] = key;
         if (i < 8U) directory[n * 8U + i] = i ? ~epoch : epoch;
     }
     if constexpr (SlotPlanes) {
-        if (!directory && !t) row[24U + k] = k ? ~epoch : epoch;
+        if (!stream && !t) row[24U + k] = k ? ~epoch : epoch;
     }
     if (k >= __popc(mask)) row[8U + k * 2U] = row[9U + k * 2U] = 0U;
 }

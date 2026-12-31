@@ -34,7 +34,7 @@ using namespace deep_ep::ep32_roce;
 using L = ReduceLayout;
 #define __ubuf__
 struct { unsigned x; } threadIdx;
-uint32_t seq, votes[32], shfl[9][32];
+uint32_t seq, votes[32], shfl[10][32];
 uint32_t asc_shfl_up(uint32_t v, uint32_t d, uint32_t) {
     auto *p = shfl[seq++];
     unsigned i = threadIdx.x;
@@ -146,10 +146,16 @@ int main() {
             for (unsigned g=0; g<5; ++g) {
                 int64_t totals[4]{};
                 auto* ticket = tickets[g];
-                std::fill_n(votes, 3, 0U);
+                std::fill_n(votes, 4, 0U);
+                uint32_t inbox[8*128]{}, pending=~0U;
+                for(unsigned j=0;j<128;++j) {
+                    inbox[8*j]=0x3f800000U;
+                    inbox[8*j+1]=counts[g*128+j];
+                }
                 for (threadIdx.x=0; threadIdx.x<32; ++threadIdx.x) {
                     seq=0;
-                    ScanFourExperts(relative+128*g, totals, ticket, generation, true);
+                    ScanFourExperts(relative+128*g, totals, ticket, generation, true, inbox, &pending);
+                    assert(!pending);
                 }
                 assert(ticket[0]==generation && ticket[1]==~generation);
                 unsigned n=0;

@@ -461,11 +461,13 @@ def core_rows(path, operation, batch, tail, posts=None):
                 out["inline_prefix_rows"] = int(receiver and row[fields[12]] == 1)
                 out["receive_tasks"] = row[fields[37]] if receiver else 0
             if dispatch and layout.get("joint_receive"):
-                helper = layout.get("fanout32") and 36 <= core < 40
+                helper = layout.get("fanout32") and (36 <= core < 40 or (mode and joint and core >= 48))
                 dual = row[fields[62]] if role != "receive" or helper else 0
                 ahead = row[fields[48]] if joint else 0
                 out.update(rx_participant=int(receiver), rx_initial_groups=frame & 255 if joint else "",
                            rx_layout=("legacy", "mixed", "shared", "unknown")[mode],
+                           inline_map=int(bool(mode and frame & 512)),
+                           count_reads=(frame >> 10) & 65535 if mode else 0,
                            frame_map_rows=(frame >> 32) & 0x1ffff if mode else 0,
                            spill_quads=(frame >> 49) & 63 if mode else 0,
                            paired_count_worker=int(bool(mode and joint and 40 <= core < 48)),
@@ -510,6 +512,9 @@ def core_rows(path, operation, batch, tail, posts=None):
                                   ("prefix_loaded", 30), ("tasks_built", 31)):
                     value = row[fields[pos]] if recv else 0
                     out[name + "_us"] = (value - origin) / cycles if value else ""
+                for key, pos in (("count_poll_begin", 24), ("count_poll_end", 25)):
+                    val = row[fields[pos]] if recv and mode and row[fields[24]] else 0
+                    out[key + "_us"] = (val - origin) / cycles if val else ""
                 out["task_build_us"] = ((row[fields[31]] - row[fields[30]]) / cycles
                                         if recv and row[fields[31]] and row[fields[30]] else "")
             for key in ticks:
@@ -520,7 +525,7 @@ def core_rows(path, operation, batch, tail, posts=None):
                 out["bytes_per_udma_request"] = (row["udma_request_bytes"] / row["udma_requests"]
                                                   if row["udma_requests"] else "")
                 # Auto-reclaimed SQs already include the histogram in the device count.
-                extra = not layout.get("auto_roce") and row["pair_count_bytes"] != 0
+                extra = not (layout.get("auto_roce") or layout.get("tail_roce")) and row["pair_count_bytes"] != 0
                 out["paired_rdma_wqes"] = row["rdma_wqes"] + int(extra)
                 if layout.get("embedded_count"):
                     # Old records used a separate 32 B ticket for every
@@ -733,6 +738,16 @@ def dispatch_tails(path):
                            local_route_bytes=sum(int(r["local_route_bytes"]) for r in rows),
                            fold_issue_max_us=max(sum(float(r[f"fold_issue{i}_ticks_us"]) for i in range(4))
                                                  for r in rows))
+            if "rdma_quiet_end_us" in rows[0]:
+                completed = [r for r in rows if r["rdma_quiet_end_us"] and r["rdma_quiet_begin_us"]]
+                finish = latest(completed, "rdma_quiet_end_us")
+                output = latest(receivers, "rx_last_output_us")
+                out.update(count_poll_end_us=latest(receivers, "count_poll_end_us"),
+                           roce_quiet_last_us=finish,
+                           roce_quiet_max_us=max((float(r["rdma_quiet_end_us"]) - float(r["rdma_quiet_begin_us"])
+                                                  for r in completed), default=""),
+                           roce_after_output_us=max(0.0, finish - output) if finish and output else "",
+                           last_core_has_quiet=int(bool(last["rdma_quiet_end_us"])))
             if "inline_prefix_rows" in rows[0]:
                 out["inline_prefix_rows"] = sum(int(r["inline_prefix_rows"]) for r in receivers)
             if "strided_rows" in rows[0]:
@@ -740,6 +755,8 @@ def dispatch_tails(path):
                 grouped = sum(int(r["rx_grouped_rows"]) for r in receivers)
                 runs = sum(int(r["rx_write_runs"]) for r in receivers)
                 out.update(rx_cores=len(receivers), rx_active=sum(int(r["receive_tasks"]) > 0 for r in receivers),
+                           inline_map_cores=sum(int(r.get("inline_map", 0)) for r in receivers),
+                           count_reads=sum(int(r.get("count_reads", 0)) for r in receivers),
                            shared_frame_cores=sum(r.get("rx_layout") == "shared" for r in receivers),
                            mixed_frame_cores=sum(r.get("rx_layout") == "mixed" for r in receivers),
                            frame_map_rows=sum(int(r.get("frame_map_rows", 0)) for r in receivers),
@@ -748,7 +765,9 @@ def dispatch_tails(path):
                            rx_rows=sum(int(r["receive_tasks"]) for r in receivers),
                            rx_early_rows=sum(int(r["rx_early_rows"]) for r in receivers),
                            rx_prefetch_batches=sum(int(r["rx_prefetch_batches"]) for r in receivers),
-                           rx_grouped_rows=grouped, rx_write_runs=runs, rx_output_dma_saved=4 * (grouped - runs),
+                           rx_grouped_rows=grouped, rx_write_runs=runs,
+                           rx_output_dma_saved=4 * (grouped - runs) + 2 * sum(
+                               max(0, int(r["rx_write_runs"]) - 1) for r in receivers if int(r.get("inline_map", 0))),
                            strided_cores=len(dual), strided_rows=sum(int(r["strided_rows"]) for r in dual),
                            peer_before_local_end=sum(int(r["peer_before_local_end"]) for r in dual),
                            self_frame_rows=sum(int(r.get("self_frame_rows", 0)) for r in rows),
@@ -1032,13 +1051,15 @@ def dispatch_boundary(path, summary):
         out = dict(clean[bs], num_tokens=bs, observed_path=name, direct_stripe=int(direct), stream=int(stream),
                    matches_cutover=int((direct, stream) == (bs <= 128, bs > 128)))
         for key in ("paired_wqes", "active_qps", "directory_qps", "paired_wire_bytes", "local_route_bytes",
+                    "explicit_roce_quiets", "roce_quiet_last_us", "roce_quiet_max_us", "roce_after_output_us",
+                    "last_core_has_quiet", "count_poll_end_us",
                     "stripe_ticket_bytes", "pair_count_bytes", "inline_prefix_rows", "prefix_fanout_lanes",
                     "prefix_fanout_rows", "prefix_fanout_first_us", "prefix_fanout_last_us", "mirror_last",
                     "prefix_helper_rows", "prefix_helper_last_us", "rx_grouped_rows", "rx_write_runs",
                     "rx_output_dma_saved", "rx_cores", "rx_active", "rx_rows", "rx_early_rows", "rx_prefetch_batches",
                     "strided_cores", "strided_rows", "peer_before_local_end", "strided_first_seen_us",
                     "self_frame_rows", "fanout_prefetches", "shared_frame_cores", "mixed_frame_cores",
-                    "frame_map_rows", "spill_quads", "paired_count_end_us",
+                    "frame_map_rows", "spill_quads", "inline_map_cores", "count_reads", "paired_count_end_us",
                     "strided_last_issue_us", "prefix_ready_us", "tasks_built_us",
                     "mirror_first_post_us", "mirror_first_arrive_us", "mirror_last_arrive_us", "mirror_end_us",
                     "mirror_udma_requests", "mirror_udma_batches", "mirror_udma_issue_ticks_us",

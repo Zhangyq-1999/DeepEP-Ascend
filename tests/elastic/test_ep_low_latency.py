@@ -2163,7 +2163,7 @@ def dispatch_stage_layout(native):
         "expanded_rows", "mirror_rows", "rx_last_ready", "quantized_rows"
     ]
     return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000, direct_stripes=True,
-                auto_roce=True, embedded_count=True, shard_prefix=True, stripe_prefix=True,
+                tail_roce=True, embedded_count=True, shard_prefix=True, stripe_prefix=True,
                 inline_prefix=True, joint_receive=True, fanout32=True)
 
 
@@ -2180,7 +2180,7 @@ def ep32_combine_stage_layout(layout):
         "tokens": "local_rows", "member_polls": "encoder_rows", "drain_end": "reuse_ticks",
     }
     return dict(layout, return_pipeline=True, mixed_returns=True, remote_first=True, overlap_returns=True,
-                return_supply=True, single_returns=True, embedded_epoch=True, auto_roce=True, short_probes=True,
+                return_supply=True, single_returns=True, embedded_epoch=True, tail_roce=True, short_probes=True,
                 split_member_posts=True, wire_reference=True, wire_stream=True, fields=[names.get(key, key) for key in layout["fields"]])
 
 
@@ -2194,7 +2194,20 @@ def save_ep32_stages(path, layout, rank, rows, *, dispatch, expect_paired):
         quiet = fields.index("rdma_quiet_end" if dispatch else "quiet_end")
         for batch in rows:
             owners = [i for i, row in enumerate(batch) if row[quiet]]
-            if layout.get("auto_roce"):
+            if layout.get("tail_roce"):
+                # Short directories can occupy a separate queue outside 0..7.
+                field = fields.index("rdma_wqes" if dispatch else "rdma_packets")
+                posted = [i for i, row in enumerate(batch) if row[field] & 0xffff]
+                if owners != posted or (dispatch and not posted):
+                    raise AssertionError(f"RoCE send/Quiet mismatch on rank {rank}: post={posted}, quiet={owners}")
+                if dispatch:
+                    begin = fields.index("rdma_quiet_begin")
+                    if any(not 0 < batch[i][begin] <= batch[i][quiet] for i in owners):
+                        raise AssertionError(f"Invalid RoCE Quiet interval on rank {rank}")
+                elif any(batch[i][fields.index("role")] not in (0, 4) or
+                         not batch[i][fields.index("partial_send_last")] for i in posted):
+                    raise AssertionError(f"Missing RoCE post on rank {rank}")
+            elif layout.get("auto_roce"):
                 # The two kernels publish the WQE counts at submission.
                 # A missing Quiet timestamp is expected for banked NBI.
                 if owners:
@@ -3637,6 +3650,7 @@ def main(argv=None):
                     "case_count": len(cases),
                     "cases": cases,
                     "sampling": dict(
+                        dispatch_only=args.dispatch_only,
                         ep32_stages=args.ep32_stages,
                         ep32_warm_compare=args.ep32_warm_compare,
                         cache_library=ep32_cache_path(args, world),

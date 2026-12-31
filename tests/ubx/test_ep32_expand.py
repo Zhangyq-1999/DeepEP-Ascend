@@ -355,9 +355,10 @@ int main() {
                 }
                 auto h=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
                 auto idx=reinterpret_cast<unsigned*>(row+d.relayReadIndexWireOffset);
-                h[0]=src; h[1]=t; h[3]=1; h[4]=h[5]=h[6]=0;
+                h[0]=src; h[1]=t; h[2]=0; h[3]=1; h[4]=h[5]=h[6]=0;
                 for(unsigned k=0;k<8;++k) if(enabled(t,k)) {
                     unsigned e=expertOf(src,t,k);
+                    if (Sim::SharedFrames(count)) h[2]|=1U<<(e/20);
                     h[4]|=1U<<(e/160); h[6]|=1U<<k;
                     if(Sim::DirectStripe(count)) h[6]|=(e/320U)<<(8U+k);
                     idx[2*h[5]]=ep32_roce::RouteEntry(e,t);
@@ -423,17 +424,27 @@ int main() {
             }
 #ifdef DEEPEP_EP32_STAGES
             if (ctx.num_tokens>=16 && ctx.num_tokens<=128) {
-                unsigned n=c<40 && remote<=128 && lane<remote ? 1+(remote-lane-1)/32 : 0;
-                unsigned localFrames=0;
-                if (SHARED && c<40) {
-                    for (unsigned src : {rank, rank^16U}) {
-                        const unsigned count=actual[src>>3];
-                        if (!Sim::SharedFrames(count)) continue;
-                        for (unsigned t=lane;t<count;t+=32) {
-                            bool hit=false;
-                            for(unsigned k=0;k<8;++k) hit|=enabled(t,k) && expertOf(src,t,k)/20==rank;
-                            localFrames+=hit;
+                unsigned n=0, localFrames=0;
+                const bool wide=SHARED && ctx.num_tokens>32 && remote>32 && remote<=128;
+                for(unsigned src:{rank,rank^16U}) {
+                    const unsigned count=actual[src>>3];
+                    if(!Sim::DirectStripe(count)) continue;
+                    for(unsigned t=0;t<count;++t) {
+                        unsigned worker=t%32;
+                        if(wide && src!=rank) {
+                            for(unsigned qp=0;qp<8;++qp) {
+                                auto part=ep32_roce::Producer(count,qp,8);
+                                if(t<part.begin || t>=part.end) continue;
+                                worker=qp+((t-part.begin)%5)*8;
+                            }
                         }
+                        const unsigned owner=worker<28?worker:worker<32?worker+8:worker+16;
+                        if(owner!=c) continue;
+                        n+=src!=rank;
+                        if(!Sim::SharedFrames(count)) continue;
+                        bool hit=false;
+                        for(unsigned k=0;k<8;++k)hit|=enabled(t,k) && expertOf(src,t,k)/20==rank;
+                        localFrames+=hit;
                     }
                 }
                 assert(profile.markers==marks+localFrames && profile.ahead==overlap);
@@ -605,6 +616,35 @@ int main(){
     std::vector<uint8_t> slots(Sim::kPrepack.ready),x(rows*HIDDEN),scale(rows*d.scaleBytes),type(rows*4),ids(rows*12);
     DispatchContext c{{0,slots.data()},128,0,x.data(),scale.data(),type.data(),ids.data()};
     ReceiverPhaseState st{};
+    // When the metadata arrived with Count, only activation and scale
+    // remain. Exercise both single-row and merged transfers. The mirrored
+    // frames must stay intact for every other reader.
+    for(unsigned n=1;n<=8;++n) for(unsigned holes=0;holes<2;++holes) {
+        Sim sim{};
+        unsigned order[128]{}, snapshot[16]{};
+        st.tasks.step=1;
+        st.groupedRows=st.writeRuns=stores=0;
+        std::fill(x.begin(),x.end(),0);
+        for(unsigned i=0;i<n;++i) {
+            unsigned j=i*(holes+1);
+            order[(n-1-i)*8+3]=2*i;
+            snapshot[2*i]=j;
+            for(unsigned b=0;b<d.blockCount;++b) {
+                auto* at=slots.data()+j*d.tokenStride+b*512;
+                std::memset(at,i+1,480);
+                std::memset(at+480,0x5a,32);
+            }
+        }
+        emit_frame_batch(c,&sim,st,order,snapshot,n,n,nullptr);
+        assert(stores==2*(holes?n:1) && st.writeRuns==stores/2 && st.groupedRows==n);
+        for(unsigned i=0;i<n;++i) {
+            unsigned j=i*(holes+1),r=2+j;
+            for(unsigned b=0;b<HIDDEN;++b) assert(x[r*HIDDEN+b]==i+1);
+            for(unsigned b=0;b<d.scaleBytes;++b) assert(scale[r*d.scaleBytes+b]==i+1);
+            for(unsigned b=0;b<d.blockCount;++b) assert(slots[j*d.tokenStride+b*512+480]==0x5a);
+            if(holes)assert(!x[(r+1)*HIDDEN]);
+        }
+    }
     // Normal follower, paired RX and local TX aliases share the same reader.
     for(unsigned origin=0;origin<3;++origin)
     for(unsigned step: {28U,56U}) for(unsigned n=1;n<=8;++n) for(unsigned holes=0;holes<2;++holes){

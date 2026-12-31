@@ -3743,6 +3743,13 @@ class PairedReduce {
         if (first < last) p_->Mark(prof::output_done);
     }
 
+    __aicore__ inline void RetireReturns()
+    {
+        if (!issued_) return;
+        aclshmemx_roce_qp_quiet(rank_ ^ 16U, GetBlockIdx(), Ptr(scratch_), 7U);
+        p_->Mark(prof::quiet_end);
+    }
+
 public:
     __aicore__ inline void Run(const __gm__ UbxTransport::Args* args, GM_ADDR expert, GM_ADDR triples,
                               GM_ADDR counts, GM_ADDR weights, GM_ADDR ids, GM_ADDR output,
@@ -3770,6 +3777,7 @@ public:
         }
 #ifdef DEEPEP_EP32_FOLDED
         PairSchedule(ExpertRows());
+        RetireReturns();
 #else
         // Every core makes the same assignment from the four actual
         // source lengths. No task hand-off or shared completion counter.
@@ -3781,6 +3789,7 @@ public:
         if constexpr (framed) {
             if (planned_ && DirectTeam()) {
                 PairSchedule(rows);
+                RetireReturns();
                 return;
             }
         }

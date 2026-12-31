@@ -1366,6 +1366,8 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
 
     layout = st.ep32_combine_stage_layout(layouts["combine"])
     assert layout.pop("wire_reference") and layout["single_returns"]
+    assert layout.pop("tail_roce")
+    layout["auto_roce"] = True  # archived queue-credit-only traces
     layout.update(relay_pair_waves=True, prime_qps=8)
     layout["single_returns"] = True  # R51 and older single-row traces
     fields = layout["fields"]
@@ -1574,6 +1576,18 @@ def test_ep32_dc_and_short_stripes(tmp_path):
         records[0][1] = 0
         with pytest.raises(AssertionError, match="send/Quiet"):
             st.save_ep32_stages(tmp_path / "d.json", schema, 0, [records], dispatch=True, expect_paired=True)
+
+    for dispatch in (True, False):
+        new = dict(magic=9, tail_roce=True, fields=["magic", "rdma_quiet_end", "rdma_wqes", "rdma_quiet_begin"]
+                   if dispatch else ["magic", "quiet_end", "rdma_packets", "partial_send_last", "role"])
+        for split in (True, False):
+            active = set(range(8)) | ({15} if split else set())
+            records = [[9, 250, 1 + int(not split and i == 0), 220, 0] if i in active else [9, 0, 0, 0, 0]
+                       for i in range(56)]
+            st.save_ep32_stages(tmp_path / "tail.json", new, 0, [records], dispatch=dispatch, expect_paired=True)
+            records[max(active)][1] = 0
+            with pytest.raises(AssertionError, match="send/Quiet"):
+                st.save_ep32_stages(tmp_path / "tail.json", new, 0, [records], dispatch=dispatch, expect_paired=True)
 
     schema["auto_roce"] = True
     for n in (1, 8):
