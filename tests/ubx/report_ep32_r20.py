@@ -455,15 +455,17 @@ def core_rows(path, operation, batch, tail, posts=None):
                 out["inline_prefix_rows"] = int(receiver and row[fields[12]] == 1)
                 out["receive_tasks"] = row[fields[37]] if receiver else 0
             if dispatch and layout.get("joint_receive"):
-                dual = row[fields[62]] if role != "receive" else 0
+                helper = layout.get("fanout32") and 36 <= core < 40
+                dual = row[fields[62]] if role != "receive" or helper else 0
                 ahead = row[fields[48]] if joint else 0
                 out.update(rx_participant=int(receiver), rx_initial_groups=row[fields[49]] & 255 if joint else "",
                            rx_early_rows=ahead >> 32, rx_prefetch_batches=ahead & 0xffffffff,
                            rx_grouped_rows=row[fields[13]] if receiver else 0,
                            rx_write_runs=row[fields[14]] if receiver else 0,
-                           strided_rows=dual & 65535, peer_before_local_end=dual >> 16,
-                           strided_first_seen_us=(row[fields[46]] - origin) / cycles if dual else "",
-                           strided_last_issue_us=(row[fields[47]] - origin) / cycles if dual else "")
+                           strided_rows=dual & 65535, peer_before_local_end=(dual >> 16) & 65535,
+                           self_frame_rows=(dual >> 32) & 65535, fanout_prefetches=dual >> 48,
+                           strided_first_seen_us=(row[fields[46]] - origin) / cycles if dual & 65535 else "",
+                           strided_last_issue_us=(row[fields[47]] - origin) / cycles if dual & 65535 else "")
             if dispatch and layout.get("stripe_prefix") and not layout.get("joint_receive"):
                 # Older layouts used the stripe owner or the mirror worker.
                 first = 0 if layout.get("local_prefix_worker") else 8
@@ -733,6 +735,8 @@ def dispatch_tails(path):
                            rx_grouped_rows=grouped, rx_write_runs=runs, rx_output_dma_saved=4 * (grouped - runs),
                            strided_cores=len(dual), strided_rows=sum(int(r["strided_rows"]) for r in dual),
                            peer_before_local_end=sum(int(r["peer_before_local_end"]) for r in dual),
+                           self_frame_rows=sum(int(r.get("self_frame_rows", 0)) for r in rows),
+                           fanout_prefetches=sum(int(r.get("fanout_prefetches", 0)) for r in rows),
                            strided_first_seen_us=min((float(r["strided_first_seen_us"]) for r in dual), default=""),
                            strided_last_issue_us=latest(dual, "strided_last_issue_us"))
             if "prefix_fanout_rows" in rows[0]:
@@ -1017,6 +1021,7 @@ def dispatch_boundary(path, summary):
                     "prefix_helper_rows", "prefix_helper_last_us", "rx_grouped_rows", "rx_write_runs",
                     "rx_output_dma_saved", "rx_cores", "rx_active", "rx_rows", "rx_early_rows", "rx_prefetch_batches",
                     "strided_cores", "strided_rows", "peer_before_local_end", "strided_first_seen_us",
+                    "self_frame_rows", "fanout_prefetches",
                     "strided_last_issue_us", "prefix_ready_us", "tasks_built_us",
                     "mirror_first_post_us", "mirror_first_arrive_us", "mirror_last_arrive_us", "mirror_end_us",
                     "mirror_udma_requests", "mirror_udma_batches", "mirror_udma_issue_ticks_us",

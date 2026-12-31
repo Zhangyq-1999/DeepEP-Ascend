@@ -612,6 +612,8 @@ int main() {
     embeddedPairs();
     singleHostReturns();
     returnSchedule();
+    static_assert(FrameAliases((1U << 21U) - 256U));
+    static_assert(!FrameAliases((1U << 21U) - 255U));
     // Every possible set of K holes. Include repeated ranks, same low
     // nibble across hosts, first and last exactly representable alias.
     for (unsigned mask = 0; mask < 256; ++mask)
@@ -623,10 +625,11 @@ int main() {
                     planes |= ((rank >> b) & 1U) << (b * 8U + k);
                 upper |= (rank >> 4) << (8U + k);
                 slots[rank] |= mask & (1U << k);
-                for (unsigned pos : {0U, 327679U, (1U << 21U) - 1U}) {
-                    float marker = -float(pos * 8U + k + 1U);
-                    assert(((unsigned(-marker) - 1U) >> 3U) == pos);
-                    assert(((unsigned(-marker) - 1U) & 7U) == k);
+                for (unsigned pos : {0U, 327679U, 327680U, 327807U, 327808U, 327935U, (1U << 21U) - 1U}) {
+                    float marker = RowAlias(pos, k);
+                    assert(marker == -float(pos * 8U + k + 1U));
+                    assert((AliasKey(marker) >> 3U) == pos);
+                    assert((AliasKey(marker) & 7U) == k);
                 }
             }
             for (unsigned r = 0; r < 32; ++r)

@@ -833,7 +833,7 @@ struct alignas(kNumUbAlignmentBytes) DispatchUBLayoutWithBuffer {
     static constexpr bool kShardPrefix = kRecordCounts && kExperts % 128U == 0U &&
         layout_t::kNumCountWorkBytes >= 128U * 32U;
     static constexpr __aicore__ inline bool DirectStripe(uint32_t n) {
-        return kPairCount && n <= 128U;
+        return kPairCount && n <= ep32_roce::shortRows;
     }
     static __aicore__ inline bool JointReceive(uint32_t n) {
         return kShardPrefix && DirectStripe(n) && n >= 16U;
@@ -2864,9 +2864,10 @@ __aicore__ inline void save_ep32_folds(DispatchContext& ctx, __ubuf__ Layout* ub
 
 // Short packets carry the rank high bit for all K slots in the header.
 // Visit just the local hits, in K order, and send once per destination.
-template <class Layout>
+template <class Layout, bool Frame = false>
 __aicore__ inline void fanout_short_rows(DispatchContext& ctx, __ubuf__ uint8_t* wire,
-        uint32_t source, uint32_t rows, uint32_t& fm, uint32_t& clos, uint32_t& self)
+        uint32_t source, uint32_t rows, uint32_t& fm, uint32_t& clos, uint32_t& self,
+        __ubuf__ uint8_t* aliases = nullptr, uint32_t frame = 0U)
 {
     using L = typename Layout::layout_t;
     constexpr auto data = L::kData;
@@ -2878,14 +2879,34 @@ __aicore__ inline void fanout_short_rows(DispatchContext& ctx, __ubuf__ uint8_t*
         const auto* idx = reinterpret_cast<__ubuf__ uint32_t*>(row + data.relayReadIndexWireOffset);
         const uint32_t mask = hdr[6] & 255U, high = hdr[6] >> 8U;
         uint32_t slots = mask & ((rank & 16U) ? high : ~high), sent = 0U;
+#ifdef DEEPEP_EP32_STAGES
+        bool firstSelf = true;
+#endif
         for (; slots; slots &= slots - 1U) {
             const uint32_t earlier = (slots & (0U - slots)) - 1U;  // K positions before this hit
             const uint32_t entry = idx[2U * __builtin_popcount(mask & earlier)];
             const uint32_t expert = ep32_roce::RouteExpert(entry), peer = expert / experts;
             if (sent & (1U << peer)) continue;
-            sent |= 1U << peer;
             const auto off = DispatchServerDedupDispatchOffset(data, source, peer, expert % experts,
                 ep32_roce::RouteOrdinal(entry), 32U, experts, Layout::kNumMaxTokensPerRank);
+            constexpr uint64_t inbox = data.dispatchBytes / stride;
+            if constexpr (Frame && ep32_roce::FrameAliases(inbox)) {
+                if (rank == peer) {
+                    // The quantized frame is already local. Publish each hit
+                    // at its own ordinal, including repeated experts on this rank.
+                    const uint32_t k = __builtin_ctz(slots);
+                    auto* mark = aliases + 32U * k;
+                    *reinterpret_cast<__ubuf__ float*>(mark) = ep32_roce::RowAlias(uint32_t(inbox) + frame, k);
+                    Sync<PIPE_S, PIPE_MTE3>();
+                    post_local_packet(ctx, peer, off + 480U, mark, 4U);
+#ifdef DEEPEP_EP32_STAGES
+                    self += firstSelf;
+                    firstSelf = false;
+#endif
+                    continue;
+                }
+            }
+            sent |= 1U << peer;
             post_local_packet(ctx, peer, off, row, stride);
 #ifdef DEEPEP_EP32_STAGES
             if (rank == peer) ++self;
@@ -2909,6 +2930,26 @@ __aicore__ inline void await_direct_rows(__ubuf__ uint8_t* sample, __gm__ uint8_
     }
 }
 
+template <class Layout>
+__aicore__ inline void probe_forward_rows(DispatchContext& ctx, __ubuf__ uint8_t* sample,
+        uint32_t localRow, uint32_t remoteRow, uint32_t peer, bool directory)
+{
+    constexpr auto plan = Layout::kPrepack;
+    constexpr uint32_t stride = Layout::layout_t::kData.tokenStride;
+    auto* base = ctx.view.local_ptr() + ctx.window_offset;
+    if (localRow < ctx.num_tokens) {
+        const auto producer = ep32_roce::Producers({localRow, localRow + 1U}, ctx.num_tokens, Layout::kPrepackWorkers);
+        asc_copy_gm2ub_align(sample, base + plan.ready + producer.begin * 32U,
+            1U, 32U, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
+    }
+    if (!directory || remoteRow < peer) {
+        const uint64_t pos = directory ? plan.rx + (remoteRow + 1U) * stride - 32U : plan.done;
+        asc_copy_gm2ub_align(sample + 32U, base + pos, 1U, 32U, 0U, 0U, false,
+                             asc_load_l2_cache_mode::NOTALLOC_CLEAN, 32U, 32U);
+    }
+    asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID4);
+}
+
 // Two independent cursors per AIV. The eight SQ owners still submit
 // contiguous stripes, but expert fanout is balanced across all senders.
 // A local row needs its quantizer ticket. A remote row needs its own
@@ -2920,7 +2961,8 @@ __aicore__ inline uint32_t forward_token_streams(DispatchContext& ctx, __ubuf__ 
     using namespace ep32_roce;
     constexpr auto plan = Layout::kPrepack;
     constexpr uint32_t stride = Layout::layout_t::kData.tokenStride;
-    constexpr uint32_t step = Layout::kNumVecCores / 2U;
+    constexpr uint32_t step = forwarders;
+    const uint32_t lane = ctx.core.index < firstHelper ? ctx.core.index : ctx.core.index - firstHelper + step - helpers;
     constexpr auto uncached = asc_load_l2_cache_mode::NOTALLOC_CLEAN;
     auto* base = ctx.view.local_ptr() + ctx.window_offset;
     auto* wire = ub->buffers.sender.wire;
@@ -2929,24 +2971,21 @@ __aicore__ inline uint32_t forward_token_streams(DispatchContext& ctx, __ubuf__ 
     auto* slot = wire + stride;
     auto* sample = slot + 2U * stride;
     auto* tag = reinterpret_cast<__ubuf__ const uint32_t*>(sample);
-    uint32_t a = ctx.core.index, b = a, peer = 0U;
+    // One immutable 32 B source per local K marker, at most four
+    // frames from each origin per lane. No per-row release is needed.
+    auto* aliases = sample + 64U;
+    constexpr uint32_t aliasBytes = 8U * 32U;
+    uint32_t a = lane, b = lane, peer = 0U;
     const uint32_t rank = ctx.view.rank;
     bool directory = false;
 #ifdef DEEPEP_EP32_STAGES
-    uint32_t forwarded = 0U, interleaved = 0U;
+    uint32_t forwarded = 0U, interleaved = 0U, ahead = 0U;
+    const uint32_t previous = self;
 #endif
+    probe_forward_rows<Layout>(ctx, sample, a, b, peer, directory);
     do {
         const bool haveLocal = a < ctx.num_tokens;
-        if (haveLocal) {
-            const auto producer = Producers({a, a + 1U}, ctx.num_tokens, Layout::kPrepackWorkers);
-            asc_copy_gm2ub_align(sample, base + plan.ready + producer.begin * 32U,
-                1U, 32U, 0U, 0U, false, asc_load_l2_cache_mode::NORMAL_FIRST_VICTIM, 32U, 32U);
-        }
-        if (!directory || b < peer) {
-            const uint64_t pos = directory ? plan.rx + (b + 1U) * stride - 32U : plan.done;
-            asc_copy_gm2ub_align(sample + 32U, base + pos, 1U, 32U, 0U, 0U, false, uncached, 32U, 32U);
-        }
-        Sync<PIPE_MTE2, PIPE_S>();
+        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID4);
         const bool left = haveLocal && tag[0] == ctx.magic && tag[1] == ~ctx.magic;
         const bool right = directory && b < peer && CurrentStripe(tag[10], tag[12], ctx.magic);
         if (!directory && tag[8] == ctx.magic && tag[10] == ~ctx.magic) {
@@ -2961,13 +3000,13 @@ __aicore__ inline uint32_t forward_token_streams(DispatchContext& ctx, __ubuf__ 
             }
         }
         if (left) {
-            if (a != ctx.core.index) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID2);
+            if (a != lane) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID2);
             asc_copy_gm2ub_align(slot, base + plan.tx + a * stride, 1U, stride, 0U, 0U, false,
                                  uncached, stride, stride);
             asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
         }
         if (right) {
-            if (b != ctx.core.index) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID3);
+            if (b != lane) asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID3);
             asc_copy_gm2ub_align(slot + stride, base + plan.rx + b * stride, 1U, stride, 0U, 0U, false,
                                  uncached, stride, stride);
             asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID1);
@@ -2977,18 +3016,30 @@ __aicore__ inline uint32_t forward_token_streams(DispatchContext& ctx, __ubuf__ 
             interleaved += haveLocal;
 #endif
         }
+        // Both current probes have been consumed. Queue the next probe
+        // behind payload DMA, before the scalar walk and outbound stores.
+        const uint32_t nextA = left ? a + step : a;
+        const uint32_t nextB = right ? b + step : b;
+        if (nextA < ctx.num_tokens || !directory || nextB < peer) {
+            probe_forward_rows<Layout>(ctx, sample, nextA, nextB, peer, directory);
+#ifdef DEEPEP_EP32_STAGES
+            ahead += left || right;
+#endif
+        }
         if (left) {
             asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
             Sync<PIPE_S, PIPE_MTE3>();
-            fanout_short_rows<Layout>(ctx, slot, rank, 1U, fm, clos, self);
-            a += step;
+            fanout_short_rows<Layout, true>(ctx, slot, rank, 1U, fm, clos, self,
+                aliases + (a / step) * aliasBytes, shortRows + a);
+            a = nextA;
             if (a < ctx.num_tokens) asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID2);
         }
         if (right) {
             asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID1);
             Sync<PIPE_S, PIPE_MTE3>();
-            fanout_short_rows<Layout>(ctx, slot + stride, rank ^ 16U, 1U, fm, clos, self);
-            b += step;
+            fanout_short_rows<Layout, true>(ctx, slot + stride, rank ^ 16U, 1U, fm, clos, self,
+                aliases + ((shortRows + b) / step) * aliasBytes, b);
+            b = nextB;
             if (b < peer) asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID3);
 #ifdef DEEPEP_EP32_STAGES
             ctx.profile->Detail(47U, ctx.profile->Clock());
@@ -2999,7 +3050,10 @@ __aicore__ inline uint32_t forward_token_streams(DispatchContext& ctx, __ubuf__ 
     // both final rows and the disjoint Count records on cores 8..15.
     Sync<PIPE_MTE3, PIPE_MTE2>();
 #ifdef DEEPEP_EP32_STAGES
-    ctx.profile->Detail(62U, forwarded | (interleaved << 16U));
+    constexpr auto data = Layout::layout_t::kData;
+    const uint32_t refs = FrameAliases(data.dispatchBytes / stride) ? self - previous : 0U;
+    self -= refs;
+    ctx.profile->Detail(62U, forwarded | (interleaved << 16U) | (uint64_t(refs) << 32U) | (uint64_t(ahead) << 48U));
 #endif
     return peer;
 }
@@ -3768,9 +3822,19 @@ __aicore__ inline void receiver_issue_load(DispatchContext& ctx, __ubuf__ Layout
     auto* slot = receiver_slot(ctx, ub, st, j);
     if constexpr (Layout::kStreamPaired) {
         const float mark = ub->buffers.receiver.probe.sums[probe * 8U];
-        if (mark < 0.0f)
-            slot = ctx.view.local_ptr() + ctx.window_offset + data_.dispatchOffset +
-                   uint64_t((uint32_t(-mark) - 1U) >> 3U) * data_.tokenStride;
+        if (mark < 0.0f) {
+            constexpr uint32_t inbox = data_.dispatchBytes / data_.tokenStride;
+            uint32_t row = ep32_roce::AliasKey(mark) >> 3U;
+            uint64_t base = data_.dispatchOffset;
+            if constexpr (ep32_roce::FrameAliases(inbox)) {
+                if (row >= inbox) {
+                    row -= inbox;
+                    base = row < ep32_roce::shortRows ? Layout::kPrepack.rx : Layout::kPrepack.tx;
+                    row &= ep32_roce::shortRows - 1U;
+                }
+            }
+            slot = ctx.view.local_ptr() + ctx.window_offset + base + uint64_t(row) * data_.tokenStride;
+        }
     }
     if (keepFlags && !Layout::kEp32RankPrepack)
         asc_copy_gm2ub_align(
@@ -3867,14 +3931,14 @@ __aicore__ inline uint32_t prepare_shared_row(DispatchContext& ctx, __ubuf__ Lay
     if constexpr (Layout::kStreamPaired) {
         const float mark = ub->buffers.receiver.probe.sums[probe * 8U];
         if (mark < 0.0f) {
-            destination[2] = (uint32_t(-mark) - 1U) & 7U;
+            destination[2] = ep32_roce::AliasKey(mark) & 7U;
         } else {
             const uint32_t slots = ep32_roce::RankSlots(header[2], header[6], uint32_t(ctx.view.rank));
             destination[2] = uint32_t(__builtin_ctz(slots));
             followers = slots & (slots - 1U);
             for (uint32_t bits = followers; bits; bits &= bits - 1U) {
                 const uint32_t k = __builtin_ctz(bits);
-                alias[8U * k] = -float((position << 3U) + k + 1U);
+                alias[8U * k] = ep32_roce::RowAlias(position, k);
             }
         }
     } else {
@@ -4880,7 +4944,9 @@ __aicore__ inline void dispatch_body(__gm__ uint8_t* x, __gm__ uint8_t* expert_i
         count_send<ub_layout_t>(context, ub, count_state);
         profile_state.Mark<7>();
     }
-    if (sender_core) {
+    const bool forward = ub_layout_t::DirectStripe(context.num_tokens) && context.num_tokens >= 16U &&
+                         ep32_roce::ForwardHelper(core.index);
+    if (sender_core || forward) {
         if constexpr (ub_layout_t::kEp32RankPrepack) {
             if (sender_state.use_ep32_relay) {
                 expand_ep32_stripes<ub_layout_t>(context, ub);

@@ -1276,9 +1276,9 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
         rec[37] = 9
         rec[48] = (2 << 32) | 1
         rec[49] = 256 | 3
-        if core < 28:
+        if core < 28 or 36 <= core < 40:
             rec[46:48] = [21000, 27000 + 100 * core]
-            rec[62] = (1 << 16) | (3 if core < 8 else 2)
+            rec[62] = (2 << 48) | (int(core >= 36) << 32) | (1 << 16) | 2
     trace.write_text(json.dumps(dict(layout=layout, rank=7, samples=[records])))
     rows = list(reporter["core_rows"](trace, "dispatch", 64, 1))
     assert rows[0]["receive_tasks"] == 9 and not rows[0]["udma_requests"]
@@ -1288,8 +1288,10 @@ def test_ep32_report_decodes_device_schemas(tmp_path):
     assert summary["rx_cores"] == summary["rx_active"] == 56
     assert summary["rx_grouped_rows"] == 448 and summary["rx_rows"] == 504
     assert summary["rx_prefetch_batches"] == 56 and summary["rx_early_rows"] == 112
-    assert summary["strided_rows"] == 64 and summary["peer_before_local_end"] == 28
-    assert summary["strided_first_seen_us"] == 20 and summary["strided_last_issue_us"] == 28.7
+    assert summary["strided_rows"] == 64 and summary["peer_before_local_end"] == 32
+    assert summary["strided_cores"] == 32 and summary["self_frame_rows"] == 4
+    assert summary["fanout_prefetches"] == 64
+    assert summary["strided_first_seen_us"] == 20 and summary["strided_last_issue_us"] == 29.9
 
     # Keep archived R53 data decodable after restoring the R52 dispatch plan.
     layout = dict(layouts["dispatch"], joint_receive=False, fields=list(layouts["dispatch"]["fields"]))

@@ -1,4 +1,4 @@
-# EP32 R66 · Dispatch 双槽转发、按需读取 Count 和 56 核接收
+# EP32 R66 · Dispatch 32 核双槽转发、按需读取 Count 和 56 核接收
 
 从 [R65 1c1dc0f](https://github.com/Zhangyq-1999/DeepEP-Ascend/commit/1c1dc0fb6cb35384851b2285b78433bcf77e943c) 继续。只测公开仓 [agent1/ep32-parallel-forward-r66](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-parallel-forward-r66)。默认一次初始化，依次跑 **BS32、64、128**。每档都做 Dispatch 和 Combine 的精度、clean 与 stages。无需传 BS 参数，原来的 `--mid` 也使用这三档。只测冷缓存口径。
 
@@ -25,14 +25,15 @@
 | 64 | 43.988 | 59.834 | 未测 |
 | 128 | 62.450 | 88.336 | 未测 |
 
-本次测 R66 分支最新提交，记录被测完整 SHA。旧版 `8349782` 及以前的 `prefix_helper_rows` 预期已失效。重新构建两端的 wheel，Dispatch 和 Combine 使用同一套内部位图布局。H4096、E640 的本卡有效 BS 在 16–128 时启用以下接收分工。小于 16 或大于 128 的来源沿用各自的分工，不等长时长来源仍按原有条带通知推进。
+本次测 R66 分支最新提交，记录被测完整 SHA。请重新拉取，`db57cef` 及以前的 28 核转发版不能替代本轮结果。旧版 `8349782` 及以前的 `prefix_helper_rows` 预期已失效。重新构建两端的 wheel，Dispatch 和 Combine 使用同一套内部位图布局。H4096、E640 的本卡有效 BS 在 16–128 时启用以下接收分工。小于 16 或大于 128 的来源沿用各自的分工，不等长时长来源仍按原有条带通知推进。
 
-1. 跨机沿用同号卡 8 条 RoCE QP，每条 SQ 仍由一个核提交。机内展开按 token 下标分给 0–27 核，每核步长 28。本机预量化结果和对端到达的 token 各占一个 UB 槽，按就绪推进。等长三档每卡每轮应有 `strided_cores=28`，`strided_rows` 分别为 32、64、128。记录 `strided_first_seen_us` 和 `strided_last_issue_us`，前者是首次观测到对端行尾标记，后者是末次转发发射时刻。`peer_before_local_end` 统计探测时本核仍有本机任务的对端行数。
-2. 28–55 核先接收，0–27 核完成各自的发送和计划生成后独立加入写出，不等待其他发送核。检查 `rx_cores=56`、实际非空核数 `rx_active`、逐核任务分布。normal 无 mask 时每轮 32 卡的 `rx_rows` 之和应为 `32 × BS × 8`，单卡行数由路由决定。
+1. 跨机沿用同号卡 8 条 RoCE QP，每条 SQ 仍由一个核提交。机内展开由 0–27 和 36–39 号核共同执行，按 token 下标分配，每核步长 32。后四核在量化和本地 Count 发送后加入转发，不提交跨机 WQE。本机预量化结果和对端到达的 token 各占一个 UB 槽，按就绪推进。发起当前载荷搬运后预读下一行的就绪标记。`fanout_prefetches` 统计有行可处理且已提前发出下一次探测的循环次数。等长三档每卡每轮应有 `strided_cores=32`，`strided_rows` 分别为 32、64、128。记录 `strided_first_seen_us` 和 `strided_last_issue_us`，前者是首次观测到对端行尾标记，后者是末次转发发射时刻。`peer_before_local_end` 统计探测时本核仍有本机任务的对端行数。
+2. 28–35、40–55 号核先进入接收阶段，其中 28–32 号核负责 E640 的五组 Count 发布。其余核完成分配的转发或计划生成后独立加入接收写出，不等待其他发送核。检查 `rx_cores=56`、实际非空核数 `rx_active`、逐核任务分布。normal 无 mask 时每轮 32 卡的 `rx_rows` 之和应为 `32 × BS × 8`，单卡行数由路由决定。
 3. 每核只等到能定位自身输出行的连续 Count 前缀，发布计数的核还要覆盖自己负责的区间。后续到达的组追加到待处理行，退出前仍处理完全部有效行。E640 共 5 组。在 `dispatch_cores.csv` 核对首次建表时的 `rx_initial_groups`（1–5）。`rx_early_rows` 表示本核尚未纳入全部组就取得的就绪行数。该值可能为零，也不能据此推断全卡最后一条 Count 的物理到达时刻。
 4. 复用原 16 项 UB 空间，分成两组 8 项，在消费当前批时预读下一批标记。有多少就绪行就处理多少。回传 `rx_prefetch_batches`、`rx_grouped_rows`、`rx_write_runs` 和 `rx_output_dma_saved`。最后一项按连续写出减少的四种输出发射次数估算。检查专家输出、scale、三元组、重复目的卡和 fold。
 5. BS64、128 每条带各有 8、16 行。转发后一次紧凑读取该条带的路由头，发给机内配对卡，同时复用这批头生成 Combine 索引。BS32 沿用单个原子数据包内的索引。双槽末次发送和独立 Count 写出共用一次本核缓冲区复用等待。比较 `fold_issue_max_us`，并检查所有来源的权重和槽位。
-6. 在 `dispatch_boundary.csv` 对照 `paired_route_seen_us`、`pair_count_forward_us`、`prefix_ready_us`、`tasks_built_us`。用计数发布核的末次 `recv_count_end_us` 对照首批建表时间，区分 Count 发布与接收核读到前缀的时刻。按卡、轮锁定最后退出的核，只在同核上作差，区分发送、等待、接收消费和末次写回。给出 BS32→64 和 BS64→128 的 clean 增量，参考增量分别为 7.571 和 18.462 µs。
+6. 本卡命中时，接收端通过 4 B 索引直接读取本机预量化帧或跨机接收帧。每个有效 K 槽各写一个索引。检查本卡重复命中时的激活、scale、三元组和下一次回放的标记清理。`self_frame_rows` 按来源和 token 去重统计省掉的本卡整帧写入次数。H4096 每帧 4608 B，同卡多槽原来就有后续索引，因此净减少的本地写入字节为 `self_frame_rows × (4608 − 4)`。FM、Clos、RoCE 字节数不计这笔节省。
+7. 在 `dispatch_boundary.csv` 对照 `paired_route_seen_us`、`pair_count_forward_us`、`prefix_ready_us`、`tasks_built_us`。用计数发布核的末次 `recv_count_end_us` 对照首批建表时间，区分 Count 发布与接收核读到前缀的时刻。比较 0–7、8–15、16–27 和 36–39 号核的转发量及最晚发射时间，确认转发更均衡且首批接收没有被借核推迟。按卡、轮锁定最后退出的核，只在同核上作差，区分发送、等待、接收消费和末次写回。给出 BS32→64 和 BS64→128 的 clean 增量，参考增量分别为 7.571 和 18.462 µs。
 
 ## 测试顺序与失败处理
 

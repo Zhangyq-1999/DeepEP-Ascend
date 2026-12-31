@@ -60,11 +60,12 @@ void asc_vf_call(unsigned workers, Args... args) {
         Kernel(args...);
     }
 }
-enum {EVENT_ID0, EVENT_ID1, EVENT_ID2, EVENT_ID3};
-bool pendingEvent[4][4][4];
-unsigned outstanding, packedStripes;
+enum {EVENT_ID0, EVENT_ID1, EVENT_ID2, EVENT_ID3, EVENT_ID4};
+bool pendingEvent[4][4][5];
+unsigned outstanding, packedStripes, overlap;
 void asc_sync_notify(unsigned src,unsigned dst,unsigned id) {
     assert(!pendingEvent[src][dst][id]);
+    if(id==EVENT_ID4 && (pendingEvent[src][dst][0] || pendingEvent[src][dst][1])) ++overlap;
     pendingEvent[src][dst][id]=true; ++outstanding;
 }
 void asc_sync_wait(unsigned src,unsigned dst,unsigned id) {
@@ -134,7 +135,10 @@ void Store(uint8_t* dst,uint8_t* src,unsigned size,unsigned,unsigned,bool){std::
 }
 struct Profile {
     unsigned Clock(){return 1;}
-    void Detail(unsigned k, unsigned v){if(k==62)remote=v&65535;}
+    void Detail(unsigned k, uint64_t v) {
+        if(k==62) {remote=v&65535; ahead=v>>48; markers=(v>>32)&65535;}
+    }
+    unsigned ahead=0, markers=0;
     template<int> void Mark(){}
     unsigned prefix=0, remote=0;
     template<int W> void Value(unsigned v){if(W==14)prefix=v;}
@@ -169,7 +173,7 @@ void count_slots(DispatchContext& ctx, Sim* sim, CountPhaseState&, uint32_t* out
     assert(ctx.num_tokens<=128 && n==40);
     PairedCountRecords<40>(sim->workspace.routes,8*ctx.num_tokens,start,out);
 }
-unsigned seen[4][512][8], posted[2][512], actual[4], packets[2][512];
+unsigned marks, seen[4][512][8], posted[2][512], actual[4], packets[2][512];
 unsigned expertOf(unsigned source, unsigned token, unsigned slot) {
     return (source*47+token*13+(slot/2)*71+slot%2)%640;
 }
@@ -185,6 +189,21 @@ void Packet(View v,unsigned peer,uint64_t off,uint8_t* row,unsigned bytes,unsign
             auto word=reinterpret_cast<unsigned*>(row+d.headerWireOffset);
             assert(!posted[word[0]>>4][word[1]]++);
         }
+        return;
+    }
+    if (bytes==4) {
+        assert(v.rank==peer && uintptr_t(row)%32==0);
+        float mark;
+        std::memcpy(&mark,row,4);
+        const unsigned ref=unsigned(-mark)-1, k=ref&7;
+        const unsigned pos=(ref>>3)-d.dispatchBytes/pitch;
+        assert(pos<256);
+        const unsigned src=pos>=128 ? peer : peer^16U, t=pos&127;
+        assert(t<actual[src>>3] && enabled(t,k) && expertOf(src,t,k)/20==peer);
+        assert(off==DispatchServerDedupDispatchOffset(d,src,peer,expertOf(src,t,k)%20,t,32,20,512)+480U);
+        assert(!seen[src>>3][t][k]++);
+        marks+=!(packets[src>>4][t]&(1U<<peer));
+        packets[src>>4][t]|=1U<<peer;
         return;
     }
     assert(bytes==pitch && (v.rank>>4)==(peer>>4));
@@ -374,12 +393,15 @@ int main() {
         }
         // Supply the other card's mirror image independently in the receive
         // phase. A send to another rank must not overwrite this rank's RX.
-        for(unsigned c=0;c<28;++c) {
+        const bool streams=actual[rank>>3]>=16 && actual[rank>>3]<=128;
+        for(unsigned c=0;c<56;++c) {
+            if(c>=28 && !(streams && ep32_roce::ForwardHelper(c))) continue;
+            const unsigned lane=c<28 ? c : c-8;
             DispatchContext ctx{{rank},{c},&profile,2,actual[rank>>3]};
             ctx.relay_read_index=reinterpret_cast<uint8_t*>(folds.data());
-            profile.prefix=profile.remote=0;
-            holdTail=(rank&1) && c<16 && Sim::DirectStripe(remote);
-            packedStripes=0;
+            profile.prefix=profile.remote=profile.ahead=profile.markers=marks=0;
+            holdTail=(rank&1) && (streams || c<16) && Sim::DirectStripe(remote);
+            packedStripes=overlap=0;
             expand_ep32_stripes(ctx,&sim);
             assert(!awaiting && !outstanding);
             if(ctx.num_tokens>=16 && ctx.num_tokens<=128) {
@@ -388,7 +410,9 @@ int main() {
             }
 #ifdef DEEPEP_EP32_STAGES
             if (ctx.num_tokens>=16 && ctx.num_tokens<=128) {
-                unsigned n=remote<=128 && c<remote ? 1+(remote-c-1)/28 : 0;
+                unsigned n=remote<=128 && lane<remote ? 1+(remote-lane-1)/32 : 0;
+                assert(profile.markers==marks && profile.ahead==overlap);
+                if(n>1) assert(profile.ahead>=n-1);
                 assert(profile.remote==n && !profile.prefix);
             } else if (c>=8 && c<16 && remote<=128) {
                 auto stripe=ep32_roce::Producer(remote,c%8,8);
@@ -520,6 +544,11 @@ constexpr auto d=compactData();
 struct Sim {
     using layout_t=Sim;
     static constexpr auto kData=d;
+    static constexpr auto kPrepack=[] {
+        auto layout=d;
+        layout.relayOffset=32*d.tokenStride;
+        return ep32_roce::PlanPrepack(layout,128,48);
+    }();
     static constexpr bool kStreamPaired=true,kDedupMode=true,kEp32RankPrepack=true;
     static constexpr unsigned kNumHiddenElems=HIDDEN,kNumMaxTokensPerRank=512,kNumLocalExperts=20;
     static constexpr unsigned kLaneStride=d.tokenStride+64;
@@ -545,33 +574,40 @@ template<class T> void prefetch_probe(DispatchContext&,T*,ReceiverPhaseState&,un
 """ + funcs + r"""
 int main(){
     constexpr unsigned rows=16*56;
-    std::vector<uint8_t> slots(32*d.tokenStride),x(rows*HIDDEN),scale(rows*d.scaleBytes),type(rows*4),ids(rows*12);
+    std::vector<uint8_t> slots(Sim::kPrepack.ready),x(rows*HIDDEN),scale(rows*d.scaleBytes),type(rows*4),ids(rows*12);
     DispatchContext c{{0,slots.data()},128,0,x.data(),scale.data(),type.data(),ids.data()};
     ReceiverPhaseState st{};
+    // Normal follower, paired RX and local TX aliases share the same reader.
+    for(unsigned origin=0;origin<3;++origin)
     for(unsigned step: {28U,56U}) for(unsigned n=1;n<=8;++n) for(unsigned holes=0;holes<2;++holes){
         st.tasks.step=step;
         Sim sim{};
         st.groupedRows=st.writeRuns=stores=0;
         std::memset(type.data(),0,type.size());
+        std::memset(slots.data(),0xee,slots.size());
         auto *sums=sim.buffers.receiver.probe.sums;
         auto* order=reinterpret_cast<unsigned*>(sums);
         unsigned snapshot[16]{};
         unsigned used=0;
+        auto frame=[&](unsigned j) {
+            if(!origin) return (j+16)*d.tokenStride;
+            return (origin==1 ? Sim::kPrepack.rx : Sim::kPrepack.tx)+(127-j)*d.tokenStride;
+        };
         for(unsigned i=0;i<n;++i) {
             unsigned id=2*i, j=i*(1+holes), k=i%8;
             snapshot[id]=j;
             order[8*(n-1-i)+3]=id;
             used|=1U<<j;
             // Read the leader's stripped payload but retire only this row.
-            unsigned pos=(i&1)?j+16:j;
-            if(pos!=j) sums[8*id]=-float(8*pos+k+1);
+            unsigned pos=origin ? d.dispatchBytes/d.tokenStride+(origin-1)*128+127-j : j+16;
+            if(i&1) sums[8*id]=-float(8*pos+k+1);
             alignas(32) uint8_t data[d.blockCount*480]{};
             std::memset(data,i+9,HIDDEN);
             std::memset(data+d.quantCount,i+32,d.scaleBytes);
             auto* header=reinterpret_cast<unsigned*>(data+d.headerPayloadOffset);
             header[0]=16; header[1]=90+i; header[6]=(1U<<k)|ep32_roce::soloFlag;
             for(unsigned b=0;b<d.blockCount;++b){
-                auto* wire=slots.data()+pos*d.tokenStride+b*512;
+                auto* wire=slots.data()+((i&1)?frame(j):j*d.tokenStride)+b*512;
                 std::memcpy(wire,data+480*b,480);
                 std::memset(wire+480,1,32);
                 std::memset(slots.data()+j*d.tokenStride+512*b+480,1,32);
@@ -595,7 +631,7 @@ int main(){
             for(unsigned b=0;b<d.scaleBytes;++b)assert(scale[r*d.scaleBytes+b]==i+32);
             for(unsigned b=0;b<d.blockCount;++b) {
                 assert(!slots[j*d.tokenStride+b*512+480]);
-                if(i&1)assert(slots[(16+j)*d.tokenStride+b*512+480]==1);
+                if(i&1)assert(slots[frame(j)+b*512+480]==1);
             }
         }
     }

@@ -4,6 +4,33 @@
 
 namespace deep_ep::ep32_roce {
 constexpr uint32_t qps = 8U;
+// Forwarders 0..27 retain their original queue and Count assignments.
+// Four quantizers join after releasing their inputs. Leave 28..35 free
+// to publish the expert prefixes as soon as Count records arrive.
+constexpr uint32_t forwarders = 32U;
+constexpr uint32_t firstHelper = 36U;
+constexpr uint32_t helpers = 4U;
+constexpr __aicore__ __forceinline__ bool ForwardHelper(uint32_t core)
+{
+    return core >= firstHelper && core < firstHelper + helpers;
+}
+// Negative alias markers encode a row number and three K bits in FP32.
+// Reserve two short stripes above the ordinary expert inbox indices.
+constexpr uint32_t shortRows = 128U;
+// Signed int32 converts directly to FP32 on the vector core. The row
+// bound guarantees an exact integer in [-2^24, -1].
+constexpr __aicore__ __forceinline__ float RowAlias(uint32_t row, uint32_t slot)
+{
+    return float(-1 - int32_t((row << 3U) | slot));
+}
+constexpr __aicore__ __forceinline__ uint32_t AliasKey(float mark)
+{
+    return uint32_t(-1 - int32_t(mark));
+}
+constexpr __aicore__ __forceinline__ bool FrameAliases(uint64_t rows)
+{
+    return rows + 2U * shortRows <= (1U << 21U);
+}
 constexpr uint32_t bf16Hidden = 4096U;
 constexpr uint32_t shortBytes = 6144U;
 // Start primary stripes before mirror consumers even when AIVs are shared.

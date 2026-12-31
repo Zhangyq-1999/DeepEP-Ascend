@@ -2157,7 +2157,7 @@ def dispatch_stage_layout(native):
     ]
     return dict(fields=fields, magic=0x4C4C4350, words=len(fields), clock_hz=1_000_000_000, direct_stripes=True,
                 auto_roce=True, embedded_count=True, shard_prefix=True, stripe_prefix=True,
-                inline_prefix=True, joint_receive=True)
+                inline_prefix=True, joint_receive=True, fanout32=True)
 
 
 def ep32_combine_stage_layout(layout):
