@@ -1149,10 +1149,10 @@ def test_ep32_cold_graph_plan(monkeypatch, tmp_path):
     script = Path(__file__).parents[1] / "ubx" / "run_ep32_r20.sh"
     monkeypatch.setenv("PYTHON", sys.executable)
     plan = json.loads(subprocess.check_output(["bash", script, "--plan"]))
-    assert [x["B"] for x in plan["cases"]] == [1, 32, 512]
+    assert [x["B"] for x in plan["cases"]] == [32, 64, 128]
     assert plan["sampling"]["ep32_stages"] and not plan["sampling"]["ep32_warm_compare"]
     stub = tmp_path / "capture"
-    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    stub.write_text('#!/bin/sh\ntest "$1" = "-m" || test -z "$EP32_DISPATCH_SWEEP" || exit 1\nprintf "%s\\n" "$@"\n')
     stub.chmod(0o755)
     for k, v in dict(PYTHON=str(stub), MASTER_ADDR="127.0.0.1", MASTER_PORT="29352", NODE_RANK="1",
                      DEEPEP_SHMEM_ENDPOINT="loopback", SPOT_CACHE_LIB=str(stub)).items():
@@ -1161,13 +1161,14 @@ def test_ep32_cold_graph_plan(monkeypatch, tmp_path):
     wheel.touch()
     monkeypatch.setenv("EP32_WHEEL", str(wheel))
     monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setenv("EP32_DISPATCH_SWEEP", "1")
     command = subprocess.check_output(["bash", script], text=True).splitlines()
     target = Path(command[command.index("--target") + 1])
     assert target.parent.parent.resolve() == tmp_path.resolve()
     assert "--no-index" in command and "--ignore-installed" in command
     assert str(wheel) in command
     assert "--ep32-warm-compare" not in command and "--ep32-stages" in command
-    assert command[command.index("--num-tokens") + 1:command.index("--num-max-tokens-per-rank")] == ["1", "32", "512"]
+    assert command[command.index("--num-tokens") + 1:command.index("--num-max-tokens-per-rank")] == ["32", "64", "128"]
     assert plan["sampling"]["cache_steps"] == [
         "l2_read", "l2_d2d", "l2_cmo", "activation_cmo", "icache_nop_64k", "clock_wait", "target"]
     assert plan["sampling"]["cache_library"] == "/opt/cache.so"
@@ -1572,8 +1573,12 @@ def test_ep32_isolated_combine_never_repairs_dispatch(n, rank):
 def test_ep32_partial_report_separates_isolated_combine(tmp_path, monkeypatch):
     import runpy
     report = runpy.run_path(str(Path(__file__).parents[1] / "ubx/report_ep32_r20.py"))["report"]
-    for name in ("core_rows", "dispatch_tails", "combine_tails"):
+    for name in ("core_rows", "combine_tails"):
         monkeypatch.setitem(report.__globals__, name, lambda *args: [{"sample": 1}])
+    monkeypatch.setitem(report.__globals__, "dispatch_tails", lambda path: [
+        dict(bs=32, local_route_bytes=2048, stripe_ticket_bytes=0, pair_count_bytes=0, rdma_phase0_post_us=""),
+        dict(bs=512, local_route_bytes=0, stripe_ticket_bytes=32, pair_count_bytes=1280, rdma_phase0_post_us=7),
+    ])
 
     results = []
     for i, (bs, failed) in enumerate(((1, "dispatch"), (32, "combine"), (512, None))):
@@ -1599,6 +1604,8 @@ def test_ep32_partial_report_separates_isolated_combine(tmp_path, monkeypatch):
                 for r in csv.DictReader(f) if r["mode"] == "clean"} == {
             (1, "combine", "isolated", 1), (32, "dispatch", "activation", 32),
             (512, "dispatch", "activation", 512), (512, "combine", "dispatch", 512)}
+    with (tmp_path / "dispatch_boundary.csv").open() as f:
+        assert [(r["bs"], r["observed_path"]) for r in csv.DictReader(f)] == [("32", "UBMem"), ("512", "URMA")]
     with (tmp_path / "dc_total.csv").open() as f:
         assert [r["bs"] for r in csv.DictReader(f)] == ["512"]
     with (tmp_path / "admission.csv").open() as f:

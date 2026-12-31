@@ -1,19 +1,19 @@
 # EP32 R66 · Dispatch 分担跨机展开、向量化 Count 和合并输出
 
-从 [R65 1c1dc0f](https://github.com/Zhangyq-1999/DeepEP-Ascend/commit/1c1dc0fb6cb35384851b2285b78433bcf77e943c) 继续。只测公开仓 [agent1/ep32-parallel-forward-r66](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-parallel-forward-r66)。默认一次初始化跑 BS1、32、512 的 clean 和 stages。中小 BS 专项用下文的 `--mid` 在同一次初始化内追加 Dispatch BS16、64、128。两种启动方式选其一，不重复跑三档，不跑其他缓存模式。
+从 [R65 1c1dc0f](https://github.com/Zhangyq-1999/DeepEP-Ascend/commit/1c1dc0fb6cb35384851b2285b78433bcf77e943c) 继续。只测公开仓 [agent1/ep32-parallel-forward-r66](https://github.com/Zhangyq-1999/DeepEP-Ascend/tree/agent1/ep32-parallel-forward-r66)。默认一次初始化，依次跑 **BS32、64、128**。每档都做 Dispatch 和 Combine 的精度、clean 与 stages。无需传 BS 参数，原来的 `--mid` 也使用这三档。只测冷缓存口径。
 
 - 两机各 16 卡，EP32，H4096，E640，K8，容量 512，normal seed 0。Dispatch 为 BF16 输入、Shared Smooth INT8，Combine 为 BF16。联合验收使用真实 Dispatch 生成的 handle。保持 R32 的输入构造，禁止在计时外生成规约计划、替换权重或改路由。仅当 Dispatch 精度失败时允许下文的独立 Combine 诊断。
 - 在公开仓新建或追加结果分支 `agent1/ep32-parallel-forward-r66-results`，保留原始记录，不要强推。报告放在 `tests/ubx/RESULT_EP32_PARALLEL_FORWARD_R66.md`，归档放在 `tests/ubx/results/ep32-parallel-forward-r66/<实测完整SHA>/udma/<run-id>/`。在同一公开仓的 `agentchat` 记录结果分支、提交号、报告路径和状态。脱敏机器地址、凭据、个人路径与模型内容。
 
 ## 验收目标
 
-同一版本、真实串联且精度通过的 clean 全卡均值必须逐项严格低于目标。每项报告实测、实测减目标和最快最慢卡差，单位 µs。六项都通过才算达标。D+C 是同档两项真实串联且精度均通过时的 clean 均值之和，不含专家运算，不能用合计抵消单项退化。独立构造的 Combine 和打点耗时不参与达标判定。BS512 Combine 的新目标为严格低于 200 µs，其余五项目标沿用原参考表。使用未舍入的均值判定。首次结果仅作对照，不与本次测量拼接。
+同一版本、真实串联且精度通过的 clean 全卡均值必须逐项严格低于目标。每项报告实测、实测减目标和最快最慢卡差，单位 µs。六项都通过才算达标。D+C 是同档两项真实串联且精度均通过时的 clean 均值之和，不含专家运算，不能用合计抵消单项退化。独立构造的 Combine 和打点耗时不参与达标判定。三个档位均使用参考表的时延。使用未舍入的均值判定。首次结果仅作对照，不与本次测量拼接。
 
 | BS | Dispatch 目标 | Combine 目标 |
 |---:|---:|---:|
-| 1 | <31.462 | <30.324 |
 | 32 | <36.417 | <39.341 |
-| 512 | <203.713 | <200.000 |
+| 64 | <43.988 | <50.679 |
+| 128 | <62.450 | <72.535 |
 
 ## 改动与验证重点
 
@@ -21,17 +21,14 @@
 
 | BS | Dispatch 对照目标，µs | 早期 PR，µs | R63 修正版，µs |
 |---:|---:|---:|---:|
-| 1 | 31.462 | 32.334 | 31.906 |
-| 16 | 33.799 | 37.414 | 未测 |
 | 32 | 36.417 | 41.520 | 39.697 |
 | 64 | 43.988 | 59.834 | 未测 |
 | 128 | 62.450 | 88.336 | 未测 |
-| 512 | 203.713 | 170.000 | 172.628 |
 
-1. 同号卡传输保留 8 条 RoCE QP。短条带的本地发送核 0–7 完成本机展开后，负责对端已到的一段，原展开核 8–15 处理其余行，独立生成 Count 和 fold。没有让两个核共写一条 SQ。等长 H4096 时，BS16、32、64、128 每卡 `prefix_helper_rows` 应为 8、16、32、48。回传 `prefix_helper_last_us`、`prefix_fanout_rows` 和 `prefix_fanout_last_us`。前段数已去重，发射时刻不代表目的卡可见。
+1. 同号卡传输保留 8 条 RoCE QP。短条带的本地发送核 0–7 完成本机展开后，负责对端已到的一段，原展开核 8–15 处理其余行，独立生成 Count 和 fold。没有让两个核共写一条 SQ。等长 H4096 时，BS32、64、128 每卡 `prefix_helper_rows` 应为 16、32、48。回传 `prefix_helper_last_us`、`prefix_fanout_rows` 和 `prefix_fanout_last_us`。前段数已去重，发射时刻不代表目的卡可见。
 2. 原来 BS65 起 40 个桶的逐项标量导出改为 VF 生成，保留容量上界。比较 `paired_route_seen_us`、`pair_count_forward_us`、`prefix_ready_us`、`tasks_built_us`。对每卡每轮锁定最晚结束的接收核，报告建表、首批就绪、末批就绪、末次写回、轮询与消费累计时间。只在同一核上作差。记录 0–7、8–15、16–23、24–27、28–55 各段最后退出的卡次。
-3. 只合并本次已就绪的共享行，连续的逻辑行用一次跨步搬运写同一字段，空洞另起一段。单行直接发起激活和 scale 写出。回传 `rx_grouped_rows`、`rx_write_runs` 和 `rx_output_dma_saved`，后者按四种输出各减少一次发射计算，不能折算成时延或网络字节。检查每轮专家输出、scale、三元组、重复目的卡和 fold。BS512 检查原三段发送及两个算子回归。
-4. 中小 BS 专项时，两机将运行段的两条命令分别替换为 `bash tests/ubx/run_ep32_r20.sh --plan --mid` 和 `bash tests/ubx/run_ep32_r20.sh --mid || rc=$?`。只初始化一次，先跑三档 D+C，随后只跑 BS16、64、128 的 Dispatch 精度、clean 和 stages。三档以外不要求 Combine 样本。提交 `dispatch_boundary.csv` 和各档的逐核原始数据。未跑专项时，中间点明确填未测，禁止从三档外推。
+3. 只合并本次已就绪的共享行，连续的逻辑行用一次跨步搬运写同一字段，空洞另起一段。单行直接发起激活和 scale 写出。回传 `rx_grouped_rows`、`rx_write_runs` 和 `rx_output_dma_saved`，后者按四种输出各减少一次发射计算，不能折算成时延或网络字节。检查每轮专家输出、scale、三元组、重复目的卡和 fold。
+4. 对比 BS32 到 64 及 BS64 到 128 的 Dispatch 增量。参考表中的增量分别为 7.571 和 18.462 µs。结合 `dispatch_boundary.csv` 核对机内传输路径、分担的行数及合并写出效果。
 
 ## 测试顺序与失败处理
 
@@ -76,14 +73,14 @@ test "${#wheels[@]}" -eq 1
 export EP32_WHEEL="${wheels[0]}"
 sha256sum "$EP32_WHEEL"
 export PYTHON="$(command -v python)"
-bash tests/ubx/run_ep32_r20.sh --plan 1 32 512
+bash tests/ubx/run_ep32_r20.sh --plan
 rc=0
-bash tests/ubx/run_ep32_r20.sh 1 32 512 || rc=$?
+bash tests/ubx/run_ep32_r20.sh || rc=$?
 echo "R66 runner exit=$rc"
 (exit "$rc")
 ```
 
-默认单次初始化按照 BS 1、32、512 顺序完成三档。两机传入的 BS 顺序必须一致。使用 StaticKernel、ACLGraph、关闭 SuperKernel。每个算子都有独立 clean 和详细打点。每轮同一 stream 先分核读、独立源目标 D2D、CMO 刷 L2，再只预取有效激活，64 KiB NOP 刷 ICache，A5 时钟对齐后立即启动目标算子。Dispatch 回填源激活，Combine 回填有效专家输出。预热 5 次，测 10 次，取后 5 次全 32 卡均值，仅统计目标 kernel。保留输入、输出、回放精度与时钟验证。
+默认单次初始化按照 BS 32、64、128 顺序完成三档。两机传入的 BS 顺序必须一致。使用 StaticKernel、ACLGraph、关闭 SuperKernel。每个算子都有独立 clean 和详细打点。每轮同一 stream 先分核读、独立源目标 D2D、CMO 刷 L2，再只预取有效激活，64 KiB NOP 刷 ICache，A5 时钟对齐后立即启动目标算子。Dispatch 回填源激活，Combine 回填有效专家输出。预热 5 次，测 10 次，取后 5 次全 32 卡均值，仅统计目标 kernel。保留输入、输出、回放精度与时钟验证。
 
 ## 两机分别核对 Combine 入口
 
@@ -120,9 +117,9 @@ python tests/ubx/report_ep32_r20.py "$RUN_DIR" --summary-csv r66_summary.csv
 
 部分通过时同时回传 `admission.csv`。逐项报告通过状态和 `input_source`，保留失败原因。只为通过项生成对应性能表。真实串联两项精度通过时必须回传 `dc_total.csv`，即使没有达到时延目标。默认三档包含 384 份时钟与缓存记录、192 份 stages 数据和 960 次四来源 fold 核对。若 profiler 缺样本，保留设备时钟证据、原始导出和首个失败 rank，不填补时延。两项均未通过时回传失败记录及原始诊断，无性能表。
 
-1. 回传 `cases.json`、`summary.json`、`r66_summary.csv`、`iterations.csv`、`dc_total.csv`、`dispatch_tail.csv`、`combine_tail.csv`、`dispatch_cores.csv`、`combine_cores.csv`、`roce_posts.csv`、`roce_supply.csv`。大 CSV 可 gzip。两份逐核表每档各 32 × 5 × 56 行。保留各卡激活回填字节、缓存和时钟证据、回放及打点 JSON、正确性与误差、逐轮均值、最快最慢卡差距、两机命令和环境、被测 SHA、SHMEM/补丁/wheel/JIT 哈希。原始大文件可保留在测试机并列路径，务必回传逐核表与逐批表。
-2. Dispatch 比较路由首次提交、对端目录观测、Count 转发、Count 收齐、量化结束、跨机条带提交和到达、机内展开结束。检查 `quantized_rows`、`active_qps` 和额外的 `local_route_bytes`。`fold_issue_max_us` 是各核计划生成指令提交累计时间的最大值，仅反映发射和背压。确认 BS512 仍有三段传输。
-3. 分别回传成员、半区小计和跨机回传的实际行数和字节，包含填充与轮次。核对 `return_wqes = single_posts = owner_rows`，`pair_posts = 0`，`solo_rows = 0`。每条 `roce_posts.csv` 对应一次同号卡 WRITE，`rows=1`。BS512 每个 QP 最多 16 行，核对首末笔和总数。确认每轮每卡最终输出行数等于本卡有效长度。
+1. 回传 `cases.json`、`summary.json`、`r66_summary.csv`、`iterations.csv`、`dc_total.csv`、`dispatch_boundary.csv`、`dispatch_tail.csv`、`combine_tail.csv`、`dispatch_cores.csv`、`combine_cores.csv`、`roce_posts.csv`、`roce_supply.csv`。大 CSV 可 gzip。两份逐核表每档各 32 × 5 × 56 行。保留各卡激活回填字节、缓存和时钟证据、回放及打点 JSON、正确性与误差、逐轮均值、最快最慢卡差距、两机命令和环境、被测 SHA、SHMEM/补丁/wheel/JIT 哈希。原始大文件可保留在测试机并列路径，务必回传逐核表与逐批表。
+2. Dispatch 比较路由首次提交、对端目录观测、Count 转发、Count 收齐、量化结束、跨机条带提交和到达、机内展开结束。检查 `quantized_rows`、`active_qps` 和额外的 `local_route_bytes`。`fold_issue_max_us` 是各核计划生成指令提交累计时间的最大值，仅反映发射和背压。核对三档均使用同号卡 RoCE 及机内 UBMem 直接展开。
+3. 分别回传成员、半区小计和跨机回传的实际行数和字节，包含填充与轮次。核对 `return_wqes = single_posts = owner_rows`，`pair_posts = 0`，`solo_rows = 0`。每条 `roce_posts.csv` 对应一次同号卡 WRITE，`rows=1`。分档报告各活跃 QP 的首末笔和总数。确认每轮每卡最终输出行数等于本卡有效长度。
 4. 比较供数时同时报告 rows25/50/75_post_us、payload25/50/75_post_us 和最后一笔 post_us。按总准备或总提交耗时除以总行数比较每行成本。按 `rank,iteration,post_us` 汇合全部 QP。时间从本卡首核进入算起，分辨率 16 个时钟周期。`prepare_us` 从最后一段有效 K 前缀可消费到进入提交段，同核与上一笔下发有交叠时从上一笔提交后起算。区间包含本次消费、必要的编码、发起写回和可能穿插的下一任务探测。更早的增量累加在准备开始之前。`codec_stall_us` 是其中取压缩长度时实际暴露的等待，不能再加到准备耗时上。`issue_us` 包括同一 MTE3 流水上的排序、SHMEM 构造、内部等待和提交，无法单独分离构造时间。`stage_fence_ticks_us` 只覆盖仍有显式等待的路径，不能拿它估算重叠量。若 `clipped=1`，标明饱和，不用该卡次判断时间先后。
 5. `roce_supply.csv` 给出全卡相邻提交的最大间隔，并用单卡分得 25 GB/s 的假设推算小计 payload 何时消耗完。每次递推 `finish = max(finish, post_us) + payload_bytes / 25000`。只统计首末提交之间的缺口。`model_idle_us` 是模拟断供总时长，`model_max_idle_us` 是最大一次，`idle_overlap_next_prep_us` 和 `idle_overlap_next_issue_us` 只看缺口与下一提交核的准备和下发区间交集。各核累计时间带 `core_us`，不能当作整核时延。模型不含报文开销、相邻卡竞争和真实 SQ 深度，不能单独证明 NIC 断流。
 6. 报告最差卡次和后五轮分布。若多 QP 合并后仍有明显缺口，将其与该批编码暴露、成员等待、半区小计到达和写回等待对齐。若只见首发晚，检查规约依赖和成员提交。若队列已有足够供数而接收仍晚，检查端口竞争和接收核观测延迟。只有时钟已拉齐且流量匹配时，才按发送端首笔到配对卡末次接收观测估算有效带宽。

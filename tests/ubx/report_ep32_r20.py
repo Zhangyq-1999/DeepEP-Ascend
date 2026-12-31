@@ -1062,8 +1062,7 @@ def report(root, summary_csv="r20_summary.csv"):
         write_rows(root / f"{op}_cores.csv", rows())
         tails = dispatch_tails if op == "dispatch" else combine_tails
         write_rows(root / f"{op}_tail.csv", tails(root / f"{op}_cores.csv"))
-    if any(r.get("tested_operations") == ["dispatch"] for r in data["results"]) and any(
-            r["operation"] == "dispatch" for r in summary):
+    if any(r["operation"] == "dispatch" for r in summary):
         write_rows(root / "dispatch_boundary.csv", dispatch_boundary(root / "dispatch_tail.csv", summary))
     if posts:
         posts.sort(key=lambda p: (p["bs"], p["rank"], p["iteration"], p["post_us"]))
