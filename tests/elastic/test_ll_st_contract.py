@@ -20,6 +20,32 @@ st = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(st)
 
 
+def test_ep32_direct_return_lanes():
+    # Independent construction by the long team's 28 producers. The odd
+    # local tasks share the upper 128 bits with the second short team.
+    routes = [[] for _ in range(32)]
+    routes[16] = [[0, 321], [0, 2, 321]] * 128
+    routes[17] = [[0, 321]] * 255
+    routes[0] = [[0, 321]] * 512
+    triples = [(16, 1, 0)] * 14337
+    flags = [0] * (3 * 224)
+    hits = [0, 28, 55, 56, 282, 56 * 31, 56 * 32, 7167, 7168, 7196, 14336]
+    for row in hits:
+        triples[row] = (16, 0, 0)
+        j, owner = divmod(row, 28)
+        idx = (j // 256 * 28 + owner) * 8 + 4 * (j & 1) + (j % 256) // 64
+        flags[idx] |= 1 << (j // 2 % 32)
+    triples[1:3] = [(17, 0, 0), (0, 0, 0)]
+    st.verify_ep32_direct_returns(flags, triples, 0, routes, 640)
+    flags[4] ^= 1
+    with pytest.raises(AssertionError, match="row=28 .*actual=False expected=True"):
+        st.verify_ep32_direct_returns(flags, triples, 0, routes, 640)
+    flags[4] ^= 1
+    flags[8] |= 1
+    with pytest.raises(AssertionError, match="row=1 .*actual=True expected=False"):
+        st.verify_ep32_direct_returns(flags, triples, 0, routes, 640)
+
+
 def test_ep32_single_token_folds():
     # One token, one slot in each source group and one masked slot. The
     # fixture deliberately leaves unused lanes poisoned between launches.
@@ -1172,6 +1198,10 @@ def test_ep32_cold_graph_plan(monkeypatch, tmp_path):
     assert plan["sampling"]["cache_steps"] == [
         "l2_read", "l2_d2d", "l2_cmo", "activation_cmo", "icache_nop_64k", "clock_wait", "target"]
     assert plan["sampling"]["cache_library"] == "/opt/cache.so"
+    assert "--dispatch-only" not in command
+    dispatch = subprocess.check_output(["bash", script, "--dispatch-only", "512", "32"], text=True).splitlines()
+    assert "--dispatch-only" in dispatch and "--ep32-stages" in dispatch
+    assert dispatch[dispatch.index("--num-tokens") + 1:dispatch.index("--num-max-tokens-per-rank")] == ["512", "32"]
 
 
 @pytest.mark.parametrize("live", [0, 8192, 16384])

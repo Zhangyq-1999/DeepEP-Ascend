@@ -387,7 +387,7 @@ def make_parser():
     parser.add_argument("--ep32-cache-lib", help="L2 / 64 KiB NOP library for EP32 graph acceptance")
     parser.add_argument("--ep32-warm-compare", action="store_true",
                         help="Add hot Combine control and separate L2/ICache diagnostics for staged EP32 BS1/32")
-    parser.add_argument("--ep32-stages", action="store_true", help="Separate Dispatch and Combine profile replays")
+    parser.add_argument("--ep32-stages", action="store_true", help="Separate clean and profile replays for the selected EP32 operators")
     parser.add_argument("--repeat-combine", type=int, default=2)
     parser.add_argument(
         "--correctness-repeats", type=int, default=3, help="Fresh routes on the same Buffer; outside profiling"
@@ -727,8 +727,8 @@ def validate_args(args, world):
     if ep32_cache_path(args, world) or getattr(args, "ep32_stages", False):
         if world != 32 or args.backend != "rdma" or not args.clock_align or args.clock_align_mode != "graph":
             raise ValueError("EP32 cache/profile runs require --backend rdma --clock-align --clock-align-mode graph")
-        if args.dispatch_only and args.ep32_stages:
-            raise ValueError("EP32 stages require an end-to-end run")
+        if args.dispatch_only and args.ep32_stages and not independent_ep32(args, world):
+            raise ValueError("Dispatch stages require the EP32 shared Smooth H4096 K8 accuracy protocol")
     if args.num_bytes != 8 << 30:
         raise ValueError("LL ST requires --num-bytes 8589934592 (exactly 8 GiB)")
     if getattr(args, "smooth", "none") != "none":
@@ -1174,6 +1174,21 @@ def verify_ep32_folds(words, capacity, rank, routes, experts):
                                      f"lane={lane} row={row} words={actual} expected={expected}")
 
 
+def verify_ep32_direct_returns(flags, triples, rank, routes, experts):
+    """Decode the shared 28 x 256-bit slabs as pairs of 128-bit receiver lanes."""
+    for row, (src, token, _) in enumerate(triples):
+        task, lane = divmod(row, 56)
+        slab, bit = divmod(task, 128)
+        word = (slab * 28 + lane % 28) * 8 + (lane // 28) * 4 + bit // 32
+        actual = bool(flags[word] & (1 << (bit % 32)))
+        expected = (len(routes[src]) >= 256 and src // 16 != rank // 16 and
+                    sum(0 <= e < experts and e // (experts // 2) == rank // 16
+                        for e in routes[src][token]) == 1)
+        if actual != expected:
+            raise AssertionError(f"EP32 direct return rank={rank} row={row} src={src} token={token} "
+                                 f"word={word} bit={bit % 32} actual={actual} expected={expected}")
+
+
 def verify_group4_source_metadata(handle, args, world, rank, routes):
     import torch
 
@@ -1225,15 +1240,7 @@ def verify_group4_source_metadata(handle, args, world, rank, routes):
                 width = ((count + 7167) // 7168) * 224
                 flags = handle.relay_read_index.reshape(-1)[size:size+width].cpu().tolist()
                 triples = handle.destination_index[:count].cpu().tolist()
-                for r, (src, token, _) in enumerate(triples):
-                    j, receiver = divmod(r, 28)
-                    word = flags[(j // 256 * 28 + receiver) * 8 + (j // 32) % 8]
-                    slots = routes[src][token]
-                    expected = (len(routes[src]) >= 256 and src // 16 != rank // 16 and
-                                sum(0 <= e < args.num_experts and e // (args.num_experts // 2) == rank // 16
-                                    for e in slots) == 1)
-                    if bool(word & (1 << (j % 32))) != expected:
-                        raise AssertionError(f"EP32 direct return rank={rank} row={r} src={src} token={token}")
+                verify_ep32_direct_returns(flags, triples, rank, routes, args.num_experts)
         return
     # EP16's legacy PUT1 layout reduces within four-card groups. EP32's older
     # server-deduplicated layout uses one physical 16-rank host as a group.
@@ -3050,7 +3057,7 @@ def run_case(buffer, args, rank, world, m, mode):
     args.reference_profile_seed = args.seed
     args.sample_route_sha256 = hashlib.sha256(json.dumps(routes, separators=(",", ":")).encode("utf-8")).hexdigest()
     args.reference_route_sha256 = args.sample_route_sha256
-    if args.dispatch_only:
+    if args.dispatch_only and not separate:
         result = {
             "case_id": args.case_id,
             "route": mode,
@@ -3105,7 +3112,8 @@ def run_case(buffer, args, rank, world, m, mode):
         "config": case_config(args, m),
     }
 
-    sweep = separate and os.getenv("EP32_DISPATCH_SWEEP") == "1" and args.num_tokens not in (1, 32, 512)
+    sweep = separate and (args.dispatch_only or (
+        os.getenv("EP32_DISPATCH_SWEEP") == "1" and args.num_tokens not in (1, 32, 512)))
     if sweep:
         result["tested_operations"] = ["dispatch"]
 

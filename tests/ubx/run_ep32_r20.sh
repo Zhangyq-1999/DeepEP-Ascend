@@ -32,6 +32,11 @@ fi
 # Standalone node launcher, not a torchrun child.
 unset LOCAL_RANK LOCAL_WORLD_SIZE RANK WORLD_SIZE
 unset EP32_DISPATCH_SWEEP
+scope=""
+if [[ "${1:-}" == --dispatch-only ]]; then
+    scope=--dispatch-only
+    shift
+fi
 if [[ $# == 1 && "$1" == --boundary ]]; then
     export EP32_DISPATCH_SWEEP=1
     set -- 1 32 512 64 96 112 120 124 126 127 128 129 130 132 136 144 160 192 256
@@ -40,7 +45,7 @@ elif [[ $# == 0 || ( $# == 1 && "$1" == --mid ) ]]; then
 fi
 for bs in "$@"; do [[ "$bs" =~ ^[1-9][0-9]*$ ]] && (( bs <= 512 )) || exit 2; done
 exec "${PYTHON:-python3}" tests/elastic/test_ep_low_latency.py ${plan:+"$plan"} \
-    --backend rdma --group-backend tcpstore --num-nodes 2 --num-processes 16 --node-rank "$NODE_RANK" \
+    ${scope:+"$scope"} --backend rdma --group-backend tcpstore --num-nodes 2 --num-processes 16 --node-rank "$NODE_RANK" \
     --num-tokens "$@" --num-max-tokens-per-rank 512 --num-bytes 8589934592 \
     --hidden 4096 --num-experts 640 --num-topk 8 --dtype bf16 --smooth shared --route normal --seed 0 \
     --do-cpu-sync 0 --do-handle-copy 0 --warmup 5 --num-iters 10 --perf-tail 5 \
